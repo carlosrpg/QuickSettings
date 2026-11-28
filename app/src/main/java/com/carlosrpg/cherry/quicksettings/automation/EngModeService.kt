@@ -127,6 +127,18 @@ class EngModeService : AccessibilityService() {
     }
 
     /**
+     * The overlay heartbeat's check, while monitoring is on in settings: the chosen device
+     * connected and Wi-Fi off arms an attempt like any other trigger. Quiet otherwise, and while
+     * an attempt is pending or a run is going (it would only push that attempt back).
+     */
+    fun monitorWifi() {
+        val store = AutomationStore(this)
+        if (!store.autoWifi || !store.wifiMonitor || step != Step.IDLE || handler.hasCallbacks(wifiAttempt)) return
+        if (wifiOn(this) || !chosenDeviceConnected()) return
+        armWifi("monitor", connected = true)
+    }
+
+    /**
      * A Wi-Fi trigger: nothing while Wi-Fi is on or the chosen device is not connected; otherwise
      * one attempt [AutomationStore.wifiDelaySeconds] from now, replacing any pending one. True when armed.
      */

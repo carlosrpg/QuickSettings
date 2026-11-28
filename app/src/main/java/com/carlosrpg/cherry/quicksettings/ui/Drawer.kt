@@ -100,6 +100,8 @@ class DrawerActions(
     /** Counts the overlay's heartbeats: a control that reads a value itself re-reads it on each. */
     val ticks: StateFlow<Long>,
     val openSettings: () -> Unit,
+    /** Package of the app in front (under the drawer); null when unknown (no usage access). */
+    val foregroundApp: () -> String?,
 ) {
     fun openMediaApp() {
         if (media.openApp()) close()
@@ -145,6 +147,14 @@ class DrawerActions(
     fun toggleNavOnCluster() {
         val shown = cluster.onCluster.value
         if (shown != null) cluster.bringBack() else NavStore.navPackage(context)?.let(cluster::sendToCluster)
+    }
+
+    /** The header's cluster button: the app in front goes to the instrument cluster, or the one there comes back; the drawer closes when it worked. */
+    fun toggleAppOnCluster() {
+        val moved = if (cluster.onCluster.value != null) cluster.bringBack()
+        else foregroundApp()?.takeIf { it != context.packageName }?.let(cluster::sendToCluster) == true
+        Log.i(DRAWER_TAG, "cluster button: ${if (moved) "moved" else "nothing moved"}")
+        if (moved) close()
     }
 
     fun navAppLabel(): String? = NavStore.navPackage(context)?.let { AppInfo.label(context, it) }
@@ -652,6 +662,24 @@ private fun OpenDrawer(
                 val tick by actions.ticks.collectAsState()
                 val wifi = remember(tick) { actions.wifiConnected() }
                 GlassButton(Icons.Wifi, stringResource(R.string.auto_wifi_now), actions::openWifi, tint = if (wifi) Qs.Route else Qs.Dim)
+                Spacer(Modifier.size(10.dp))
+                // The app in front to the cluster, or back. Dimmed and inert with no cluster display
+                // (looked up on each beat, since a display can come and go).
+                val hasCluster = remember(tick) { actions.cluster.clusterDisplayId() != null }
+                val onCluster = actions.cluster.onCluster.collectAsState().value != null
+                GlassButton(
+                    Icons.Cluster,
+                    stringResource(
+                        when {
+                            onCluster -> R.string.cluster_bring_back_app
+                            !hasCluster -> R.string.cluster_none
+                            else -> R.string.cluster_send_app
+                        }
+                    ),
+                    { if (hasCluster || onCluster) actions.toggleAppOnCluster() },
+                    tint = when { onCluster -> Qs.Energy; hasCluster -> Qs.Text; else -> Qs.Dim },
+                    background = if (onCluster) Qs.Energy.copy(alpha = 0.16f) else Qs.Button,
+                )
                 Spacer(Modifier.size(10.dp))
                 // No close button: a swipe back closes the open drawer. Settings twice as wide.
                 GlassButton(Icons.Tune, stringResource(R.string.action_settings), actions.openSettings, Modifier.width(Qs.TouchMin * 2))

@@ -17,6 +17,8 @@ enum class Side { LEFT, RIGHT }
  *   drawer, hidden ones included, so hiding a widget keeps its place. Same for [openOrder].
  * @property clusterMediaSync while an app plays on its own (no car source behind it), write its
  *   track to the instrument cluster's media card. Off by default: it writes to the car.
+ * @property clusterAutoNav when the navigation app in front starts guiding a route, move it to
+ *   the instrument cluster (once per route). Off by default: it signals the car on its own.
  * @property tapToOpen touching the edge handle opens the drawer; off = swipe only.
  * @property sideHandle show the side handle. Off only takes effect with [topBar] on, whose
  *   swipe-down zone then is the one way in.
@@ -42,6 +44,7 @@ data class QsConfig(
     val sideHandle: Boolean = false,
     val topBar: Boolean = true,
     val clusterMediaSync: Boolean = true,
+    val clusterAutoNav: Boolean = false,
     val carGesture: Boolean = false,
     val phoneControl: Boolean = false,
     val remoteAssist: Boolean = false,
@@ -91,6 +94,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SIDE_HANDLE, next.sideHandle)
             .putBoolean(KEY_TOP_BAR, next.topBar)
             .putBoolean(KEY_CLUSTER_MEDIA, next.clusterMediaSync)
+            .putBoolean(KEY_CLUSTER_AUTO_NAV, next.clusterAutoNav)
             .putBoolean(KEY_PHONE_CONTROL, next.phoneControl)
             .putBoolean(KEY_CAR_GESTURE, next.carGesture)
             .putBoolean(KEY_REMOTE_ASSIST, next.remoteAssist)
@@ -117,6 +121,7 @@ class SettingsStore(context: Context) {
             sideHandle = prefs.getBoolean(KEY_SIDE_HANDLE, false),
             topBar = prefs.getBoolean(KEY_TOP_BAR, true),
             clusterMediaSync = prefs.getBoolean(KEY_CLUSTER_MEDIA, true),
+            clusterAutoNav = prefs.getBoolean(KEY_CLUSTER_AUTO_NAV, false),
             phoneControl = prefs.getBoolean(KEY_PHONE_CONTROL, false),
             carGesture = prefs.getBoolean(KEY_CAR_GESTURE, false),
             remoteAssist = prefs.getBoolean(KEY_REMOTE_ASSIST, false),
@@ -139,6 +144,7 @@ class SettingsStore(context: Context) {
         private const val KEY_TOP_BAR = "top_bar"
         private const val KEY_SIDE_HANDLE = "side_handle"
         private const val KEY_CLUSTER_MEDIA = "cluster_media_sync"
+        private const val KEY_CLUSTER_AUTO_NAV = "cluster_auto_nav"
         private const val KEY_PHONE_CONTROL = "phone_control"
         private const val KEY_CAR_GESTURE = "car_gesture"
         private const val KEY_REMOTE_ASSIST = "remote_assist"

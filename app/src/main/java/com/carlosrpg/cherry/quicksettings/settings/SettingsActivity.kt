@@ -402,6 +402,7 @@ class SettingsActivity : ComponentActivity() {
         var auto by remember { mutableStateOf(store.autoWifi) }
         var startup by remember { mutableStateOf(store.adbOnStartup) }
         var wifiDelay by remember { mutableIntStateOf(store.wifiDelaySeconds) }
+        var monitor by remember { mutableStateOf(store.wifiMonitor) }
         Panel {
             val on = wifiOn
             CardLabel(stringResource(R.string.auto_wifi_title))
@@ -414,6 +415,7 @@ class SettingsActivity : ComponentActivity() {
                     wifiDelay = it
                     store.wifiDelaySeconds = it
                 }
+                SwitchRow(R.string.auto_wifi_monitor, R.string.auto_wifi_monitor_hint, monitor) { monitor = !monitor; store.wifiMonitor = monitor }
             }
             GlassButton(
                 Icons.Wifi, stringResource(R.string.auto_wifi_now),
@@ -504,6 +506,9 @@ class SettingsActivity : ComponentActivity() {
                 Text(stringResource(R.string.cluster_media_sync_hint), color = Qs.Muted, fontSize = 13.sp)
             }
             Toggle(config.clusterMediaSync, label) { app.settings.update { it.copy(clusterMediaSync = !it.clusterMediaSync) } }
+        }
+        SwitchRow(R.string.cluster_auto_nav, R.string.cluster_auto_nav_hint, config.clusterAutoNav) {
+            app.settings.update { it.copy(clusterAutoNav = !it.clusterAutoNav) }
         }
     }
 

@@ -154,6 +154,10 @@
     <string name="cluster_none">No se encontró la pantalla del panel de instrumentos</string>
     <string name="cluster_send">Mostrar la app de navegación en el panel de instrumentos</string>
     <string name="cluster_bring_back">Traer de vuelta la app de navegación del panel de instrumentos</string>
+    <string name="cluster_send_app">Mostrar la app en primer plano en el panel de instrumentos</string>
+    <string name="cluster_bring_back_app">Traer de vuelta la app del panel de instrumentos</string>
+    <string name="cluster_auto_nav">Navegación en el panel</string>
+    <string name="cluster_auto_nav_hint">Cuando la app de navegación está en primer plano y empieza a guiar una ruta, la lleva al panel de instrumentos y cambia el panel a su vista de navegación. Una vez por ruta: tráela de vuelta desde el cajón y se queda.</string>
     <string name="status_navigation">Navegación</string>
     <string name="status_no_route">sin ruta</string>
     <string name="status_version">Versión %1$s</string>
@@ -204,6 +208,8 @@
     <string name="auto_wifi_off">cerrado</string>
     <string name="auto_wifi_auto">Abrir automáticamente</string>
     <string name="auto_wifi_auto_hint">Mientras el teléfono elegido abajo está conectado por Bluetooth y el Wi-Fi está apagado: al arrancar, cuando el teléfono se conecte o cuando inicie Android Auto o CarPlay, tras la espera definida abajo (como máximo una vez por minuto).</string>
+    <string name="auto_wifi_monitor">Vigilar</string>
+    <string name="auto_wifi_monitor_hint">También comprueba cada pocos segundos: siempre que el teléfono elegido esté conectado y el Wi-Fi apagado, lo vuelve a abrir tras la misma espera (como máximo una vez por minuto).</string>
     <string name="auto_wifi_now">Abrir Wi-Fi ahora</string>
     <string name="auto_wifi_device">Teléfono que abre el Wi-Fi</string>
     <string name="auto_wifi_device_hint">Uno de los dispositivos Bluetooth vinculados al auto.</string>
