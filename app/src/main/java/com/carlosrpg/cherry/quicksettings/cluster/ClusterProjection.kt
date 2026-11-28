@@ -1,20 +1,13 @@
 package com.carlosrpg.cherry.quicksettings.cluster
 
-import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
-import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
-import android.view.WindowManager
 import app.jconfig.carbus.cluster.ClusterNavigation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,15 +15,17 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Shows an app on the instrument cluster and brings it back. The cluster is a second Android
- * display: an app is "sent" there by starting its activity on that display, after waking the
- * display and telling the car to hand its navigation area over ([signals]); it comes back by
- * starting it on the centre display again. Nothing here runs on its own: both are button taps.
+ * display: an app is "sent" there by telling the car to hand the cluster's navigation area over
+ * and switch its view to it ([signals]), then starting the app's activity full screen on that
+ * display; it comes back by giving the area back and starting it on the centre display again.
  *
  * Every step, its order and its values follow an app known to do this on this head unit; do
  * not simplify them without a car to test on.
  */
 class ClusterProjection(private val context: Context, private val signals: ClusterNavigation?) {
     private val displays = context.getSystemService(DisplayManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private var delayedLaunch: Runnable? = null
 
     private val _onCluster = MutableStateFlow<String?>(null)
 
@@ -38,16 +33,13 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     val onCluster: StateFlow<String?> = _onCluster.asStateFlow()
 
     /**
-     * The cluster's display. On the car it is display 2, else another 1920x720 one. Failing
-     * both, any other display the system lists for apps is taken: that is the cluster on the
-     * Automotive emulator (an "HDMI" display 1), which is how this can be tried off the car.
-     * Null when the default display is the only one.
+     * The cluster's display: display 2, else another 1920x720 one. Null when neither is listed
+     * (no other display is taken: on the car that would put the app on the wrong screen).
      */
     fun clusterDisplayId(): Int? {
         val others = displays.displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
         return (others.firstOrNull { it.displayId == CLUSTER_DISPLAY_ID }
-            ?: others.firstOrNull { it.mode.physicalWidth == CLUSTER_WIDTH && it.mode.physicalHeight == CLUSTER_HEIGHT }
-            ?: others.firstOrNull())
+            ?: others.firstOrNull { it.mode.physicalWidth == CLUSTER_WIDTH && it.mode.physicalHeight == CLUSTER_HEIGHT })
             ?.displayId
     }
 
@@ -58,17 +50,21 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     /** Sends [packageName] to the cluster. False when there is no cluster display or no such app. */
     fun sendToCluster(packageName: String): Boolean {
         val display = clusterDisplayId() ?: return false
-        val launch = launchIntentFor(packageName) ?: return false
+        val launch = launchIntentFor(packageName)?.setFlags(LAUNCH_FLAGS) ?: return false
+        delayedLaunch?.let(handler::removeCallbacks)
+        delayedLaunch = null
         return try {
-            // A blank activity first: the cluster only shows its Android surface once something is on it.
-            context.startActivity(
-                Intent(context, ClusterWakeActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
-                ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle(),
-            )
-            announceHandover()
             signals?.toCluster()
-            context.startActivity(launch.setFlags(LAUNCH_FLAGS), fullscreenOn(display))
+            if (packageName in PHONE_PROJECTIONS) {
+                // CarPlay and Android Auto hold the centre screen: home first, then the move once it has let go.
+                context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                delayedLaunch = Runnable {
+                    delayedLaunch = null
+                    runCatching { context.startActivity(launch, fullscreenOn(display)) }
+                }.also { handler.postDelayed(it, PROJECTION_DELAY_MS) }
+            } else {
+                context.startActivity(launch, fullscreenOn(display))
+            }
             _onCluster.value = packageName
             true
         } catch (e: RuntimeException) {
@@ -80,6 +76,8 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     /** Brings the app this class sent to the cluster back to the centre display. */
     fun bringBack(): Boolean {
         val packageName = _onCluster.value ?: return false
+        delayedLaunch?.let(handler::removeCallbacks)
+        delayedLaunch = null
         val launch = launchIntentFor(packageName)
         return try {
             signals?.toCenter()
@@ -89,14 +87,6 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         } catch (e: RuntimeException) {
             false
         }
-    }
-
-    /** The stock navigation apps hold the cluster's navigation area; these ask them to let go. */
-    private fun announceHandover() {
-        context.sendBroadcast(Intent("AUTONAVI_STANDARD_BROADCAST_SEND").putExtra("KEY_TYPE", 10019).putExtra("EXTRA_STATE", 3))
-        context.sendBroadcast(Intent("turbodog.navigation.system.message").putExtra("CODE", 207).putExtra("DATA", 0))
-        context.sendBroadcast(Intent("lion.navigation.system.message").putExtra("CODE", 207))
-        context.sendBroadcast(Intent("turbodog.navigation.system.message").putExtra("CODE", 206))
     }
 
     /** Full screen on [displayId], with any freeform or split-window placement cleared. */
@@ -131,74 +121,7 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         const val CLUSTER_HEIGHT = 720
         const val WINDOWING_MODE_FULLSCREEN = 1
         const val LAUNCH_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-    }
-}
-
-/**
- * A transparent, untouchable, near-zero-brightness window shown for three seconds on the cluster
- * display. Starting it wakes the cluster's Android surface so the app that follows is visible.
- * The cluster keeps re-showing its system bars, so they are hidden again every 200 ms.
- */
-class ClusterWakeActivity : Activity() {
-    private val handler = Handler(Looper.getMainLooper())
-
-    private val keepImmersive = object : Runnable {
-        override fun run() {
-            if (isFinishing || isDestroyed) return
-            hideSystemBars()
-            handler.postDelayed(this, IMMERSIVE_REAPPLY_MS)
-        }
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        @Suppress("DEPRECATION")
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        )
-        window.attributes = window.attributes.apply { screenBrightness = DIM_BRIGHTNESS }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemBars()
-        handler.post(keepImmersive)
-        handler.postDelayed(::finish, AUTO_FINISH_MS)
-    }
-
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        window.attributes = window.attributes.apply {
-            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
-        super.onDestroy()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
-    }
-
-    private fun hideSystemBars() {
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_FULLSCREEN
-        window.setDecorFitsSystemWindows(false)
-        window.insetsController?.let {
-            it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
-
-    private companion object {
-        const val DIM_BRIGHTNESS = 0.01f
-        const val IMMERSIVE_REAPPLY_MS = 200L
-        const val AUTO_FINISH_MS = 3_000L
+        const val PROJECTION_DELAY_MS = 650L
+        val PHONE_PROJECTIONS = setOf("com.desaysv.vehicle.carplayapp", "com.google.android.projection.sink")
     }
 }

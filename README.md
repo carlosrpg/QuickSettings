@@ -22,7 +22,8 @@ Style: **Night Glass**, the approved styleguide.
 | Climate | Temperature × fan quadrant. Press and drag moves the marker: up/down temperature, left/right fan, set on release | The seat with airflow that follows temperature and fan, temperature and fan sliders set on release, and buttons that follow the car's state: climate on/off, automatic mode, zone sync, air recirculation and A/C. While the zones are split, the passenger temperature takes the top of the passenger-side slider column |
 | Car mode | Battery-mode glyph and regen bars. Press and drag: up/down battery mode, left/right regen | Two buttons that show the state as a symbol and step to the next on tap: battery mode (marker with bolt = Initial, light bulb = Smart, charging battery = Forced) and regeneration (a brake disc whose rim lights one, two or three arcs for Low, Medium, High); hold-target slider for Forced |
 | Autonomy | Battery ring (outer) and fuel ring (inner), electric km | Electric and fuel range, km and %, total |
-| Navigation | Next manoeuvre and distance; with no route, a tap starts a voice destination search | Nav app (tap to open it), next turn, street, ETA, voice destination, and a button that shows the nav app on the instrument cluster or brings it back (only on a car with a cluster display) |
+| Navigation | Next manoeuvre and distance; with no route, a tap starts a voice destination search | Nav app (tap to open it), next turn, street, ETA, voice destination. With **Navigation on the cluster** on (settings), a route starting in the nav app in front moves it to the instrument cluster, once per route |
+| Cluster (open drawer's header) | | Moves the app in front to the instrument cluster and switches the cluster to its navigation view, or brings it back (only on a car with a cluster display; needs the foreground-app grant below) |
 | Assist | Emergency braking, auto hold, lane departure prevention (status) | Same, with On/Off, plus forward collision warning (a tap cycles Off, Near, Standard, Far; Off only below 10 km/h); tap a row to switch it. The car's own rules apply: ignition on, emergency braking only below 10 km/h, and a second tap to turn emergency braking or lane prevention off |
 
 Media volume: up, down and mute go through `AudioManager.adjustVolume`, the call the
@@ -37,9 +38,11 @@ builds).
   prebuilt AARs in `app/libs/`: `carbus` (the Kotlin layer) and `vdbus-client` (the vendor client
   classes it talks through). Both must ship: the head unit has no copy of the vendor client that
   an app can load. CarInfo has no subscribe, and values also change from the stock settings, voice
-  and buttons, so the app **polls**, on one heartbeat shared by car, media and the cluster sync:
+  and buttons, so the app **polls**, on one heartbeat shared by car, media, the cluster sync and
+  the Wi-Fi monitor ("Keep watching": the chosen phone connected and Wi-Fi off opens Wi-Fi):
   every 2 s while the drawer is out or a paired phone shows it, every 5 s while only the top bar
-  shows, not at all while nothing does, and again right after each write.
+  or the cluster sync or the monitor needs it, not at all while nothing does, and again right
+  after each write.
 - **Media**, from two feeds that never overlap:
   - Apps installed on the head unit: the active `MediaSession`, found through the notification
     listener.
@@ -163,7 +166,8 @@ The app targets the head unit's own Android version (API 30), so there is no "bu
 version" notice; the cost is that the overlay is no longer granted at install.
 
 **Foreground app** (optional, for "Info bar at the top of the screen"; one of the signals that
-tells the bar a full-screen app such as Android Auto is up, so it steps aside):
+tells the bar a full-screen app such as Android Auto is up, so it steps aside. Also how the
+drawer's cluster button and "Navigation on the cluster" know the app in front):
 
 ```
 adb shell appops set com.carlosrpg.cherry.quicksettings GET_USAGE_STATS allow

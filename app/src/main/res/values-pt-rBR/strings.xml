@@ -144,6 +144,10 @@
     <string name="cluster_none">Nenhuma tela de painel de instrumentos encontrada</string>
     <string name="cluster_send">Mostrar o app de navegação no painel de instrumentos</string>
     <string name="cluster_bring_back">Trazer o app de navegação de volta do painel</string>
+    <string name="cluster_send_app">Mostrar o app em primeiro plano no painel de instrumentos</string>
+    <string name="cluster_bring_back_app">Trazer o app de volta do painel de instrumentos</string>
+    <string name="cluster_auto_nav">Navegação no painel</string>
+    <string name="cluster_auto_nav_hint">Quando o app de navegação está em primeiro plano e começa a guiar uma rota, leva-o para o painel de instrumentos e muda o painel para a visão de navegação. Uma vez por rota: traga-o de volta pela gaveta e ele fica.</string>
     <string name="status_navigation">Navegação</string>
     <string name="status_no_route">sem rota</string>
     <string name="status_version">Versão %1$s</string>
@@ -194,6 +198,8 @@
     <string name="auto_wifi_off">fechado</string>
     <string name="auto_wifi_auto">Abrir automaticamente</string>
     <string name="auto_wifi_auto_hint">Enquanto o celular escolhido abaixo estiver conectado por Bluetooth e o Wi-Fi desligado: na partida, quando o celular conectar ou quando o Android Auto ou o CarPlay abrir, após a espera definida abaixo (no máximo uma vez por minuto).</string>
+    <string name="auto_wifi_monitor">Monitorar</string>
+    <string name="auto_wifi_monitor_hint">Também confere a cada poucos segundos: sempre que o celular escolhido estiver conectado e o Wi-Fi desligado, abre de novo após a mesma espera, sem o limite de uma vez por minuto.</string>
     <string name="auto_wifi_now">Abrir o Wi-Fi agora</string>
     <string name="auto_wifi_device">Celular que abre o Wi-Fi</string>
     <string name="auto_wifi_device_hint">Um dos dispositivos Bluetooth pareados com o carro.</string>
@@ -253,7 +259,14 @@
     <string name="update_downloading">Baixando…</string>
     <string name="update_waiting">Confirme a instalação na tela que o Android mostrar.</string>
     <string name="update_failed">A atualização falhou: %1$s</string>
-    <string name="update_saved">Instalação recusada (%1$s). O APK foi salvo em Download/QuickSettings-update.apk: instale pelo gerenciador de arquivos.</string>
+    <string name="update_saved">Instalação recusada (%1$s). O APK foi salvo em Download/%2$s: instale pelo gerenciador de arquivos.</string>
+    <string name="waze_title">Waze para o carro</string>
+    <string name="waze_not_installed">Não instalado</string>
+    <string name="waze_installed">Instalado: %1$s</string>
+    <string name="waze_install">Instalar o Waze %1$s</string>
+    <string name="waze_update">Atualizar o Waze para %1$s</string>
+    <string name="waze_current">O Waze está atualizado.</string>
+    <string name="waze_check">Verificar o Waze</string>
     <string name="phones_panel">Celulares</string>
     <string name="phone_control">Controle pelo celular</string>
     <string name="phone_control_hint">Os celulares pareados aqui podem mostrar a gaveta e usá-la pelo Wi-Fi do carro: clima, energia, assistência ao motorista e mídia.</string>

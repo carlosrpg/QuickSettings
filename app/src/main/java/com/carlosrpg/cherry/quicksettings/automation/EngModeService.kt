@@ -127,6 +127,18 @@ class EngModeService : AccessibilityService() {
     }
 
     /**
+     * The overlay heartbeat's check, while monitoring is on in settings: the chosen device
+     * connected and Wi-Fi off arms an attempt like any other trigger. Quiet otherwise, and while
+     * an attempt is pending or a run is going (it would only push that attempt back).
+     */
+    fun monitorWifi() {
+        val store = AutomationStore(this)
+        if (!store.autoWifi || !store.wifiMonitor || step != Step.IDLE || handler.hasCallbacks(wifiAttempt)) return
+        if (wifiOn(this) || !chosenDeviceConnected()) return
+        armWifi("monitor", connected = true)
+    }
+
+    /**
      * A Wi-Fi trigger: nothing while Wi-Fi is on or the chosen device is not connected; otherwise
      * one attempt [AutomationStore.wifiDelaySeconds] from now, replacing any pending one. True when armed.
      */
@@ -186,9 +198,10 @@ class EngModeService : AccessibilityService() {
             return
         }
         // At most one automatic run a minute, whatever the trigger: a phone that keeps reconnecting
-        // (or a switch that doesn't stick) never keeps covering the screen.
+        // (or a switch that doesn't stick) never keeps covering the screen. Not while monitoring:
+        // the owner asked for Wi-Fi back whenever it is off.
         val now = SystemClock.elapsedRealtime()
-        if (lastAutoWifiRun?.let { now - it < WIFI_COOLDOWN_MS } == true) {
+        if (!AutomationStore(this).wifiMonitor && lastAutoWifiRun?.let { now - it < WIFI_COOLDOWN_MS } == true) {
             Log.i(TAG, "Wi-Fi off ($reason): last automatic run under a minute ago, skipping")
             return
         }

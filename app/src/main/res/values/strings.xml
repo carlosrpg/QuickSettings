@@ -155,6 +155,10 @@
     <string name="cluster_none">No instrument cluster display found</string>
     <string name="cluster_send">Show the navigation app on the instrument cluster</string>
     <string name="cluster_bring_back">Bring the navigation app back from the cluster</string>
+    <string name="cluster_send_app">Show the app in front on the instrument cluster</string>
+    <string name="cluster_bring_back_app">Bring the app back from the instrument cluster</string>
+    <string name="cluster_auto_nav">Navigation on the cluster</string>
+    <string name="cluster_auto_nav_hint">When the navigation app is in front and starts guiding a route, moves it to the instrument cluster and switches the cluster to its navigation view. Once per route: bring it back from the drawer and it stays.</string>
     <string name="status_navigation">Navigation</string>
     <string name="status_no_route">no route</string>
     <string name="status_version">Version %1$s</string>
@@ -205,6 +209,8 @@
     <string name="auto_wifi_off">closed</string>
     <string name="auto_wifi_auto">Open automatically</string>
     <string name="auto_wifi_auto_hint">While the phone chosen below is connected over Bluetooth and Wi-Fi is off: at startup, when the phone connects, or when Android Auto or CarPlay comes up, after the wait set below (at most once a minute).</string>
+    <string name="auto_wifi_monitor">Keep watching</string>
+    <string name="auto_wifi_monitor_hint">Also checks every few seconds: whenever the chosen phone is connected and Wi-Fi is off, opens it again after the same wait, with no once-a-minute limit.</string>
     <string name="auto_wifi_now">Open Wi-Fi now</string>
     <string name="auto_wifi_device">Phone that opens Wi-Fi</string>
     <string name="auto_wifi_device_hint">One of the car\'s paired Bluetooth devices.</string>
@@ -264,7 +270,14 @@
     <string name="update_downloading">Downloading…</string>
     <string name="update_waiting">Confirm the install on the screen Android shows.</string>
     <string name="update_failed">Update failed: %1$s</string>
-    <string name="update_saved">Install refused (%1$s). The APK was saved to Download/QuickSettings-update.apk: install it from the file manager.</string>
+    <string name="update_saved">Install refused (%1$s). The APK was saved to Download/%2$s: install it from the file manager.</string>
+    <string name="waze_title">Waze for the car</string>
+    <string name="waze_not_installed">Not installed</string>
+    <string name="waze_installed">Installed: %1$s</string>
+    <string name="waze_install">Install Waze %1$s</string>
+    <string name="waze_update">Update Waze to %1$s</string>
+    <string name="waze_current">Waze is up to date.</string>
+    <string name="waze_check">Check Waze</string>
     <string name="phones_panel">Phones</string>
     <string name="phone_control">Phone control</string>
     <string name="phone_control_hint">Phones you pair here can show the drawer and use it over the car\'s Wi-Fi: climate, energy, driver assist and media.</string>

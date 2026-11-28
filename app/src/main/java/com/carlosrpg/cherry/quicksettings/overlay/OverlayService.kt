@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.Intent
 import android.content.res.Configuration
 import android.database.ContentObserver
@@ -36,6 +37,8 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
+import com.carlosrpg.cherry.quicksettings.automation.EngModeService
 import com.carlosrpg.cherry.quicksettings.settings.QsConfig
 import com.carlosrpg.cherry.quicksettings.settings.SettingsActivity
 import com.carlosrpg.cherry.quicksettings.settings.Side
@@ -106,6 +109,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var lastSpeed = 0
 
     private val autoClose = Runnable { close() }
+    /** The Wi-Fi monitor switching on wakes a heartbeat that sleeps (held here: prefs keep listeners weakly). */
+    private val automationChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> kick.trySend(Unit) }
 
     override fun onCreate() {
         savedState.performRestore(null)
@@ -125,6 +130,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             openSettings = {
                 close()
                 startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            foregroundApp = {
+                fullScreen.poll()
+                fullScreen.foregroundPackage
             },
         )
         phones = PhoneLink(this, actions) { kick.trySend(Unit) }
@@ -148,6 +157,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 drawerView?.let { view -> wm.updateViewLayout(view, drawerParams()) }
             }
         }
+        AutomationStore.prefs(this).registerOnSharedPreferenceChangeListener(automationChanged)
         lifecycleScope.launch { heartbeat() }
         lifecycleScope.launch {
             // A new track, or play/pause, reaches the cluster at once; the beat keeps its progress moving.
@@ -155,6 +165,21 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 if (config.clusterMediaSync) {
                     withContext(Dispatchers.IO) { app.clusterMedia.tick(app.media.state.value) }?.let { Log.i(TAG_CLUSTER, it) }
                 }
+            }
+        }
+        lifecycleScope.launch {
+            // A route starting in the nav app sends it to the cluster (setting), once per route: a
+            // later bring-back keeps it on the centre screen. "In front" is checked when it is known.
+            NavStore.state.map { it?.packageName }.distinctUntilChanged().collect { pkg ->
+                if (pkg == null || !config.clusterAutoNav || app.cluster.onCluster.value != null) return@collect
+                fullScreen.poll()
+                val front = fullScreen.foregroundPackage
+                val result = when {
+                    front != null && front != pkg -> "$front is in front: stays"
+                    app.cluster.sendToCluster(pkg) -> "sent to the cluster"
+                    else -> "sending to the cluster failed"
+                }
+                Log.i(TAG_CLUSTER, "route in $pkg: $result")
             }
         }
         // Full screen follows window changes as they happen; the heartbeat only backs this up.
@@ -182,6 +207,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         runCatching { unregisterReceiver(carGestures) }
         handler.removeCallbacksAndMessages(null)
         contentResolver.unregisterContentObserver(navStateObserver)
+        AutomationStore.prefs(this).unregisterOnSharedPreferenceChangeListener(automationChanged)
         phones.setEnabled(false)
         voice.cancel()
         removeDrawer()
@@ -360,9 +386,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
 
     /**
      * The app's one timer. Each beat reads the car and media side by side, feeds the cluster's
-     * media card, and backs up the full-screen check, then sleeps: [OPEN_POLL_MS] while the
-     * drawer is out, [IDLE_POLL_MS] while only the top bar (or the cluster sync) needs data,
-     * and until [kick] while nothing does. [kick] also cuts a sleep short.
+     * media card, checks the Wi-Fi monitor, and backs up the full-screen check, then sleeps:
+     * [OPEN_POLL_MS] while the drawer is out, [IDLE_POLL_MS] while only the top bar (or the
+     * cluster sync, or the Wi-Fi monitor) needs it, and until [kick] while nothing does. [kick]
+     * also cuts a sleep short.
      */
     private suspend fun heartbeat() {
         while (lifecycleScope.isActive) {
@@ -370,6 +397,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             val watched = phones.api.watching()
             val shown = mode != null || topBarView != null || watched
             val clusterSync = config.clusterMediaSync
+            val wifiWatch = AutomationStore(this).let { it.autoWifi && it.wifiMonitor }
             coroutineScope {
                 if (shown) launch { beat("car") { app.car.refresh(full = beats % FULL_READ_EVERY == 0) } }
                 if (shown || clusterSync) launch {
@@ -379,6 +407,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                     }
                 }
             }
+            if (wifiWatch) beat("wifi") { EngModeService.instance?.monitorWifi() }
             if (topBarView != null) {
                 checkFullScreen()
                 if (++polls % WATCHDOG_EVERY == 0) watchdog()
@@ -387,7 +416,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             beats++
             val interval = when {
                 mode != null || watched -> OPEN_POLL_MS
-                shown || clusterSync -> IDLE_POLL_MS
+                shown || clusterSync || wifiWatch -> IDLE_POLL_MS
                 else -> Long.MAX_VALUE
             }
             // Woken early (drawer opened, top bar added): the next read is a full one, nothing stale shows.
