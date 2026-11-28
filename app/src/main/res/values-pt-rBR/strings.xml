@@ -199,7 +199,7 @@
     <string name="auto_wifi_auto">Abrir automaticamente</string>
     <string name="auto_wifi_auto_hint">Enquanto o celular escolhido abaixo estiver conectado por Bluetooth e o Wi-Fi desligado: na partida, quando o celular conectar ou quando o Android Auto ou o CarPlay abrir, após a espera definida abaixo (no máximo uma vez por minuto).</string>
     <string name="auto_wifi_monitor">Monitorar</string>
-    <string name="auto_wifi_monitor_hint">Também confere a cada poucos segundos: sempre que o celular escolhido estiver conectado e o Wi-Fi desligado, abre de novo após a mesma espera (no máximo uma vez por minuto).</string>
+    <string name="auto_wifi_monitor_hint">Também confere a cada poucos segundos: sempre que o celular escolhido estiver conectado e o Wi-Fi desligado, abre de novo após a mesma espera, sem o limite de uma vez por minuto.</string>
     <string name="auto_wifi_now">Abrir o Wi-Fi agora</string>
     <string name="auto_wifi_device">Celular que abre o Wi-Fi</string>
     <string name="auto_wifi_device_hint">Um dos dispositivos Bluetooth pareados com o carro.</string>

@@ -198,9 +198,10 @@ class EngModeService : AccessibilityService() {
             return
         }
         // At most one automatic run a minute, whatever the trigger: a phone that keeps reconnecting
-        // (or a switch that doesn't stick) never keeps covering the screen.
+        // (or a switch that doesn't stick) never keeps covering the screen. Not while monitoring:
+        // the owner asked for Wi-Fi back whenever it is off.
         val now = SystemClock.elapsedRealtime()
-        if (lastAutoWifiRun?.let { now - it < WIFI_COOLDOWN_MS } == true) {
+        if (!AutomationStore(this).wifiMonitor && lastAutoWifiRun?.let { now - it < WIFI_COOLDOWN_MS } == true) {
             Log.i(TAG, "Wi-Fi off ($reason): last automatic run under a minute ago, skipping")
             return
         }

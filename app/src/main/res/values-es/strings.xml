@@ -209,7 +209,7 @@
     <string name="auto_wifi_auto">Abrir automáticamente</string>
     <string name="auto_wifi_auto_hint">Mientras el teléfono elegido abajo está conectado por Bluetooth y el Wi-Fi está apagado: al arrancar, cuando el teléfono se conecte o cuando inicie Android Auto o CarPlay, tras la espera definida abajo (como máximo una vez por minuto).</string>
     <string name="auto_wifi_monitor">Vigilar</string>
-    <string name="auto_wifi_monitor_hint">También comprueba cada pocos segundos: siempre que el teléfono elegido esté conectado y el Wi-Fi apagado, lo vuelve a abrir tras la misma espera (como máximo una vez por minuto).</string>
+    <string name="auto_wifi_monitor_hint">También comprueba cada pocos segundos: siempre que el teléfono elegido esté conectado y el Wi-Fi apagado, lo vuelve a abrir tras la misma espera, sin el límite de una vez por minuto.</string>
     <string name="auto_wifi_now">Abrir Wi-Fi ahora</string>
     <string name="auto_wifi_device">Teléfono que abre el Wi-Fi</string>
     <string name="auto_wifi_device_hint">Uno de los dispositivos Bluetooth vinculados al auto.</string>

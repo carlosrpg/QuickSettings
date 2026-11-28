@@ -210,7 +210,7 @@
     <string name="auto_wifi_auto">Open automatically</string>
     <string name="auto_wifi_auto_hint">While the phone chosen below is connected over Bluetooth and Wi-Fi is off: at startup, when the phone connects, or when Android Auto or CarPlay comes up, after the wait set below (at most once a minute).</string>
     <string name="auto_wifi_monitor">Keep watching</string>
-    <string name="auto_wifi_monitor_hint">Also checks every few seconds: whenever the chosen phone is connected and Wi-Fi is off, opens it again after the same wait (at most once a minute).</string>
+    <string name="auto_wifi_monitor_hint">Also checks every few seconds: whenever the chosen phone is connected and Wi-Fi is off, opens it again after the same wait, with no once-a-minute limit.</string>
     <string name="auto_wifi_now">Open Wi-Fi now</string>
     <string name="auto_wifi_device">Phone that opens Wi-Fi</string>
     <string name="auto_wifi_device_hint">One of the car\'s paired Bluetooth devices.</string>
