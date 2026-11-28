@@ -184,16 +184,24 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** Checks GitHub Pages for a newer build and installs it, with Android's own confirm screen. */
+    /**
+     * Checks GitHub Pages for a newer build and installs it, with Android's own confirm screen.
+     * Below it the car build of Waze: its latest GitHub release is looked up when the panel shows,
+     * and a button installs it when it is missing or another version is installed.
+     */
     @Composable
     private fun UpdatePanel() = Panel {
         CardLabel(stringResource(R.string.update_title))
         val scope = rememberCoroutineScope()
         var latest by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
+        /** The package being checked or installed (this app or Waze); null when idle. One at a time. */
+        var busyFor by remember { mutableStateOf<String?>(null) }
+        /** The APK of the install in progress: the refused-install fallback copies it to Download/. */
+        var pendingApk by remember { mutableStateOf<java.io.File?>(null) }
         val context = this@SettingsActivity
-        val refused = stringResource(R.string.update_saved, "%s")
+        var wazeInstalled by remember { mutableStateOf(AppUpdater.installedVersion(context, AppUpdater.WAZE_PACKAGE)) }
+        var wazeLatest by remember { mutableStateOf<AppUpdater.Release?>(null) }
         val failed = stringResource(R.string.update_failed, "%s")
         val waiting = stringResource(R.string.update_waiting)
         // The session's result: Android's confirm screen first, then success or the reason it failed.
@@ -207,15 +215,16 @@ class SettingsActivity : ComponentActivity() {
                         message = waiting
                         return
                     }
-                    busy = false
-                    if (status == PackageInstaller.STATUS_SUCCESS) return
+                    busyFor = null
+                    wazeInstalled = AppUpdater.installedVersion(context, AppUpdater.WAZE_PACKAGE)
+                    if (status == PackageInstaller.STATUS_SUCCESS) { message = null; return }
                     val reason = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                     DebugLog.add("update", "install failed: $reason")
                     if (status == PackageInstaller.STATUS_FAILURE_ABORTED) { message = null; return } // the user cancelled
+                    val apk = pendingApk ?: return
                     scope.launch {
-                        val apk = java.io.File(cacheDir, "update.apk")
                         val saved = withContext(Dispatchers.IO) { AppUpdater.saveToDownloads(context, apk) }
-                        message = (if (saved) refused else failed).format(reason)
+                        message = if (saved) getString(R.string.update_saved, reason, apk.name) else failed.format(reason)
                     }
                 }
             }
@@ -224,35 +233,70 @@ class SettingsActivity : ComponentActivity() {
             registerReceiver(receiver, android.content.IntentFilter(AppUpdater.ACTION_RESULT), AppUpdater.RESULT_PERMISSION, null)
             onDispose { unregisterReceiver(receiver) }
         }
+
+        /** Runs [work] off the main thread for [pkg]; a failure shows in [message]. */
+        fun run(pkg: String, work: suspend () -> Unit) {
+            if (busyFor != null) return
+            busyFor = pkg
+            message = null
+            scope.launch {
+                try {
+                    work()
+                } catch (e: Exception) {
+                    DebugLog.add("update", e.toString())
+                    message = failed.format(e.message ?: e.javaClass.simpleName)
+                    busyFor = null
+                }
+            }
+        }
+
+        fun checkWaze() = run(AppUpdater.WAZE_PACKAGE) {
+            wazeLatest = withContext(Dispatchers.IO) { AppUpdater.latestWaze() }
+            busyFor = null
+        }
+        LaunchedEffect(Unit) { checkWaze() }
+
         val newer = latest?.let { AppUpdater.isNewer(it, BuildConfig.VERSION_NAME) } == true
         QsText(stringResource(R.string.status_version, BuildConfig.VERSION_NAME), 14.sp, Qs.TextSoft)
         latest?.let { QsText(stringResource(if (newer) R.string.update_latest else R.string.update_current, it), 14.sp, Qs.TextSoft) }
         message?.let { Text(it, color = Qs.Warm, fontSize = 13.sp) }
         val label = when {
-            busy -> stringResource(if (newer) R.string.update_downloading else R.string.update_checking)
+            busyFor == packageName -> stringResource(if (newer) R.string.update_downloading else R.string.update_checking)
             newer -> stringResource(R.string.update_install, latest!!)
             else -> stringResource(R.string.update_check)
         }
         GlassButton(null, label, {
-            if (busy) return@GlassButton
-            busy = true
-            scope.launch {
-                try {
-                    if (!newer) {
-                        message = null
-                        latest = withContext(Dispatchers.IO) { AppUpdater.latestVersion() }
-                        busy = false
-                    } else {
-                        message = null
-                        withContext(Dispatchers.IO) { AppUpdater.install(context, AppUpdater.download(context)) }
-                    }
-                } catch (e: Exception) {
-                    DebugLog.add("update", e.toString())
-                    message = failed.format(e.message ?: e.javaClass.simpleName)
-                    busy = false
+            run(packageName) {
+                if (!newer) {
+                    latest = withContext(Dispatchers.IO) { AppUpdater.latestVersion() }
+                    busyFor = null
+                } else withContext(Dispatchers.IO) {
+                    val apk = AppUpdater.download(context).also { pendingApk = it }
+                    AppUpdater.install(context, apk)
                 }
             }
         }, label = label)
+
+        QsText(stringResource(R.string.waze_title), 16.sp, weight = FontWeight.SemiBold)
+        QsText(wazeInstalled?.let { stringResource(R.string.waze_installed, it) } ?: stringResource(R.string.waze_not_installed), 14.sp, Qs.TextSoft)
+        val release = wazeLatest
+        // Any other version than the latest release counts as out of date (versions are "<Waze>-build<N>").
+        val wazeLabel = when {
+            busyFor == AppUpdater.WAZE_PACKAGE -> stringResource(if (release == null) R.string.update_checking else R.string.update_downloading)
+            release == null -> stringResource(R.string.waze_check)
+            wazeInstalled == null -> stringResource(R.string.waze_install, release.version)
+            wazeInstalled != release.version -> stringResource(R.string.waze_update, release.version)
+            else -> null
+        }
+        if (wazeLabel == null) QsText(stringResource(R.string.waze_current), 14.sp, Qs.TextSoft)
+        else GlassButton(null, wazeLabel, {
+            if (release == null) checkWaze() else run(AppUpdater.WAZE_PACKAGE) {
+                withContext(Dispatchers.IO) {
+                    val apk = AppUpdater.downloadWaze(context, release).also { pendingApk = it }
+                    AppUpdater.install(context, apk, AppUpdater.WAZE_PACKAGE)
+                }
+            }
+        }, label = wazeLabel)
     }
 
     @Composable

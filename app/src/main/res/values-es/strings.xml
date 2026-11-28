@@ -269,7 +269,14 @@
     <string name="update_downloading">Descargando…</string>
     <string name="update_waiting">Confirma la instalación en la pantalla que muestra Android.</string>
     <string name="update_failed">Falló la actualización: %1$s</string>
-    <string name="update_saved">Instalación rechazada (%1$s). El APK se guardó en Download/QuickSettings-update.apk: instálalo desde el administrador de archivos.</string>
+    <string name="update_saved">Instalación rechazada (%1$s). El APK se guardó en Download/%2$s: instálalo desde el administrador de archivos.</string>
+    <string name="waze_title">Waze para el auto</string>
+    <string name="waze_not_installed">No instalado</string>
+    <string name="waze_installed">Instalado: %1$s</string>
+    <string name="waze_install">Instalar Waze %1$s</string>
+    <string name="waze_update">Actualizar Waze a %1$s</string>
+    <string name="waze_current">Waze está actualizado.</string>
+    <string name="waze_check">Comprobar Waze</string>
     <string name="phones_panel">Teléfonos</string>
     <string name="phone_control">Control desde el teléfono</string>
     <string name="phone_control_hint">Los teléfonos que vincules aquí pueden mostrar el panel y usarlo por el Wi-Fi del auto: clima, energía, asistencia al conductor y multimedia.</string>

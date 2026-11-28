@@ -19,4 +19,12 @@ class AppUpdaterTest {
         assertThat(AppUpdater.isNewer("nonsense", "0.1.8")).isFalse()
         assertThat(AppUpdater.isNewer("0.1.9", "unknown")).isTrue()
     }
+
+    @Test
+    fun `a Waze release gives the version without the tag prefix and the apk asset`() {
+        val json = """{"tag_name":"waze-5.28.5.0-build14","assets":[
+            {"name":"notes.txt","browser_download_url":"https://x/notes.txt"},
+            {"name":"waze-5.28.5.0-carlosrpg.apk","browser_download_url":"https://x/waze.apk"}]}"""
+        assertThat(AppUpdater.parseWazeRelease(json)).isEqualTo(AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk"))
+    }
 }
