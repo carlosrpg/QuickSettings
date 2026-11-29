@@ -19,6 +19,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
 import androidx.annotation.StringRes
 import app.jconfig.carbus.media.CarMedia
 import app.jconfig.carbus.media.CarMediaAction
@@ -31,6 +32,8 @@ import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.nav.QsNotificationListener
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,8 +68,9 @@ internal class LevelStepper(
     private val debounceMs: Long = 300L,
     private val stepMs: Long = 100L,
 ) {
-    private var target: Int? = null
-    private var job: Job? = null
+    // Set from the UI thread, read by the stepping job on the worker.
+    @Volatile private var target: Int? = null
+    @Volatile private var job: Job? = null
 
     val moving: Boolean get() = job?.isActive == true
 
@@ -183,9 +187,12 @@ internal fun CarMediaSource.labelRes(): Int = when (this) {
  */
 class MediaRepository(
     private val context: Context,
-    private val scope: CoroutineScope,
+    /** Session, audio and car media calls are binder calls: they all run on this thread, never the main one. */
+    private val worker: Handler,
     private val carMedia: CarMedia?,
 ) {
+    private val dispatcher = worker.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val listener = ComponentName(context, QsNotificationListener::class.java)
@@ -269,7 +276,7 @@ class MediaRepository(
      * Reads both feeds once: the overlay's heartbeat calls this (neither feed pushes everything;
      * the car's own sources push nothing).
      */
-    suspend fun refreshNow() {
+    suspend fun refreshNow() = withContext(dispatcher) {
         readSessions()
         // A playing app session always wins the card (showCarSource), so the car's media service
         // is only asked while no app plays: four binder calls a beat saved while one does.
@@ -301,7 +308,7 @@ class MediaRepository(
     private fun readSessions() {
         val active = try {
             if (!sessionsListenerAdded) {
-                sessions.addOnActiveSessionsChangedListener(sessionsChanged, listener)
+                sessions.addOnActiveSessionsChangedListener(sessionsChanged, listener, worker)
                 sessionsListenerAdded = true
             }
             sessions.getActiveSessions(listener)
@@ -324,7 +331,7 @@ class MediaRepository(
         if (picked?.sessionToken == controller?.sessionToken) return
         controller?.unregisterCallback(controllerCallback)
         controller = picked
-        picked?.registerCallback(controllerCallback)
+        picked?.registerCallback(controllerCallback, worker)
     }
 
     /** The cover comes as encoded bytes (phone projections) or as a content URI (USB, Bluetooth). */
@@ -511,19 +518,24 @@ class MediaRepository(
     }
 
     fun playPause() {
-        val carNow = shownCar ?: run {
-            val controls = controller?.transportControls ?: return
-            return if (_state.value.playing) controls.pause() else controls.play()
+        scope.launch {
+            val carNow = shownCar ?: run {
+                val controls = controller?.transportControls ?: return@launch
+                return@launch if (_state.value.playing) controls.pause() else controls.play()
+            }
+            // As the car's own media card: no command while the source reports no usable status.
+            val status = carNow.status ?: return@launch
+            sendCar(carNow, if (status == CarPlayStatus.PLAYING) CarMediaAction.PAUSE else CarMediaAction.PLAY)
         }
-        // As the car's own media card: no command while the source reports no usable status.
-        val status = carNow.status ?: return
-        sendCar(carNow, if (status == CarPlayStatus.PLAYING) CarMediaAction.PAUSE else CarMediaAction.PLAY)
     }
 
-    fun next() = shownCar?.let { sendCar(it, CarMediaAction.NEXT) } ?: controller?.transportControls?.skipToNext()
+    fun next() {
+        scope.launch { shownCar?.let { sendCar(it, CarMediaAction.NEXT) } ?: controller?.transportControls?.skipToNext() }
+    }
 
-    fun previous() =
-        shownCar?.let { sendCar(it, CarMediaAction.PREVIOUS) } ?: controller?.transportControls?.skipToPrevious()
+    fun previous() {
+        scope.launch { shownCar?.let { sendCar(it, CarMediaAction.PREVIOUS) } ?: controller?.transportControls?.skipToPrevious() }
+    }
 
     private fun sendCar(target: CarMediaState, action: CarMediaAction) {
         val media = carMedia ?: return
@@ -566,15 +578,19 @@ class MediaRepository(
      * service moves whichever source is playing by one step and shows its own volume bar.
      */
     fun volumeStep(direction: Int) {
-        audio.adjustVolume(if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
-        if (simulateVolume) simulatedVolume = (_state.value.volume + direction).coerceIn(0, _state.value.maxVolume)
-        publish()
+        scope.launch {
+            audio.adjustVolume(if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+            if (simulateVolume) simulatedVolume = (_state.value.volume + direction).coerceIn(0, _state.value.maxVolume)
+            publish()
+        }
     }
 
     fun toggleMute() {
-        audio.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, 0)
-        if (simulateVolume) simulatedMute = !simulatedMute
-        publish()
+        scope.launch {
+            audio.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, 0)
+            if (simulateVolume) simulatedMute = !simulatedMute
+            publish()
+        }
     }
 
     /**
@@ -619,8 +635,9 @@ class MediaRepository(
     fun moving(channel: VolumeChannel): Boolean = volumeSteppers.getValue(channel).moving
 
     /** Takes [channel] to [value] the way the climate sliders go: debounced, one step per command. */
-    fun moveLevel(channel: VolumeChannel, value: Int) =
-        volumeSteppers.getValue(channel).moveTo(value.coerceIn(0, level(channel).max))
+    fun moveLevel(channel: VolumeChannel, value: Int) {
+        scope.launch { volumeSteppers.getValue(channel).moveTo(value.coerceIn(0, level(channel).max)) }
+    }
 
     /** Brings the media app to the front. */
     fun openApp(): Boolean = _state.value.openPackage?.let(::bringUp) ?: false

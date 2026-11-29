@@ -15,7 +15,9 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.view.WindowInsets
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -65,10 +67,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 /**
- * Hosts the drawer over every app: a narrow edge window (hint + swipe zone) while closed and
- * a Compose window while semi-open or open. Car and media data are polled on one heartbeat,
- * only while the drawer, the top bar or a paired phone shows them (media also while the cluster
- * sync is on). Also hosts the phone server ([PhoneLink]).
+ * Hosts the drawer over every app: a narrow edge window (hint + swipe zone) while closed, a
+ * Compose window while semi-open, and the full drawer, which is built once and kept hidden so
+ * opening it only has to show it and slide it in. Car and media data are polled on one
+ * heartbeat, off the main thread. The touch zones run on their own thread ([gestures]), so a
+ * busy main thread never delays or drops a swipe. Also hosts the phone server ([PhoneLink]).
  */
 class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private val savedState = SavedStateRegistryController.create(this)
@@ -79,9 +82,21 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private lateinit var actions: DrawerActions
     private lateinit var phones: PhoneLink
     private val handler = Handler(Looper.getMainLooper())
+    /** The edge and top touch zones' windows live on this thread: they take touches even while the main thread is busy. */
+    private val gestureThread = HandlerThread("qs-gestures", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val gestures = Handler(gestureThread.looper)
 
     private var edgeView: EdgeTouchView? = null
-    private var drawerView: ComposeView? = null
+    /** The semi-open drawer's window, added when it opens and removed when it closes. */
+    private var semiView: ComposeView? = null
+    /** The full drawer's window: always there, composed and fed, invisible and untouchable while closed. */
+    private var openView: ComposeView? = null
+    /** 0 while the full drawer is hidden; a new number for each showing (see [DrawerRoot]). */
+    private var openShown by mutableStateOf(0)
+    private var openShows = 0
+    private var portrait by mutableStateOf(false)
+    /** Full-screen checks, conflated: a burst of window changes costs one read, made on the worker. */
+    private val fullScreenChecks = Channel<Unit>(Channel.CONFLATED)
     private var topBarView: ComposeView? = null
     private var topZoneView: TopSwipeView? = null
     private lateinit var fullScreen: FullScreenDetector
@@ -131,19 +146,26 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 close()
                 startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
-            foregroundApp = {
-                fullScreen.poll()
-                fullScreen.foregroundPackage
-            },
+            foregroundApp = { foregroundPackage() },
         )
         phones = PhoneLink(this, actions) { kick.trySend(Unit) }
         config = app.settings.config.value
+        portrait = isPortrait()
         fullScreen = FullScreenDetector(this)
         event("service started (overlay allowed=${canDraw(this)}, tap relay=${TapRelayService.bound.value})")
         event("car gestures: ${CarGesture.describeSettings(contentResolver)}")
-        registerReceiver(carGestures, IntentFilter(CarGesture.ACTION))
+        // Delivered on the gesture thread, so a busy main thread doesn't hold the broadcast back.
+        registerReceiver(carGestures, IntentFilter(CarGesture.ACTION), null, gestures)
         addEdge()
+        addOpenDrawer()
         updateTopBar()
+        lifecycleScope.launch {
+            for (check in fullScreenChecks) {
+                if (topBarView == null) continue
+                val (full, front) = withContext(app.workerDispatcher) { fullScreen.poll() to fullScreen.foregroundPackage }
+                applyFullScreen(full, front)
+            }
+        }
         lifecycleScope.launch {
             app.settings.config.collectLatest {
                 config = it
@@ -154,7 +176,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 updateTopBar()
                 checkFullScreen()
                 if (mode == DrawerMode.OPEN) scheduleAutoClose()
-                drawerView?.let { view -> wm.updateViewLayout(view, drawerParams()) }
+                updateDrawerLayouts()
             }
         }
         AutomationStore.prefs(this).registerOnSharedPreferenceChangeListener(automationChanged)
@@ -172,8 +194,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             // later bring-back keeps it on the centre screen. "In front" is checked when it is known.
             NavStore.state.map { it?.packageName }.distinctUntilChanged().collect { pkg ->
                 if (pkg == null || !config.clusterAutoNav || app.cluster.onCluster.value != null) return@collect
-                fullScreen.poll()
-                val front = fullScreen.foregroundPackage
+                val front = foregroundPackage()
                 val result = when {
                     front != null && front != pkg -> "$front is in front: stays"
                     app.cluster.sendToCluster(pkg) -> "sent to the cluster"
@@ -210,30 +231,59 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         AutomationStore.prefs(this).unregisterOnSharedPreferenceChangeListener(automationChanged)
         phones.setEnabled(false)
         voice.cancel()
-        removeDrawer()
-        edgeView?.let(wm::removeView)
+        removeSemi()
+        openView?.let(wm::removeView)
+        openView = null
+        edgeView?.let { view -> gestures.post { wm.removeView(view) } }
         edgeView = null
         topBarView?.let(wm::removeView)
         topBarView = null
-        topZoneView?.let(wm::removeView)
+        topZoneView?.let { view -> gestures.post { wm.removeView(view) } }
         topZoneView = null
+        // Runs the removals above first.
+        gestureThread.quitSafely()
         super.onDestroy()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        portrait = isPortrait()
         updateEdge()
-        drawerView?.let { wm.updateViewLayout(it, drawerParams()) }
+        updateDrawerLayouts()
         topBarView?.let { wm.updateViewLayout(it, topBarParams()) }
-        topZoneView?.let { wm.updateViewLayout(it, topZoneParams()) }
+        updateTopZone()
+    }
+
+    // --- gesture thread ----------------------------------------------------------------
+
+    /** Runs [block] on the touch zones' thread; a window removed meanwhile is skipped. */
+    private fun onGestures(block: () -> Unit) {
+        gestures.post {
+            try {
+                block()
+            } catch (e: IllegalArgumentException) {
+                // "View not attached to window manager": the zone was removed after this was posted.
+            }
+        }
+    }
+
+    /** A touch zone's result jumps the main thread's queue: opening never waits behind a poll. */
+    private fun onMain(block: () -> Unit) {
+        handler.postAtFrontOfQueue(block)
     }
 
     // --- edge window -------------------------------------------------------------------
 
     private fun addEdge() {
-        val view = EdgeTouchView(this, config.side, config.tapToOpen, onOpen = { how -> show(DrawerMode.SEMI, how) }, onTap = ::relayTap, log = ::event)
+        val view = EdgeTouchView(
+            this, config.side, config.tapToOpen,
+            onOpen = { how -> onMain { show(DrawerMode.SEMI, how) } },
+            onTap = { x, y -> onMain { relayTap(x, y) } },
+            log = ::event,
+        )
         edgeView = view
-        wm.addView(view, edgeParams())
+        val params = edgeParams()
+        gestures.post { wm.addView(view, params) }
     }
 
     private fun updateEdge() {
@@ -243,9 +293,17 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         // Without the top strip (bar off, or no tap relay yet) the handle is the only way in, so it
         // stays whatever the setting says.
         val handle = config.sideHandle || !config.topBar || !TapRelayService.bound.value
-        view.visibility = if (mode == null && handle) View.VISIBLE else View.GONE
-        wm.updateViewLayout(view, edgeParams())
-        view.invalidate()
+        val side = config.side
+        val tapOpens = config.tapToOpen
+        val visibility = if (mode == null && handle) View.VISIBLE else View.GONE
+        val params = edgeParams()
+        onGestures {
+            view.side = side
+            view.tapOpens = tapOpens
+            view.visibility = visibility
+            wm.updateViewLayout(view, params)
+            view.invalidate()
+        }
         zoneState("edge", when {
             mode != null -> "hidden (drawer ${mode?.name?.lowercase()})"
             !handle -> "hidden (side handle off; the top strip opens the drawer)"
@@ -297,7 +355,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     ) {
         val relay = TapRelayService.instance ?: return event("touch not passed on: tap relay not bound")
         relayPending = true
-        wm.updateViewLayout(view, params(false))
+        val untouchable = params(false)
+        onGestures { wm.updateViewLayout(view, untouchable) }
         // If the system never reports the replay back, the zones must not stay dead.
         handler.postDelayed(relayTimeout, RELAY_DELAY_MS + durationMs + RELAY_TIMEOUT_MS)
         handler.postDelayed({
@@ -320,8 +379,6 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private fun restoreTouch() {
         handler.removeCallbacks(relayTimeout)
         relayPending = false
-        edgeView?.let { if (it.isAttachedToWindow) wm.updateViewLayout(it, edgeParams()) }
-        topZoneView?.let { if (it.isAttachedToWindow) wm.updateViewLayout(it, topZoneParams()) }
         updateEdge()
         updateTopZone()
     }
@@ -334,9 +391,11 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private val carGestures = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val code = intent.getIntExtra("gesture", -1)
-            val opens = code == CarGesture.TWO_FINGER_SWIPE_DOWN && config.carGesture
-            event("car gesture: ${CarGesture.name(code)}${if (code == CarGesture.TWO_FINGER_SWIPE_DOWN && !config.carGesture) " (setting off)" else ""}")
-            if (opens) openFull("car gesture")
+            onMain {
+                val opens = code == CarGesture.TWO_FINGER_SWIPE_DOWN && config.carGesture
+                event("car gesture: ${CarGesture.name(code)}${if (code == CarGesture.TWO_FINGER_SWIPE_DOWN && !config.carGesture) " (setting off)" else ""}")
+                if (opens) openFull("car gesture")
+            }
         }
     }
 
@@ -348,7 +407,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Sent by OpenDrawerActivity (a gesture app launching QuickSettings): the full drawer,
         // also from semi-open or while it is still sliding shut.
-        if (intent?.action == ACTION_OPEN_TOP) handler.post { openFull("app launch (gesture app)") }
+        if (intent?.action == ACTION_OPEN_TOP) onMain { openFull("app launch (gesture app)") }
         return super.onStartCommand(intent, flags, startId)
     }
 
@@ -385,22 +444,21 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     /**
-     * The app's one timer. Each beat reads the car and media side by side, feeds the cluster's
-     * media card, checks the Wi-Fi monitor, and backs up the full-screen check, then sleeps:
-     * [OPEN_POLL_MS] while the drawer is out, [IDLE_POLL_MS] while only the top bar (or the
-     * cluster sync, or the Wi-Fi monitor) needs it, and until [kick] while nothing does. [kick]
-     * also cuts a sleep short.
+     * The app's one timer. Each beat reads the car and media side by side (both off the main
+     * thread), feeds the cluster's media card, checks the Wi-Fi monitor, and backs up the
+     * full-screen check, then sleeps: [OPEN_POLL_MS] while the drawer is out or a phone watches,
+     * else [IDLE_POLL_MS]. It never stops: the full drawer is always built, hidden, and shows
+     * current data the moment it opens. [kick] cuts a sleep short.
      */
     private suspend fun heartbeat() {
         while (lifecycleScope.isActive) {
             // A phone showing the drawer needs fresh data as much as the drawer itself.
             val watched = phones.api.watching()
-            val shown = mode != null || topBarView != null || watched
             val clusterSync = config.clusterMediaSync
             val wifiWatch = AutomationStore(this).let { it.autoWifi && it.wifiMonitor }
             coroutineScope {
-                if (shown) launch { beat("car") { app.car.refresh(full = beats % FULL_READ_EVERY == 0) } }
-                if (shown || clusterSync) launch {
+                launch { beat("car") { app.car.refresh(full = beats % FULL_READ_EVERY == 0) } }
+                launch {
                     beat("media") { app.media.refreshNow() }
                     if (clusterSync) beat("cluster") {
                         withContext(Dispatchers.IO) { app.clusterMedia.tick(app.media.state.value) }?.let { Log.i(TAG_CLUSTER, it) }
@@ -412,13 +470,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 checkFullScreen()
                 if (++polls % WATCHDOG_EVERY == 0) watchdog()
             }
-            if (shown) ticks.value++
+            ticks.value++
             beats++
-            val interval = when {
-                mode != null || watched -> OPEN_POLL_MS
-                shown || clusterSync || wifiWatch -> IDLE_POLL_MS
-                else -> Long.MAX_VALUE
-            }
+            val interval = if (mode != null || watched) OPEN_POLL_MS else IDLE_POLL_MS
             // Woken early (drawer opened, top bar added): the next read is a full one, nothing stale shows.
             if (withTimeoutOrNull(interval) { kick.receive() } != null) beats = 0
         }
@@ -442,9 +496,17 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
      * unknown, so the list cannot match.
      */
     private fun checkFullScreen() {
-        if (topBarView == null) return
-        val full = fullScreen.poll()
-        val hide = fullScreen.foregroundPackage in config.topBarHiddenApps || (full && !config.topBarOverFullScreen)
+        if (topBarView != null) fullScreenChecks.trySend(Unit)
+    }
+
+    /** The app in front, read on the worker (usage stats are a binder call). */
+    private suspend fun foregroundPackage(): String? = withContext(app.workerDispatcher) {
+        fullScreen.poll()
+        fullScreen.foregroundPackage
+    }
+
+    private fun applyFullScreen(full: Boolean, foreground: String?) {
+        val hide = foreground in config.topBarHiddenApps || (full && !config.topBarOverFullScreen)
         glassBar = full && !hide
         if (hide != fullScreenApp) {
             fullScreenApp = hide
@@ -491,12 +553,22 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         val view = topZoneView
         when {
             wanted && view == null -> {
-                topZoneView = TopSwipeView(this, onOpen = ::openFromTop, onPass = ::relayTop, log = ::event)
-                    .also { wm.addView(it, topZoneParams()) }
+                val zone = TopSwipeView(
+                    this,
+                    onOpen = { how -> onMain { openFromTop(how) } },
+                    onPass = { x0, y0, x1, y1, ms -> onMain { relayTop(x0, y0, x1, y1, ms) } },
+                    log = ::event,
+                )
+                topZoneView = zone
+                val params = topZoneParams()
+                gestures.post { wm.addView(zone, params) }
             }
-            wanted && view != null -> wm.updateViewLayout(view, topZoneParams())
+            wanted && view != null -> {
+                val params = topZoneParams()
+                onGestures { wm.updateViewLayout(view, params) }
+            }
             !wanted && view != null -> {
-                wm.removeView(view)
+                onGestures { wm.removeView(view) }
                 topZoneView = null
             }
         }
@@ -559,37 +631,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         closing = false
         val wasClosed = mode == null
         mode = target
-        if (drawerView == null) {
-            val view = ComposeView(this).apply {
-                setViewTreeLifecycleOwner(this@OverlayService)
-                setViewTreeSavedStateRegistryOwner(this@OverlayService)
-                setContent {
-                    val m = mode ?: return@setContent
-                    DrawerRoot(
-                        mode = m,
-                        config = config,
-                        actions = actions,
-                        portrait = isPortrait(),
-                        maxSemiHeight = (resources.configuration.screenHeightDp * SEMI_MAX_FRACTION).dp,
-                        closing = closing,
-                        fromTop = fromTop && m == DrawerMode.OPEN,
-                        onClosed = ::finishClose,
-                        onTouch = ::scheduleAutoClose,
-                    )
-                }
-            }
-            drawerView = view
-            try {
-                wm.addView(view, drawerParams())
-            } catch (e: RuntimeException) {
-                // Overlay permission gone, or the window manager refused: say so instead of dying.
-                event("drawer window refused: $e")
-                drawerView = null
-                mode = null
-                return
-            }
-        } else {
-            wm.updateViewLayout(drawerView, drawerParams())
+        val shown = if (target == DrawerMode.OPEN) showOpen() else showSemi()
+        if (!shown) {
+            mode = null
+            return
         }
         updateEdge()
         updateTopZone()
@@ -597,12 +642,98 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         scheduleAutoClose()
     }
 
-    /** Slides the drawer back into the edge; [finishClose] removes the window when that ends. */
+    /** A drawer window: the semi-open one, or the full one (built once, see [addOpenDrawer]). */
+    private fun drawerWindow(target: DrawerMode) = ComposeView(this).apply {
+        setViewTreeLifecycleOwner(this@OverlayService)
+        setViewTreeSavedStateRegistryOwner(this@OverlayService)
+        setContent {
+            val open = target == DrawerMode.OPEN
+            DrawerRoot(
+                mode = target,
+                config = config,
+                actions = actions,
+                portrait = portrait,
+                maxSemiHeight = (resources.configuration.screenHeightDp * SEMI_MAX_FRACTION).dp,
+                // The hidden full drawer ignores the semi drawer's closing.
+                closing = closing && (!open || openShown != 0),
+                fromTop = fromTop && open,
+                onClosed = ::finishClose,
+                onTouch = ::scheduleAutoClose,
+                shown = if (open) openShown else 1,
+            )
+        }
+    }
+
+    /**
+     * Adds the full drawer's window, invisible and untouchable: it is composed, laid out and kept
+     * up to date from then on, so opening it is only a visibility change and the slide.
+     */
+    private fun addOpenDrawer(): ComposeView? {
+        val view = drawerWindow(DrawerMode.OPEN).apply { visibility = View.INVISIBLE }
+        return try {
+            wm.addView(view, drawerParams(open = true, touchable = false))
+            view.also { openView = it }
+        } catch (e: RuntimeException) {
+            // Overlay permission gone, or the window manager refused: say so instead of dying.
+            event("full drawer window refused: $e")
+            null
+        }
+    }
+
+    private fun showOpen(): Boolean {
+        removeSemi()
+        val view = openView ?: addOpenDrawer() ?: return false
+        if (openShown == 0) {
+            openShown = ++openShows
+            view.visibility = View.VISIBLE
+            wm.updateViewLayout(view, drawerParams(open = true, touchable = true))
+        }
+        return true
+    }
+
+    /** Hides the full drawer at once; it stays composed for the next time. */
+    private fun hideOpen() {
+        val view = openView ?: return
+        if (openShown == 0) return
+        openShown = 0
+        view.visibility = View.INVISIBLE
+        wm.updateViewLayout(view, drawerParams(open = true, touchable = false))
+    }
+
+    private fun showSemi(): Boolean {
+        hideOpen()
+        semiView?.let {
+            wm.updateViewLayout(it, drawerParams(open = false))
+            return true
+        }
+        val view = drawerWindow(DrawerMode.SEMI)
+        return try {
+            wm.addView(view, drawerParams(open = false))
+            semiView = view
+            true
+        } catch (e: RuntimeException) {
+            event("drawer window refused: $e")
+            false
+        }
+    }
+
+    private fun removeSemi() {
+        semiView?.let(wm::removeView)
+        semiView = null
+    }
+
+    private fun updateDrawerLayouts() {
+        semiView?.let { wm.updateViewLayout(it, drawerParams(open = false)) }
+        openView?.let { wm.updateViewLayout(it, drawerParams(open = true, touchable = openShown != 0)) }
+    }
+
+    /** Slides the drawer back into the edge; [finishClose] hides or removes the window when that ends. */
     private fun close() {
-        Log.i(TAG, "close: drawer=${drawerView != null} mode=$mode closing=$closing")
+        val out = semiView != null || openShown != 0
+        Log.i(TAG, "close: drawer=$out mode=$mode closing=$closing")
         handler.removeCallbacks(autoClose)
         voice.cancel()
-        if (drawerView == null) return finishClose()
+        if (!out) return finishClose()
         if (closing) return
         closing = true
         // Animations follow the system animator scale; give the fallback the same stretch.
@@ -614,18 +745,14 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
 
     private fun finishClose() {
         handler.removeCallbacks(finishCloseFallback)
-        if (mode == null && drawerView == null) return
+        if (mode == null && semiView == null && openShown == 0) return
         closing = false
         mode = null
         fromTop = false
-        removeDrawer()
+        removeSemi()
+        hideOpen()
         updateEdge()
         updateTopZone()
-    }
-
-    private fun removeDrawer() {
-        drawerView?.let(wm::removeView)
-        drawerView = null
     }
 
     private fun scheduleAutoClose() {
@@ -635,8 +762,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         if (delay > 0) handler.postDelayed(autoClose, delay)
     }
 
-    private fun drawerParams(): WindowManager.LayoutParams {
-        val open = mode == DrawerMode.OPEN
+    private fun drawerParams(open: Boolean, touchable: Boolean = true): WindowManager.LayoutParams {
         val margin = px(DRAWER_MARGIN_DP)
         val area = usable()
         return WindowManager.LayoutParams(
@@ -648,7 +774,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             // Not focusable and not touch-modal: touches outside the drawer still reach the app.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             PixelFormat.TRANSLUCENT,
         ).apply {
             val sideInset = if (config.side == Side.LEFT) area.left else screenWidth() - area.right
@@ -657,7 +784,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             x = sideInset
             // Semi-open centres on the area between the system bars.
             y = if (open) area.top + margin else (area.top - (screenHeight() - area.bottom)) / 2
-            title = "QuickSettings drawer"
+            title = if (open) "QuickSettings drawer (full)" else "QuickSettings drawer"
         }
     }
 
