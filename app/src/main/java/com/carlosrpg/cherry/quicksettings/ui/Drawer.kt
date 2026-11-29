@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -76,7 +77,10 @@ import com.carlosrpg.cherry.quicksettings.settings.WidgetType
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import com.carlosrpg.cherry.quicksettings.voice.VoiceInput
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -100,8 +104,8 @@ class DrawerActions(
     /** Counts the overlay's heartbeats: a control that reads a value itself re-reads it on each. */
     val ticks: StateFlow<Long>,
     val openSettings: () -> Unit,
-    /** Package of the app in front (under the drawer); null when unknown (no usage access). */
-    val foregroundApp: () -> String?,
+    /** Package of the app in front (under the drawer); null when unknown (no usage access). Read off the main thread. */
+    val foregroundApp: suspend () -> String?,
 ) {
     fun openMediaApp() {
         if (media.openApp()) close()
@@ -151,10 +155,12 @@ class DrawerActions(
 
     /** The header's cluster button: the app in front goes to the instrument cluster, or the one there comes back; the drawer closes when it worked. */
     fun toggleAppOnCluster() {
-        val moved = if (cluster.onCluster.value != null) cluster.bringBack()
-        else foregroundApp()?.takeIf { it != context.packageName }?.let(cluster::sendToCluster) == true
-        Log.i(DRAWER_TAG, "cluster button: ${if (moved) "moved" else "nothing moved"}")
-        if (moved) close()
+        context.app.scope.launch {
+            val moved = if (cluster.onCluster.value != null) cluster.bringBack()
+            else foregroundApp()?.takeIf { it != context.packageName }?.let(cluster::sendToCluster) == true
+            Log.i(DRAWER_TAG, "cluster button: ${if (moved) "moved" else "nothing moved"}")
+            if (moved) close()
+        }
     }
 
     fun navAppLabel(): String? = NavStore.navPackage(context)?.let { AppInfo.label(context, it) }
@@ -209,6 +215,11 @@ fun DrawerRoot(
     onClosed: () -> Unit,
     onTouch: () -> Unit,
     fromTop: Boolean = false,
+    /**
+     * 0 while the window is built but hidden (the full drawer is kept ready this way); a new
+     * value for each showing, which slides it in from its edge.
+     */
+    shown: Int = 1,
 ) {
     val read by actions.car.state.collectAsState()
     val tempTarget by actions.car.cabinTempTarget.collectAsState()
@@ -224,12 +235,15 @@ fun DrawerRoot(
     // first frame of the new state is already offscreen (no flash of the end position).
     val slide = remember(mode) { Animatable(0f) }
     val closed by rememberUpdatedState(onClosed)
-    LaunchedEffect(mode, closing) {
-        if (closing) {
-            slide.animateTo(0f, tween(durationMillis = 260, easing = FastOutLinearInEasing))
-            closed()
-        } else {
-            slide.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+    LaunchedEffect(mode, closing, shown) {
+        when {
+            // Hidden: parked off screen, so the next showing starts from the edge on its first frame.
+            shown == 0 -> slide.snapTo(0f)
+            closing -> {
+                slide.animateTo(0f, tween(durationMillis = 260, easing = FastOutLinearInEasing))
+                closed()
+            }
+            else -> slide.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
         }
     }
     val left = config.side == Side.LEFT
@@ -660,12 +674,12 @@ private fun OpenDrawer(
                 }
                 // Blue while the car's Wi-Fi is joined to a network, grey otherwise; re-read every beat.
                 val tick by actions.ticks.collectAsState()
-                val wifi = remember(tick) { actions.wifiConnected() }
+                val wifi by produceState(false, tick) { value = withContext(Dispatchers.IO) { actions.wifiConnected() } }
                 GlassButton(Icons.Wifi, stringResource(R.string.auto_wifi_now), actions::openWifi, tint = if (wifi) Qs.Route else Qs.Dim)
                 Spacer(Modifier.size(10.dp))
                 // The app in front to the cluster, or back. Dimmed and inert with no cluster display
                 // (looked up on each beat, since a display can come and go).
-                val hasCluster = remember(tick) { actions.cluster.clusterDisplayId() != null }
+                val hasCluster by produceState(false, tick) { value = withContext(Dispatchers.IO) { actions.cluster.clusterDisplayId() != null } }
                 val onCluster = actions.cluster.onCluster.collectAsState().value != null
                 GlassButton(
                     Icons.Cluster,

@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings
 
 import android.os.Looper
 import android.os.Handler
+import android.os.HandlerThread
 import android.app.Application
 import app.jconfig.carbus.carinfo.CarBus
 import app.jconfig.carbus.carinfo.CarInfoProxy
@@ -25,10 +26,18 @@ import com.carlosrpg.cherry.quicksettings.weather.WeatherRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.asCoroutineDispatcher
 
 /** Process-wide singletons shared by the overlay service and the settings screen. */
 class QuickSettingsApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /**
+     * One background thread for the system reads that used to run on the main thread (media
+     * sessions, audio levels, usage stats, the window list). The main thread only draws and
+     * takes touches. A looper thread, so system callbacks (media controllers) can land here too.
+     */
+    val worker = Handler(HandlerThread("qs-worker").apply { start() }.looper)
+    val workerDispatcher = worker.asCoroutineDispatcher("qs-worker")
     lateinit var car: CarRepository private set
     lateinit var media: MediaRepository private set
     lateinit var settings: SettingsStore private set
@@ -67,7 +76,7 @@ class QuickSettingsApp : Application() {
         // Android media session; they come from the vendor media service.
         val carMedia: CarMedia = if (BuildConfig.USE_MOCK) MockCarMedia() else VdbusCarMedia.create(this)
         carMedia.bind()
-        media = MediaRepository(this, scope, carMedia)
+        media = MediaRepository(this, worker, carMedia)
         settings = SettingsStore(this)
         // The car-side signals for showing an app on the instrument cluster; none off the car.
         val clusterSignals = if (BuildConfig.USE_MOCK) null else ClusterNavigation.create(this).also { it.bind() }

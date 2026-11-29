@@ -49,6 +49,9 @@ import app.jconfig.carbus.carinfo.FanSpec
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.car.CarState
 import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
+import com.carlosrpg.cherry.quicksettings.media.VolumeLevel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Width of one side slider in the open drawer. */
@@ -273,11 +276,13 @@ private fun PassengerTempSlider(car: CarState, actions: DrawerActions, modifier:
 
 @Composable
 private fun ChannelSlider(channel: VolumeChannel, icon: String, description: String, accent: Color, actions: DrawerActions) {
-    var level by remember { mutableStateOf(actions.media.level(channel)) }
+    // Read on every beat off the main thread; the drawer is built ahead of time, so this is filled before it shows.
+    var level by remember { mutableStateOf(VolumeLevel(0, 1)) }
     var dragging by remember { mutableStateOf(false) }
     val tick by actions.ticks.collectAsState()
     LaunchedEffect(tick) {
-        if (!dragging && !actions.media.moving(channel)) level = actions.media.level(channel)
+        val read = withContext(Dispatchers.IO) { actions.media.level(channel) }
+        if (!dragging && !actions.media.moving(channel)) level = read
     }
     VerticalSlider(
         level.value, 0..level.max.coerceAtLeast(1), icon, level.value.toString(), description,
