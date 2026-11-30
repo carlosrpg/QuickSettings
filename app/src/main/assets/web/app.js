@@ -180,7 +180,8 @@ function render(force) {
   if ((!force && Date.now() < busyUntil) || (el && el.tagName === "INPUT")) return;
   main.className = online && state.connected !== false ? "" : "offline";
   document.body.classList.toggle("ready", true);
-  const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather };
+  // The consumption chart is drawer-only; on the phone it shows as the range card it carries.
+  const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather, CONSUMPTION: autonomy };
   const order = (state.layout && state.layout.open) || Object.keys(cards);
   main.innerHTML = order.filter(k => cards[k]).map(k => cards[k]()).join("");
 }

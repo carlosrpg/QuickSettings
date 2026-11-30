@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER }
+enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, CONSUMPTION }
 
 enum class Side { LEFT, RIGHT }
 
@@ -34,11 +34,15 @@ enum class Side { LEFT, RIGHT }
  * @property topBarOverFullScreen keep the top bar, on a glass backdrop, over full-screen apps
  *   instead of stepping aside.
  * @property topBarHiddenApps packages whose screen never shows the top bar, full screen or not.
+ * @property consumptionDays how long the consumption log keeps its samples.
+ * @property batteryKwh usable battery capacity: the car reports only the state of charge in %,
+ *   so energy is that share of this. The firmware exposes no capacity an app can read.
+ * @property tankLitres fuel tank size: the car reports the fuel level in % only.
  */
 data class QsConfig(
     val side: Side = Side.LEFT,
     val edgePosition: Float = 0.5f,
-    val semi: List<WidgetType> = WidgetType.entries,
+    val semi: List<WidgetType> = DEFAULT_SEMI,
     val open: List<WidgetType> = DEFAULT_OPEN,
     val tapToOpen: Boolean = true,
     val sideHandle: Boolean = false,
@@ -53,7 +57,20 @@ data class QsConfig(
     val topBarHiddenApps: Set<String> = DEFAULT_HIDDEN_APPS,
     val semiOrder: List<WidgetType> = withHidden(semi),
     val openOrder: List<WidgetType> = withHidden(open),
+    val consumptionDays: Int = DEFAULT_CONSUMPTION_DAYS,
+    val batteryKwh: Float = DEFAULT_BATTERY_KWH,
+    val tankLitres: Int = DEFAULT_TANK_LITRES,
 )
+
+/** About three months of consumption history. */
+const val DEFAULT_CONSUMPTION_DAYS = 90
+/** Jaecoo 7 PHEV battery, per the maker's spec. */
+const val DEFAULT_BATTERY_KWH = 18.3f
+/** Jaecoo 7 PHEV fuel tank, per the maker's spec. */
+const val DEFAULT_TANK_LITRES = 60
+
+/** Every widget but the consumption chart, which needs the open drawer's width. */
+val DEFAULT_SEMI = WidgetType.entries - WidgetType.CONSUMPTION
 
 /** [shown] followed by every widget it leaves out: the list order before any was saved. */
 fun withHidden(shown: List<WidgetType>): List<WidgetType> = shown + WidgetType.entries.filter { it !in shown }
@@ -103,11 +120,14 @@ class SettingsStore(context: Context) {
             .putStringSet(KEY_TOP_BAR_HIDDEN, next.topBarHiddenApps)
             .putString(KEY_SEMI_ORDER, encode(next.semiOrder))
             .putString(KEY_OPEN_ORDER, encode(next.openOrder))
+            .putInt(KEY_CONSUMPTION_DAYS, next.consumptionDays)
+            .putFloat(KEY_BATTERY_KWH, next.batteryKwh)
+            .putInt(KEY_TANK_LITRES, next.tankLitres)
             .apply()
     }
 
     private fun load(): QsConfig {
-        val semi = decode(prefs.getString(KEY_SEMI, null)) ?: WidgetType.entries
+        val semi = decode(prefs.getString(KEY_SEMI, null)) ?: DEFAULT_SEMI
         val savedOpenOrder = decode(prefs.getString(KEY_OPEN_ORDER, null))
         val open = (decode(prefs.getString(KEY_OPEN, null)) ?: DEFAULT_OPEN)
             .let { if (savedOpenOrder != null && WidgetType.WEATHER !in savedOpenOrder) addWeatherBesideRange(it) else it }
@@ -132,6 +152,9 @@ class SettingsStore(context: Context) {
             // A saved order may predate a widget; withHidden appends whatever it lacks.
             semiOrder = withHidden(decode(prefs.getString(KEY_SEMI_ORDER, null)) ?: semi),
             openOrder = withHidden(savedOpenOrder?.let(::addWeatherBesideRange) ?: open),
+            consumptionDays = prefs.getInt(KEY_CONSUMPTION_DAYS, DEFAULT_CONSUMPTION_DAYS),
+            batteryKwh = prefs.getFloat(KEY_BATTERY_KWH, DEFAULT_BATTERY_KWH),
+            tankLitres = prefs.getInt(KEY_TANK_LITRES, DEFAULT_TANK_LITRES),
         )
     }
 
@@ -153,6 +176,9 @@ class SettingsStore(context: Context) {
         private const val KEY_TOP_BAR_HIDDEN = "top_bar_hidden_apps"
         private const val KEY_SEMI_ORDER = "semi_order"
         private const val KEY_OPEN_ORDER = "open_order"
+        private const val KEY_CONSUMPTION_DAYS = "consumption_days"
+        private const val KEY_BATTERY_KWH = "battery_kwh"
+        private const val KEY_TANK_LITRES = "tank_litres"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }
 

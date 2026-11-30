@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +95,7 @@ import java.text.DateFormat
 import java.util.Date
 import com.carlosrpg.cherry.quicksettings.ui.ArtPlaceholder
 import com.carlosrpg.cherry.quicksettings.ui.CardLabel
+import com.carlosrpg.cherry.quicksettings.ui.ExperimentalTag
 import com.carlosrpg.cherry.quicksettings.ui.GlassButton
 import com.carlosrpg.cherry.quicksettings.ui.Icons
 import com.carlosrpg.cherry.quicksettings.ui.Qs
@@ -174,6 +176,7 @@ class SettingsActivity : ComponentActivity() {
                 WidgetsPanel(config)
             }
             if (config.topBar) TopBarPanel(config)
+            ConsumptionPanel(config)
             ClusterPanel(config)
             PhonesPanel(config)
             // Wi-Fi and adb change elsewhere: their state is re-read every tick. Not keyed, so the
@@ -376,6 +379,52 @@ class SettingsActivity : ComponentActivity() {
         }
         Text(stringResource(hint), color = Qs.Muted, fontSize = 13.sp)
         QsSlider(value, 0f..MAX_SECONDS, label, { value = it }, { onSave(value.roundToInt()) }, step = 1f)
+    }
+
+    /**
+     * The consumption chart's history length, and the two capacities that turn the car's
+     * percentages into kWh and litres (the car reports neither capacity to an app).
+     */
+    @Composable
+    private fun ConsumptionPanel(config: QsConfig) = Panel {
+        val store = app.settings
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CardLabel(stringResource(R.string.consumption_panel))
+            ExperimentalTag()
+        }
+        ValueSlider(
+            R.string.consumption_keep, R.string.consumption_keep_hint, config.consumptionDays.toFloat(), 7f..365f, 1f,
+            { pluralStringResource(R.plurals.days, it.roundToInt(), it.roundToInt()) },
+        ) { v -> store.update { it.copy(consumptionDays = v.roundToInt()) } }
+        ValueSlider(
+            R.string.battery_capacity, R.string.battery_capacity_hint, config.batteryKwh, 5f..40f, 0.1f,
+            { "%.1f kWh".format(it) },
+        ) { v -> store.update { it.copy(batteryKwh = (v * 10).roundToInt() / 10f) } }
+        ValueSlider(
+            R.string.tank_size, R.string.tank_size_hint, config.tankLitres.toFloat(), 20f..100f, 1f,
+            { "${it.roundToInt()} L" },
+        ) { v -> store.update { it.copy(tankLitres = v.roundToInt()) } }
+    }
+
+    /** A titled slider that saves when the finger lifts; [format] shows the value beside the title. */
+    @Composable
+    private fun ValueSlider(
+        @StringRes title: Int,
+        @StringRes hint: Int,
+        saved: Float,
+        range: ClosedFloatingPointRange<Float>,
+        step: Float,
+        format: @Composable (Float) -> String,
+        onSave: (Float) -> Unit,
+    ) {
+        var value by remember(saved) { mutableFloatStateOf(saved) }
+        val label = stringResource(title)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            QsText(label, 16.sp, weight = FontWeight.SemiBold)
+            QsText(format(value), 14.sp, Qs.Muted)
+        }
+        Text(stringResource(hint), color = Qs.Muted, fontSize = 13.sp)
+        QsSlider(value, range, label, { value = it }, { onSave(value) }, step = step)
     }
 
     /**
@@ -962,7 +1011,10 @@ class SettingsActivity : ComponentActivity() {
                         ) { QsIcon(Icons.Drag, if (on) Qs.Muted else Color(0x336B7686), 22.dp, strokeWidth = 3f) }
                         WidgetBadge(type, on)
                         Column(Modifier.weight(1f)) {
-                            QsText(title, 16.sp, if (on) Qs.Text else Qs.Muted, FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QsText(title, 16.sp, if (on) Qs.Text else Qs.Muted, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
+                                if (type == WidgetType.CONSUMPTION) ExperimentalTag()
+                            }
                             QsText(stringResource(type.subtitleRes()), 13.sp, Qs.Muted)
                         }
                         Toggle(on, stringResource(R.string.show_widget, title)) {
@@ -986,6 +1038,7 @@ class SettingsActivity : ComponentActivity() {
             WidgetType.NAVIGATION -> Triple<Any, String?, Color>(Qs.Route.copy(alpha = 0.18f), Icons.TurnRight, Qs.Route)
             WidgetType.ASSIST -> Triple<Any, String?, Color>(Qs.Energy.copy(alpha = 0.18f), Icons.AutoHold, Qs.Energy)
             WidgetType.WEATHER -> Triple<Any, String?, Color>(Qs.Fuel.copy(alpha = 0.18f), Icons.Sun, Qs.Fuel)
+            WidgetType.CONSUMPTION -> Triple<Any, String?, Color>(Qs.Route.copy(alpha = 0.18f), Icons.Chart, Qs.Route)
         }
         val bg = when (background) {
             is Brush -> Modifier.background(background)
@@ -1033,6 +1086,7 @@ fun WidgetType.titleRes(): Int = when (this) {
     WidgetType.NAVIGATION -> R.string.widget_navigation
     WidgetType.ASSIST -> R.string.widget_assist
     WidgetType.WEATHER -> R.string.widget_weather
+    WidgetType.CONSUMPTION -> R.string.widget_consumption
 }
 
 @StringRes
@@ -1044,6 +1098,7 @@ fun WidgetType.subtitleRes(): Int = when (this) {
     WidgetType.NAVIGATION -> R.string.widget_navigation_sub
     WidgetType.ASSIST -> R.string.widget_assist_sub
     WidgetType.WEATHER -> R.string.widget_weather_sub
+    WidgetType.CONSUMPTION -> R.string.widget_consumption_sub
 }
 
 private const val STATUS_REFRESH_MS = 1_500L

@@ -318,4 +318,21 @@
     <string name="top_bar_hidden_none">No apps</string>
     <string name="top_bar_hidden_choose">Choose apps</string>
     <string name="done">Done</string>
+    <string name="experimental">Experimental</string>
+    <string name="widget_consumption">Consumption</string>
+    <string name="widget_consumption_sub">Range, battery and fuel use over time (wide card)</string>
+    <string name="consumption_empty">No samples yet: the chart fills in as you drive</string>
+    <string name="consumption_reset">Back to the last month</string>
+    <string name="desc_consumption">Consumption: electric %1$s kWh per 100 km, fuel %2$s km per litre</string>
+    <string name="consumption_panel">Consumption</string>
+    <string name="consumption_keep">Keep history for</string>
+    <string name="consumption_keep_hint">Older samples are deleted.</string>
+    <string name="battery_capacity">Battery capacity</string>
+    <string name="battery_capacity_hint">The car reports the charge only as a percentage; this turns it into kWh.</string>
+    <string name="tank_size">Fuel tank</string>
+    <string name="tank_size_hint">The car reports the fuel level only as a percentage; this turns it into litres.</string>
+    <plurals name="days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
 </resources>
