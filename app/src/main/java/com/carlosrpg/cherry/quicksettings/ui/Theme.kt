@@ -1,8 +1,13 @@
 package com.carlosrpg.cherry.quicksettings.ui
 
+import android.content.Context
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +23,18 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/**
+ * Left to right whatever the system says: right-hand-drive J7s run the head unit right to left,
+ * which would mirror every card. Only the open drawer's sliders follow the driver's side.
+ */
+@Composable
+fun Ltr(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
+
+/** The driver sits on the right: right-hand-drive J7s run the head unit right to left. */
+fun driverOnRight(context: Context): Boolean =
+    context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
 
 /** Night Glass tokens from the approved styleguide. */
 object Qs {

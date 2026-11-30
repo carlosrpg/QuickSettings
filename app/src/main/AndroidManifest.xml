@@ -39,7 +39,7 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_drawer"
         android:label="@string/app_name"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
         android:theme="@style/Theme.QuickSettings">
 
         <activity

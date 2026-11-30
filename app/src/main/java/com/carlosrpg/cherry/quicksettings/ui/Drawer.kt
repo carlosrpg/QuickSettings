@@ -50,6 +50,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -660,13 +662,15 @@ private fun OpenDrawer(
     }
     val swipePx = with(LocalDensity.current) { SWIPE_CLOSE.toPx() }
     // The cards in the middle, with a column of vertical sliders on each side: climate on the
-    // driver's side (left: the car is left-hand drive), volume on the other.
+    // driver's side (read from the head unit, see driverOnRight), volume on the other.
+    val context = LocalContext.current
+    val driverRight = remember(LocalConfiguration.current) { driverOnRight(context) }
     Row(
         Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
             .clip(shape).background(Qs.GlassOpen).border(1.dp, Qs.Hairline, shape).padding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        ClimateSliders(car, actions)
+        if (driverRight) VolumeSliders(car, actions) else ClimateSliders(car, actions)
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 CardLabel(stringResource(R.string.quick_panel), Modifier.weight(1f))
@@ -723,6 +727,6 @@ private fun OpenDrawer(
                 }
             }
         }
-        VolumeSliders(car, actions)
+        if (driverRight) ClimateSliders(car, actions) else VolumeSliders(car, actions)
     }
 }
