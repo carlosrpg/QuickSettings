@@ -18,6 +18,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
+import com.carlosrpg.cherry.quicksettings.cluster.RouteStarts
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -47,6 +49,7 @@ import com.carlosrpg.cherry.quicksettings.settings.Side
 import com.carlosrpg.cherry.quicksettings.ui.DrawerActions
 import com.carlosrpg.cherry.quicksettings.ui.DrawerMode
 import com.carlosrpg.cherry.quicksettings.ui.DrawerRoot
+import com.carlosrpg.cherry.quicksettings.ui.Ltr
 import com.carlosrpg.cherry.quicksettings.ui.TopBar
 import com.carlosrpg.cherry.quicksettings.media.EventRing
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
@@ -190,13 +193,22 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             }
         }
         lifecycleScope.launch {
-            // A route starting in the nav app sends it to the cluster (setting), once per route: a
-            // later bring-back keeps it on the centre screen. "In front" is checked when it is known.
+            // A route starting in the nav app sends it to the cluster (setting), only at the start
+            // of a route: a bring-back during it (to edit, the cluster has no touch) stays.
+            // "In front" is checked when it is known. Sent on each new route even if sent before:
+            // the app can come back to the centre screen without this app hearing of it.
+            val routes = RouteStarts()
             NavStore.state.map { it?.packageName }.distinctUntilChanged().collect { pkg ->
-                if (pkg == null || !config.clusterAutoNav || app.cluster.onCluster.value != null) return@collect
+                if (!routes.isNewRoute(pkg, SystemClock.elapsedRealtime())) {
+                    if (pkg != null) Log.i(TAG_CLUSTER, "route in $pkg resumed: not a new route")
+                    return@collect
+                }
+                if (pkg == null || !config.clusterAutoNav) return@collect
+                val shown = app.cluster.onCluster.value
                 val front = foregroundPackage()
                 val result = when {
-                    front != null && front != pkg -> "$front is in front: stays"
+                    shown != null && shown != pkg -> "$shown is on the cluster: stays"
+                    front != null && front != pkg && shown != pkg -> "$front is in front: stays"
                     app.cluster.sendToCluster(pkg) -> "sent to the cluster"
                     else -> "sending to the cluster failed"
                 }
@@ -421,7 +433,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 topBarView = ComposeView(this).apply {
                     setViewTreeLifecycleOwner(this@OverlayService)
                     setViewTreeSavedStateRegistryOwner(this@OverlayService)
-                    setContent {
+                    setContent { Ltr {
                         val car by app.car.state.collectAsState()
                         val media by app.media.state.collectAsState()
                         val nav by NavStore.state.collectAsState()
@@ -430,7 +442,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                             drawnCar = car
                             drawnMedia = media
                         }
-                    }
+                    } }
                 }.also { wm.addView(it, topBarParams()) }
                 kick.trySend(Unit)
             }
@@ -646,7 +658,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private fun drawerWindow(target: DrawerMode) = ComposeView(this).apply {
         setViewTreeLifecycleOwner(this@OverlayService)
         setViewTreeSavedStateRegistryOwner(this@OverlayService)
-        setContent {
+        setContent { Ltr {
             val open = target == DrawerMode.OPEN
             DrawerRoot(
                 mode = target,
@@ -661,7 +673,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 onTouch = ::scheduleAutoClose,
                 shown = if (open) openShown else 1,
             )
-        }
+        } }
     }
 
     /**

@@ -98,6 +98,8 @@ import com.carlosrpg.cherry.quicksettings.ui.CardLabel
 import com.carlosrpg.cherry.quicksettings.ui.ExperimentalTag
 import com.carlosrpg.cherry.quicksettings.ui.GlassButton
 import com.carlosrpg.cherry.quicksettings.ui.Icons
+import com.carlosrpg.cherry.quicksettings.ui.Ltr
+import com.carlosrpg.cherry.quicksettings.ui.driverOnRight
 import com.carlosrpg.cherry.quicksettings.ui.Qs
 import com.carlosrpg.cherry.quicksettings.ui.QsIcon
 import com.carlosrpg.cherry.quicksettings.ui.QsSlider
@@ -118,7 +120,7 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SettingsScreen() }
+        setContent { Ltr { SettingsScreen() } }
     }
 
     override fun onResume() {
@@ -890,6 +892,7 @@ class SettingsActivity : ComponentActivity() {
             appendLine("${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}  v${BuildConfig.VERSION_NAME}  mock=${BuildConfig.USE_MOCK}  user=${android.os.Process.myUserHandle()}")
             appendLine("car=${app.car.isConnected()}  carMedia=${app.media.carMediaConnected}  source=${app.media.carSourceLabel}")
             appendLine("raw ${app.car.debugRanges()}")
+            appendLine("driver on right=${driverOnRight(this@SettingsActivity)}  layoutDir=${resources.configuration.layoutDirection}  locale=${resources.configuration.locales[0]}")
             appendLine("cluster display=${app.cluster.clusterDisplayId()}  displays=${app.cluster.describeDisplays()}  onCluster=${app.cluster.onCluster.value}")
             appendLine("access=${hasNotificationAccess()}  listenerConnected=${listener != null}")
             val now = android.os.SystemClock.elapsedRealtime()
