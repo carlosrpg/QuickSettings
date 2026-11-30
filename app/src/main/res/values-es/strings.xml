@@ -317,4 +317,22 @@
     <string name="top_bar_hidden_none">Ninguna app</string>
     <string name="top_bar_hidden_choose">Elegir apps</string>
     <string name="done">Listo</string>
+    <string name="experimental">Experimental</string>
+    <string name="widget_consumption">Consumo</string>
+    <string name="widget_consumption_sub">Autonomía, batería y combustible en el tiempo (tarjeta ancha)</string>
+    <string name="consumption_empty">Aún no hay muestras: el gráfico se llena mientras conduces</string>
+    <string name="consumption_reset">Volver al último mes</string>
+    <string name="desc_consumption">Consumo: eléctrico %1$s kWh cada 100 km, combustible %2$s km por litro</string>
+    <string name="consumption_panel">Consumo</string>
+    <string name="consumption_keep">Guardar historial durante</string>
+    <string name="consumption_keep_hint">Las muestras más antiguas se borran.</string>
+    <string name="battery_capacity">Capacidad de la batería</string>
+    <string name="battery_capacity_hint">El coche informa la carga solo en porcentaje; esto la convierte en kWh.</string>
+    <string name="tank_size">Depósito de combustible</string>
+    <string name="tank_size_hint">El coche informa el nivel solo en porcentaje; esto lo convierte en litros.</string>
+    <plurals name="days">
+        <item quantity="one">%1$d día</item>
+        <item quantity="many">%1$d días</item>
+        <item quantity="other">%1$d días</item>
+    </plurals>
 </resources>

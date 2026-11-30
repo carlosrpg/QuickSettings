@@ -3,6 +3,7 @@ package com.carlosrpg.cherry.quicksettings.car
 import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.CabinTempSpec
 import app.jconfig.carbus.carinfo.CarBus
+import app.jconfig.carbus.carinfo.NewEnergyIds
 import app.jconfig.carbus.carinfo.RegenLevel
 import app.jconfig.carbus.carinfo.TelemetryIds
 import app.jconfig.carbus.carinfo.VDEventCarInfo
@@ -63,13 +64,16 @@ class CarRepositoryTest {
         val bus = seededMockBus()
         val repo = CarRepository(bus, scope)
         repo.refresh()
+        bus.sendItemValue(VDEventCarInfo.MODULE_NEW_ENERGY, NewEnergyIds.ITEM_CHARGING_STOP_SOC, 80)
         bus.sendItemValue(VDEventCarInfo.MODULE_NEW_ENERGY, TelemetryIds.ITEM_BATTERY_SOC, 40)
         bus.sendItemValue(VDEventCarInfo.MODULE_HVAC, CabinTempSpec.ITEM_WRITE, CabinTempSpec.toRaw(27))
         repo.refresh(full = false)
         assertThat(repo.state.value.cabinTempC).isEqualTo(27)
-        assertThat(repo.state.value.batterySoc).isEqualTo(72)
-        repo.refresh()
+        // The charge follows every beat (the consumption log samples it); the limit waits for a full read.
         assertThat(repo.state.value.batterySoc).isEqualTo(40)
+        assertThat(repo.state.value.chargeLimit).isEqualTo(90)
+        repo.refresh()
+        assertThat(repo.state.value.chargeLimit).isEqualTo(80)
     }
 
     @Test

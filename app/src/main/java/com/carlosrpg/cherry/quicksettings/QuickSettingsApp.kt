@@ -14,6 +14,8 @@ import app.jconfig.carbus.mock.MockCarMedia
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import com.carlosrpg.cherry.quicksettings.car.CarRepository
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterProjection
+import com.carlosrpg.cherry.quicksettings.consumption.ConsumptionLog
+import com.carlosrpg.cherry.quicksettings.car.demoConsumption
 import com.carlosrpg.cherry.quicksettings.car.seededMockBus
 import com.carlosrpg.cherry.quicksettings.media.CarClusterMediaSink
 import com.carlosrpg.cherry.quicksettings.media.ClusterMediaSync
@@ -27,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 
 /** Process-wide singletons shared by the overlay service and the settings screen. */
 class QuickSettingsApp : Application() {
@@ -45,6 +48,8 @@ class QuickSettingsApp : Application() {
     /** Writes an app's track to the instrument cluster when the setting is on; logs it off the car. */
     lateinit var clusterMedia: ClusterMediaSync private set
     val weather by lazy { WeatherRepository(this, scope) }
+    /** Battery, fuel and odometer samples for the consumption chart. */
+    lateinit var consumption: ConsumptionLog private set
     /** The phones allowed to control the car, and the pairing in progress. */
     val phones by lazy {
         val prefs = getSharedPreferences("phones", MODE_PRIVATE)
@@ -78,6 +83,9 @@ class QuickSettingsApp : Application() {
         carMedia.bind()
         media = MediaRepository(this, worker, carMedia)
         settings = SettingsStore(this)
+        consumption = ConsumptionLog(this, scope, demo = if (BuildConfig.USE_MOCK) ::demoConsumption else null)
+        // Every car read (the overlay's heartbeat) may become a sample.
+        scope.launch { car.state.collect { consumption.onCar(it, settings.config.value.consumptionDays) } }
         // The car-side signals for showing an app on the instrument cluster; none off the car.
         val clusterSignals = if (BuildConfig.USE_MOCK) null else ClusterNavigation.create(this).also { it.bind() }
         cluster = ClusterProjection(this, clusterSignals)

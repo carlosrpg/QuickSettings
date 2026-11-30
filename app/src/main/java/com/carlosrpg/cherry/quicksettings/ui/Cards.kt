@@ -117,6 +117,14 @@ fun CardLabel(text: String, modifier: Modifier = Modifier) = Text(
     fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1,
 )
 
+/** Marks a feature still being checked on the car: shown next to its title. */
+@Composable
+fun ExperimentalTag(modifier: Modifier = Modifier) = Text(
+    stringResource(R.string.experimental).uppercase(),
+    modifier.clip(RoundedCornerShape(6.dp)).background(Qs.EnergyLow.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp),
+    color = Qs.EnergyLow, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, maxLines = 1,
+)
+
 @Composable
 fun QsText(text: String, size: TextUnit = Qs.Body, color: Color = Qs.Text, weight: FontWeight = FontWeight.Medium, modifier: Modifier = Modifier) =
     Text(text, modifier, color = color, fontSize = size, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)

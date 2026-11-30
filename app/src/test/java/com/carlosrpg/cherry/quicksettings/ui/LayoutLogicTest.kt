@@ -79,8 +79,14 @@ class LayoutLogicTest {
         // existed gets that widget appended.
         val shown = listOf(MEDIA, CAR_MODE)
         assertThat(com.carlosrpg.cherry.quicksettings.settings.withHidden(listOf(MEDIA, CLIMATE, CAR_MODE)))
-            .containsExactly(MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER).inOrder()
+            .containsExactly(MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, WidgetType.CONSUMPTION).inOrder()
         assertThat(listOf(MEDIA, CLIMATE, CAR_MODE).filter { it in shown }).containsExactly(MEDIA, CAR_MODE).inOrder()
+    }
+
+    @Test
+    fun `the consumption card takes the place of range and weather`() {
+        val rows = packRows(listOf(MEDIA, NAVIGATION, ASSIST, CLIMATE, CAR_MODE, WidgetType.CONSUMPTION), columns = 4)
+        assertThat(rows).containsExactly(listOf(MEDIA, NAVIGATION, ASSIST), listOf(CLIMATE, CAR_MODE, WidgetType.CONSUMPTION)).inOrder()
     }
 
     @Test
