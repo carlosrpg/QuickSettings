@@ -283,7 +283,12 @@
     <string name="phone_allow_text">Este celular poderá mudar clima, energia, assistência ao motorista e mídia pelo Wi-Fi do carro até você removê-lo aqui.</string>
     <string name="phone_allow">Permitir</string>
     <string name="phone_deny">Recusar</string>
-    <string name="phone_pin">Ou digite este código no app QuickSettings Companion:</string>
+    <string name="phone_pin">Ou digite este código na página ou no app QuickSettings Companion:</string>
+    <string name="phone_scan_internet">Leia este código com a câmera do celular: ele abre a página pela internet, e o celular continua funcionando longe do carro. No iPhone, adicione antes a página à Tela de Início e digite lá o código abaixo. Vale por 5 minutos, para um celular.</string>
+    <string name="pair_via_wifi">Wi-Fi</string>
+    <string name="pair_via_internet">Internet</string>
+    <string name="phones_internet_address">Pela internet em %1$s</string>
+    <string name="phones_internet_qr">QR code</string>
     <string name="phones_internet_on">Internet: conectado. Celulares pareados acessam o carro de qualquer lugar.</string>
     <string name="phones_internet_off">Internet: sem conexão. Os celulares acessam o carro só pelo Wi-Fi dele.</string>
     <string name="remote_assist">Assistência à condução pela internet</string>
@@ -291,6 +296,8 @@
     <string name="remote_assist_title">Permitir assistência de qualquer lugar?</string>
     <string name="remote_assist_text">Celulares pareados poderão ligar e desligar a frenagem de emergência, a manutenção de faixa, o auto hold e o alerta de colisão de fora do carro, pela internet, enquanto outra pessoa dirige. O carro continua recusando a frenagem de emergência acima de 10 km/h e continua pedindo confirmação antes de desligar uma função de segurança, mas quem altera pode não ver a estrada nem saber que o carro está em movimento. Qualquer pessoa com um celular pareado pode fazer isso.</string>
     <string name="remote_assist_allow">Permitir</string>
+    <string name="top_pull">Puxador no topo</string>
+    <string name="top_pull_hint">A barrinha abaixo da barra de informações: puxe para baixo ou toque nela para abrir a gaveta completa. Desligado, nenhum toque no topo abre a gaveta: use o gesto de dois dedos para baixo ou o atalho “Abrir a gaveta do QuickSettings”. Desligar esta opção liga o gesto de dois dedos.</string>
     <string name="car_gesture">Deslizar dois dedos para baixo</string>
     <string name="car_gesture_hint">O gesto de dois dedos para baixo do próprio carro abre a gaveta completa, sem app de gestos. Mantenha os dedos juntos e comece a mover logo: o carro entende uma mudança na distância entre eles como pinça, e uma pausa como toque longo.</string>
     <string name="open_idle">Fechar a gaveta aberta após</string>

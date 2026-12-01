@@ -356,6 +356,15 @@ class SettingsActivity : ComponentActivity() {
             }
             Toggle(config.topBar, topBarLabel) { store.update { it.copy(topBar = !it.topBar) } }
         }
+        val pullLabel = stringResource(R.string.top_pull)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                QsText(pullLabel, 16.sp, weight = FontWeight.SemiBold)
+                Text(stringResource(R.string.top_pull_hint), color = Qs.Muted, fontSize = 13.sp)
+            }
+            // Turning it off turns the two-finger swipe on, so a way to open the drawer is left.
+            Toggle(config.topPull, pullLabel) { store.update { it.copy(topPull = !it.topPull, carGesture = it.carGesture || it.topPull) } }
+        }
         val gestureLabel = stringResource(R.string.car_gesture)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
@@ -615,6 +624,15 @@ class SettingsActivity : ComponentActivity() {
             stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off),
             color = if (online) Qs.TextSoft else Qs.Muted, fontSize = 14.sp,
         )
+        // The page's own address: a paired browser opens it from anywhere, a new one pairs on it.
+        val page = remember { PhoneLink.relayPage(app.phones.carId) }
+        var showQr by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.phones_internet_address, page), Modifier.weight(1f), color = Qs.TextSoft, fontSize = 14.sp)
+            val qr = stringResource(R.string.phones_internet_qr)
+            GlassButton(null, qr, { showQr = !showQr }, label = qr)
+        }
+        if (showQr) QrImage(page)
         var asking by remember { mutableStateOf(false) }
         SwitchRow(R.string.remote_assist, R.string.remote_assist_hint, config.remoteAssist) {
             if (config.remoteAssist) app.settings.update { it.copy(remoteAssist = false) } else asking = true
@@ -691,10 +709,22 @@ class SettingsActivity : ComponentActivity() {
                 delay((pairing.expiresAt - System.currentTimeMillis()).coerceAtLeast(0))
                 if (registry.code.value == pairing) registry.cancelCode()
             }
+            // With the relay up the phone may pair over the internet instead, on the address it keeps
+            // working on away from the car (a browser's pairing belongs to the address it was made on).
+            val relayUp by PhoneLink.relayConnected.collectAsState()
+            var overInternet by remember { mutableStateOf(false) }
+            val internet = overInternet && relayUp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                QrImage("$address/#pair=${pairing.code}")
+                QrImage(if (internet) "${PhoneLink.relayPage(registry.carId)}#pair=${pairing.code}" else "$address/#pair=${pairing.code}")
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.phone_scan), color = Qs.TextSoft, fontSize = 14.sp)
+                    if (relayUp) {
+                        Segmented(
+                            listOf(false, true), internet,
+                            { stringResource(if (it) R.string.pair_via_internet else R.string.pair_via_wifi) },
+                            Qs.Text, { overInternet = it },
+                        )
+                    }
+                    Text(stringResource(if (internet) R.string.phone_scan_internet else R.string.phone_scan), color = Qs.TextSoft, fontSize = 14.sp)
                     Text(stringResource(R.string.phone_pin), color = Qs.Muted, fontSize = 13.sp)
                     QsText(pairing.pin.chunked(3).joinToString(" "), 34.sp, weight = FontWeight.SemiBold)
                     val cancel = stringResource(R.string.phone_cancel)
@@ -774,7 +804,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** Whether the side handle is on screen (the overlay's rule, less the tap relay a grant away). */
-    private fun handleShown(config: QsConfig) = config.sideHandle || !config.topBar
+    private fun handleShown(config: QsConfig) = config.sideHandle || (config.topPull && !config.topBar)
 
     @StringRes
     private fun positionLabel(p: Float) = when {

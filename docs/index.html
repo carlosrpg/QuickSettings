@@ -79,7 +79,7 @@
           </article>
           <article class="slide">
             <figure><img src="img/settings-en.webp" width="800" height="1174" loading="lazy" alt="Settings screen with drawer position, handle options and the widget list"></figure>
-            <div><div class="kicker">Settings</div><h3>Make it yours</h3><p>Pick the side and the height of the handle, choose between touch and swipe, turn the info bar on or off, and reorder or hide widgets separately for the half-open and open drawer, and, if you like, open it with the car's own two-finger swipe down. A Status panel shows the car link, media and notification access live.</p></div>
+            <div><div class="kicker">Settings</div><h3>Make it yours</h3><p>Pick the side and the height of the handle, choose between touch and swipe, turn the info bar on or off, and reorder or hide widgets separately for the half-open and open drawer, and, if you like, open it with the car's own two-finger swipe down. The pull-down handle at the top can be turned off, leaving that gesture and the launcher shortcut. A Status panel shows the car link, media and notification access live.</p></div>
           </article>
           <article class="slide">
             <figure><img src="img/semi-en.webp" width="800" height="1174" loading="lazy" alt="Half-open drawer on the left edge with small widget tiles"></figure>
@@ -106,7 +106,7 @@
   <section id="features">
     <div class="wrap">
       <h2>Six widgets, two sizes</h2>
-      <p class="sub">Touch the edge handle to open the drawer half-way: small tiles you read at a glance, with press-and-drag shortcuts. Open it fully for large cards and every control. English, Brazilian Portuguese and Spanish.</p>
+      <p class="sub">Touch the edge handle to open the drawer half-way: small tiles you read at a glance, with press-and-drag shortcuts. Open it fully for large cards and every control. English, Brazilian Portuguese, Spanish and French.</p>
       <div class="grid">
         <article class="card">
           <div class="icon" style="background:rgba(77,163,255,.15);color:var(--route)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
@@ -161,7 +161,7 @@
         <p class="sub">Everyone in the car can use the drawer from their own phone: climate, car mode, media, navigation and driver assist, with the same rules as on the head unit.</p>
         <ol class="steps">
           <li><strong>Turn it on</strong>On the car: QuickSettings → Settings → Phones → Phone control. It is off by default.</li>
-          <li><strong>Install QS Companion</strong>Download it below on your Android phone. On an iPhone, scan the QR code the car shows and use the page in Safari.</li>
+          <li><strong>Install QS Companion</strong>Download it below on your Android phone. On an iPhone, scan the QR code the car shows, then Share → Add to Home Screen in Safari: the page runs as an app, and you pair inside it with the six-digit code.</li>
           <li><strong>Pair</strong>Join the car's Wi-Fi (or connect the car to your phone's hotspot), tap Add phone on the car and type the six-digit code in the app.</li>
           <li><strong>Allow</strong>Someone at the head unit taps Allow. Remove the phone there at any time.</li>
         </ol>
@@ -169,7 +169,7 @@
           <a class="btn primary" href="latest/QSCompanion.apk" download>Download QS Companion for Android</a>
           <a class="btn" href="https://github.com/carlosrpg/QuickSettings/releases/latest">All releases</a>
         </div>
-        <p class="note">Android 8 or newer. When Android asks, allow your browser to install apps. The app finds the car on the Wi-Fi by itself and shows whether it is connected. Reaching the car over the internet needs a relay of your own, built into your own APKs (see the <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); there, driver assist stays read-only unless the car allows it.</p>
+        <p class="note">Android 8 or newer. When Android asks, allow your browser to install apps. The app finds the car on the Wi-Fi by itself and shows whether it is connected. Reaching the car over the internet needs a relay of your own, built into your own APKs (see the <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); with one, Add phone offers an Internet QR code so a browser or an iPhone pairs on the address that works away from the car, and Settings → Phones shows that address. There, driver assist stays read-only unless the car allows it. The page shows the same cards as the open drawer, the consumption chart included when it is turned on.</p>
       </div>
       <div class="phone">
         <img src="img/phone-en.webp" width="750" height="1624" loading="lazy" alt="QS Companion on a phone: the media card with transport and volume sliders, and the navigation card">
@@ -222,7 +222,7 @@
       <details><summary>The connection fails or the car isn't listed</summary><p>Use a data cable, not a charge-only one. If you have the Android tools installed, another adb is probably holding the port: run <code>adb kill-server</code> and try again. On Windows the head unit may need the Google USB driver.</p></details>
       <details><summary>What does this page run on my car?</summary><p>To install, it copies the APK and a short script (<a href="car-setup.sh">car-setup.sh</a>) to <code>/data/local/tmp</code> and runs the script, which installs the APK through an Android package-installer session (the car refuses a plain <code>pm install</code>), opens the app and deletes both files. The car's ADB refuses any command containing the word "install", which is why that runs from a script. Otherwise it runs only the commands shown under "Manual command" for each item, plus read-only checks (<code>pm list packages</code>, <code>appops get</code>, <code>settings get</code>, <code>dumpsys package</code>). Nothing is sent anywhere but to the car over the cable.</p></details>
       <details><summary>The drawer doesn't open with my gesture</summary><p>Turn on Settings → Two-finger swipe down and QuickSettings answers the car's own gesture directly, with no gesture app in between. Keep the two fingers together and start moving straight away: the car reads a change in their spread as a pinch, and a pause as a long press. The drawer section of the settings screen's debug log lists every gesture the car reported and every touch on the handle and the top strip.</p></details>
-      <details><summary>Is phone control safe?</summary><p>It is off until you turn it on, it answers only phones on the car's own network, and only phones someone at the head unit allowed. Each one can be removed at once. Every change goes through the same rules as the drawer, including the second tap before a safety function goes off.</p></details>
+      <details><summary>Is phone control safe?</summary><p>It is off until you turn it on, it answers only phones on the car's own network (a build with your own relay also answers over the internet), and only phones someone at the head unit allowed with a one-time code. Each one can be removed at once. Every change goes through the same rules as the drawer, including the second tap before a safety function goes off.</p></details>
       <details><summary>Do I have to do this again?</summary><p>No. The grants survive reboots and app updates. Uninstalling the app removes them.</p></details>
       <details><summary>I'd rather type the commands</summary><p>Every command is in the <a href="https://github.com/carlosrpg/QuickSettings#install-on-the-car">README</a>, and the app's settings screen shows each missing one.</p></details>
     </div>

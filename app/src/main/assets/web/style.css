@@ -221,3 +221,9 @@ button.arow {
   border-radius: 16px; min-height: 56px; padding: 0 16px; width: 100%; outline: none;
 }
 .notice input[type=text]:focus { border-color: var(--route); }
+
+/* Consumption chart. */
+.chart { display: block; width: 100%; height: auto; font-size: 11px; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.chip i { width: 12px; height: 3px; border-radius: 2px; }
+.chip b { color: var(--text); }

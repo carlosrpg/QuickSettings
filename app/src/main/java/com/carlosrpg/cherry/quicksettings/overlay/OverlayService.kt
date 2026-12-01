@@ -302,9 +302,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         val view = edgeView ?: return
         view.side = config.side
         view.tapOpens = config.tapToOpen
-        // Without the top strip (bar off, or no tap relay yet) the handle is the only way in, so it
-        // stays whatever the setting says.
-        val handle = config.sideHandle || !config.topBar || !TapRelayService.bound.value
+        // Without the top strip (bar off, or no tap relay yet) the handle is the only touch way in,
+        // so it stays whatever its setting says, unless touch opening from the top was turned off.
+        val handle = config.sideHandle || (config.topPull && (!config.topBar || !TapRelayService.bound.value))
         val side = config.side
         val tapOpens = config.tapToOpen
         val visibility = if (mode == null && handle) View.VISIBLE else View.GONE
@@ -318,6 +318,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
         zoneState("edge", when {
             mode != null -> "hidden (drawer ${mode?.name?.lowercase()})"
+            !handle && !config.topPull -> "hidden (side handle and top handle off)"
             !handle -> "hidden (side handle off; the top strip opens the drawer)"
             relayPending -> "visible, untouchable while a tap is passed on"
             else -> "visible, ${if (config.tapToOpen) "touch" else "swipe"} opens"
@@ -554,8 +555,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
      */
     private fun updateTopZone() {
         // Without the tap relay a tap in the strip would be lost, so it waits for the relay.
-        val wanted = topBarView != null && mode == null && TapRelayService.bound.value
+        val wanted = config.topPull && topBarView != null && mode == null && TapRelayService.bound.value
         zoneState("top", when {
+            !config.topPull -> "off (setting off)"
             topBarView == null -> "off (top bar off)"
             mode != null -> "hidden (drawer ${mode?.name?.lowercase()})"
             !TapRelayService.bound.value -> "off (tap relay not bound)"

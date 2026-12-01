@@ -294,7 +294,12 @@
     <string name="phone_allow_text">This phone will be able to change climate, energy, driver assist and media over the car\'s Wi-Fi until you remove it here.</string>
     <string name="phone_allow">Allow</string>
     <string name="phone_deny">Deny</string>
-    <string name="phone_pin">Or type this code in the QuickSettings Companion app:</string>
+    <string name="phone_pin">Or type this code on the page or in the QuickSettings Companion app:</string>
+    <string name="phone_scan_internet">Scan this with the phone\'s camera: it opens the page over the internet, and the phone keeps working away from the car. On an iPhone, add the page to the Home Screen first and type the code below there. Valid for 5 minutes, for one phone.</string>
+    <string name="pair_via_wifi">Wi-Fi</string>
+    <string name="pair_via_internet">Internet</string>
+    <string name="phones_internet_address">Over the internet at %1$s</string>
+    <string name="phones_internet_qr">QR code</string>
     <string name="phones_internet_on">Internet: connected. Paired phones can reach the car from anywhere.</string>
     <string name="phones_internet_off">Internet: not connected. Phones reach the car on its Wi-Fi only.</string>
     <string name="remote_assist">Driver assist over the internet</string>
@@ -302,6 +307,8 @@
     <string name="remote_assist_title">Allow driver assist from anywhere?</string>
     <string name="remote_assist_text">Paired phones will be able to switch emergency braking, lane keeping, auto hold and collision warning from outside the car, over the internet, while someone else is driving. The car still refuses emergency braking above 10 km/h and still asks before a safety function goes off, but the person changing it may not see the road or know the car is moving. Anyone holding a paired phone can do this.</string>
     <string name="remote_assist_allow">Allow</string>
+    <string name="top_pull">Pull-down handle at the top</string>
+    <string name="top_pull_hint">The small bar under the info bar: pull it down or tap it to open the full drawer. Turned off, no touch at the top opens the drawer: use the two-finger swipe down or the “Open the QuickSettings drawer” shortcut. Turning it off turns the two-finger swipe on.</string>
     <string name="car_gesture">Two-finger swipe down</string>
     <string name="car_gesture_hint">The car\'s own two-finger swipe down opens the full drawer, with no gesture app. Keep the fingers together and start moving at once: the car reads a change in their spread as a pinch, and a pause as a long press.</string>
     <string name="open_idle">Close the open drawer after</string>

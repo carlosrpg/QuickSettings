@@ -293,7 +293,12 @@
     <string name="phone_allow_text">Este teléfono podrá cambiar el clima, la energía, la asistencia al conductor y la multimedia por el Wi-Fi del auto hasta que lo quites aquí.</string>
     <string name="phone_allow">Permitir</string>
     <string name="phone_deny">Rechazar</string>
-    <string name="phone_pin">O escribe este código en la app QuickSettings Companion:</string>
+    <string name="phone_pin">O escribe este código en la página o en la app QuickSettings Companion:</string>
+    <string name="phone_scan_internet">Escanea esto con la cámara del teléfono: abre la página por internet, y el teléfono sigue funcionando lejos del auto. En un iPhone, agrega antes la página a la pantalla de inicio y escribe allí el código de abajo. Válido por 5 minutos, para un teléfono.</string>
+    <string name="pair_via_wifi">Wi-Fi</string>
+    <string name="pair_via_internet">Internet</string>
+    <string name="phones_internet_address">Por internet en %1$s</string>
+    <string name="phones_internet_qr">Código QR</string>
     <string name="phones_internet_on">Internet: conectado. Los teléfonos vinculados pueden llegar al auto desde cualquier lugar.</string>
     <string name="phones_internet_off">Internet: no conectado. Los teléfonos llegan al auto solo por su Wi-Fi.</string>
     <string name="remote_assist">Asistencia al conductor por internet</string>
@@ -301,6 +306,8 @@
     <string name="remote_assist_title">¿Permitir la asistencia al conductor desde cualquier lugar?</string>
     <string name="remote_assist_text">Los teléfonos vinculados podrán activar o desactivar el frenado de emergencia, el mantenimiento de carril, el auto hold y la alerta de colisión desde fuera del auto, por internet, mientras otra persona conduce. El auto sigue rechazando el frenado de emergencia por encima de 10 km/h y sigue preguntando antes de desactivar una función de seguridad, pero quien lo cambia puede no ver el camino ni saber que el auto está en movimiento. Cualquiera que tenga un teléfono vinculado puede hacerlo.</string>
     <string name="remote_assist_allow">Permitir</string>
+    <string name="top_pull">Tirador superior</string>
+    <string name="top_pull_hint">La barrita bajo la barra de información: deslízala hacia abajo o tócala para abrir el panel completo. Desactivado, ningún toque en la parte superior abre el panel: usa el deslizamiento de dos dedos hacia abajo o el acceso directo «Abrir el panel de QuickSettings». Al desactivarlo se activa el deslizamiento de dos dedos.</string>
     <string name="car_gesture">Deslizar dos dedos hacia abajo</string>
     <string name="car_gesture_hint">El propio deslizamiento de dos dedos hacia abajo del auto abre el panel completo, sin app de gestos. Mantén los dedos juntos y empieza a moverlos de inmediato: el auto interpreta un cambio en su separación como un pellizco y una pausa como una pulsación larga.</string>
     <string name="open_idle">Cerrar el panel abierto tras</string>

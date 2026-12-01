@@ -63,7 +63,7 @@
           </article>
           <article class="slide">
             <figure><img src="../img/settings-pt.webp" width="800" height="1174" loading="lazy" alt="Tela de ajustes com posição da gaveta, opções da alça e lista de widgets"></figure>
-            <div><div class="kicker">Ajustes</div><h3>Do seu jeito</h3><p>Escolha o lado e a altura da alça, toque ou deslize para abrir, ligue ou desligue a barra de informações e reordene ou esconda widgets separadamente para a meia gaveta e a gaveta aberta e, se quiser, abra com o gesto de dois dedos para baixo do próprio carro. O painel Status mostra ao vivo a ligação com o carro, a mídia e o acesso às notificações.</p></div>
+            <div><div class="kicker">Ajustes</div><h3>Do seu jeito</h3><p>Escolha o lado e a altura da alça, toque ou deslize para abrir, ligue ou desligue a barra de informações e reordene ou esconda widgets separadamente para a meia gaveta e a gaveta aberta e, se quiser, abra com o gesto de dois dedos para baixo do próprio carro. O puxador no topo pode ser desligado, ficando só esse gesto e o atalho do launcher. O painel Status mostra ao vivo a ligação com o carro, a mídia e o acesso às notificações.</p></div>
           </article>
           <article class="slide">
             <figure><img src="../img/semi-pt.webp" width="800" height="1174" loading="lazy" alt="Meia gaveta na borda esquerda com blocos pequenos"></figure>
@@ -90,7 +90,7 @@
   <section id="recursos">
     <div class="wrap">
       <h2>Seis widgets, dois tamanhos</h2>
-      <p class="sub">Toque na alça da borda para abrir a gaveta pela metade: blocos pequenos para ler de relance, com atalhos de pressionar e arrastar. Abra por completo para os cartões grandes e todos os controles. Em português e inglês.</p>
+      <p class="sub">Toque na alça da borda para abrir a gaveta pela metade: blocos pequenos para ler de relance, com atalhos de pressionar e arrastar. Abra por completo para os cartões grandes e todos os controles. Em português, inglês, espanhol e francês.</p>
       <div class="grid">
         <article class="card">
           <div class="icon" style="background:rgba(77,163,255,.15);color:var(--route)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
@@ -145,7 +145,7 @@
         <p class="sub">Todos no carro podem usar a gaveta no próprio celular: ar-condicionado, modo do carro, mídia, navegação e assistência ao motorista, com as mesmas regras da central.</p>
         <ol class="steps">
           <li><strong>Ligue</strong>No carro: QuickSettings → Configurações → Celulares → Controle pelo celular. Vem desligado.</li>
-          <li><strong>Instale o QS Companion</strong>Baixe abaixo no seu Android. No iPhone, leia o QR code que o carro mostra e use a página no Safari.</li>
+          <li><strong>Instale o QS Companion</strong>Baixe abaixo no seu Android. No iPhone, leia o QR code que o carro mostra e, no Safari, toque em Compartilhar → Adicionar à Tela de Início: a página roda como um app, e você pareia dentro dele com o código de seis dígitos.</li>
           <li><strong>Pareie</strong>Entre no Wi-Fi do carro (ou conecte o carro ao roteador do celular), toque em Adicionar celular no carro e digite o código de seis dígitos no app.</li>
           <li><strong>Permita</strong>Alguém na central toca em Permitir. Remova o celular ali quando quiser.</li>
         </ol>
@@ -153,7 +153,7 @@
           <a class="btn primary" href="../latest/QSCompanion.apk" download>Baixar o QS Companion para Android</a>
           <a class="btn" href="https://github.com/carlosrpg/QuickSettings/releases/latest">Todas as versões</a>
         </div>
-        <p class="note">Android 8 ou mais novo. Quando o Android pedir, permita que o navegador instale apps. O app encontra o carro no Wi-Fi sozinho e mostra se está conectado. Acessar o carro pela internet exige um relay seu, embutido nos seus próprios APKs (veja o <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); por ele, a assistência ao motorista fica só para leitura, a menos que o carro permita.</p>
+        <p class="note">Android 8 ou mais novo. Quando o Android pedir, permita que o navegador instale apps. O app encontra o carro no Wi-Fi sozinho e mostra se está conectado. Acessar o carro pela internet exige um relay seu, embutido nos seus próprios APKs (veja o <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); com ele, Adicionar celular oferece um QR code de Internet para um navegador ou iPhone parear no endereço que funciona longe do carro, e Configurações → Celulares mostra esse endereço. Por ele, a assistência ao motorista fica só para leitura, a menos que o carro permita. A página mostra os mesmos cartões da gaveta aberta, incluindo o gráfico de consumo quando ele está ligado.</p>
       </div>
       <div class="phone">
         <img src="../img/phone-pt.webp" width="750" height="1624" loading="lazy" alt="QS Companion num celular: o card de mídia com controles e volumes, e o card de navegação">
@@ -206,7 +206,7 @@
       <details><summary>A conexão falha ou o carro não aparece na lista</summary><p>Use um cabo de dados, não um só de carga. Se você tem as ferramentas do Android instaladas, provavelmente outro adb está segurando a porta: rode <code>adb kill-server</code> e tente de novo. No Windows a central pode precisar do driver USB do Google.</p></details>
       <details><summary>O que esta página roda no meu carro?</summary><p>Para instalar, ela copia o APK e um script curto (<a href="../car-setup.sh">car-setup.sh</a>) para <code>/data/local/tmp</code> e roda o script, que instala o APK por uma sessão do instalador de pacotes do Android (o carro recusa o <code>pm install</code> comum), abre o app e apaga os dois arquivos. O ADB do carro recusa qualquer comando com a palavra "install", por isso a instalação roda num script. Fora isso, só os comandos mostrados em "Comando manual" de cada item, mais verificações de leitura (<code>pm list packages</code>, <code>appops get</code>, <code>settings get</code>, <code>dumpsys package</code>). Nada é enviado a lugar nenhum além do carro, pelo cabo.</p></details>
       <details><summary>A gaveta não abre com o meu gesto</summary><p>Ligue Configurações → Deslizar dois dedos para baixo e o QuickSettings responde direto ao gesto do próprio carro, sem app de gestos no meio. Mantenha os dois dedos juntos e comece a mover logo: o carro entende uma mudança na distância entre eles como pinça, e uma pausa como toque longo. A seção da gaveta no registro de depuração da tela de ajustes lista cada gesto que o carro informou e cada toque na alça e na faixa superior.</p></details>
-      <details><summary>O controle pelo celular é seguro?</summary><p>Fica desligado até você ligar, só responde a celulares na rede do próprio carro e só a celulares que alguém na central permitiu. Cada um pode ser removido na hora. Toda mudança passa pelas mesmas regras da gaveta, incluindo o segundo toque antes de desligar uma função de segurança.</p></details>
+      <details><summary>O controle pelo celular é seguro?</summary><p>Fica desligado até você ligar, só responde a celulares na rede do próprio carro (um build com o seu próprio relay também responde pela internet) e só a celulares que alguém na central permitiu com um código de uso único. Cada um pode ser removido na hora. Toda mudança passa pelas mesmas regras da gaveta, incluindo o segundo toque antes de desligar uma função de segurança.</p></details>
       <details><summary>Preciso fazer isso de novo?</summary><p>Não. As permissões continuam depois de reiniciar e de atualizar o app. Desinstalar o app as remove.</p></details>
       <details><summary>Prefiro digitar os comandos</summary><p>Todos os comandos estão no <a href="https://github.com/carlosrpg/QuickSettings#install-on-the-car">README</a>, e a tela de ajustes do app mostra cada um que falta.</p></details>
     </div>

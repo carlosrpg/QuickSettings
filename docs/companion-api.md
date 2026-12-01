@@ -122,6 +122,7 @@ Same on the LAN (`http://<car>:8080/api/...`) and through the relay
 | `GET /api/ping` | none | `{carId, online, lastSeenMs, path: "lan"\|"relay"}` |
 | `POST /api/pair` | pairing code | `{code, name}` → waits for Allow on the car → `{token}` or 403 |
 | `GET /api/state` | token | the state below |
+| `GET /api/consumption` | token | the consumption chart: `from`, `to`, `batteryKwh`, `fuelScale`, `electricAvg`, `economyAvg`, `levels` (`[at, kWh, L]`) and `rates` (`[at, kWh/100 km, km/L]`); the page asks once a minute while the card is in the layout |
 | `POST /api/cmd` | token | `{action, args}` → `{ok}` or `{ok:false, blocked}` |
 | `GET /img/<key>` | token, or `?t=<token>` (an `<img>` can't send a header) | cover, app icon or turn arrow, cached a day |
 
@@ -246,14 +247,20 @@ move one target.
 - **The car's WebSocket client** is a small RFC 6455 client on `SSLSocket` (`RelayClient`), with
   the host name checked explicitly. It pings with the text `ping` every 30 s (the object's
   auto-response answers `pong` without waking up) and treats 75 s of silence as a dead link.
-- **Pairing is LAN-only.** Through the relay `/api/pair` answers `403 LAN_ONLY`. The QR code
-  keeps the LAN form `http://<ip>:8080/#pair=<code>`; under it the car shows a **six-digit PIN**
-  for the same pairing, which the app (or a browser on the car's page) types instead of scanning.
-  A code takes one attempt, right or wrong, so the PIN can't be guessed by trying.
+- **Pairing works on both paths.** The QR code holds the LAN form `http://<ip>:8080/#pair=<code>`
+  by default; with the relay connected, Add phone offers an **Internet** form,
+  `https://<relay>/c/<carId>/#pair=<code>`, for a browser that should keep working away from the
+  car (its token belongs to the address it paired on). Under the QR the car shows a **six-digit
+  PIN** for the same pairing, which the app or the page types instead of scanning. A code takes
+  one attempt, right or wrong, so the PIN can't be guessed by trying, and someone in the car still
+  taps Allow. The relay waits 70 s for a pairing answer (15 s for anything else).
+- **Installable page.** The page carries a web app manifest and icons: Add to Home Screen on iOS
+  opens it as an app. iOS gives that app its own storage, so pair inside it with the PIN.
+  Settings → Phones shows the page's internet address with a QR code.
 - **Discovery** is the last address, then a scan of the phone's Wi-Fi and hotspot /24 networks
   (`GET /api/ping`, 64 at a time), then the relay. No mDNS.
 - **Releases built by CI are LAN-only**: they carry no relay address or key. The phone app ships
   with every release and on the Pages site (`latest/QSCompanion.apk`).
-- **Page language** follows the phone; `?lang=en` or `?lang=pt` overrides it.
+- **Page language** follows the phone; `?lang=en`, `?lang=pt`, `?lang=es` or `?lang=fr` overrides it.
 - **The app keeps the token** (`window.QsApp.getToken/setToken`) since the page's origin changes
   between the LAN address and the relay; a browser keeps it in `localStorage`.
