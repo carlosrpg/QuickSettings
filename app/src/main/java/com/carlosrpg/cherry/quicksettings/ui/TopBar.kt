@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -56,18 +59,19 @@ import com.carlosrpg.cherry.quicksettings.nav.NavState
  * joins it, and range, regeneration and climate shrink to make room.
  */
 @Composable
-fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false) {
+fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false) {
     val frame = Modifier.fillMaxSize().padding(start = startInset, end = endInset)
     BoxWithConstraints(if (glass) frame.padding(vertical = 4.dp).frostedGlass().padding(horizontal = 14.dp) else frame) {
-        if (nav == null) FullBar(car, media) else NavBar(car, media, nav, maxWidth, maxHeight)
+        if (nav == null) FullBar(car, media, update) else NavBar(car, media, nav, maxWidth, maxHeight, update)
     }
 }
 
 @Composable
-private fun NavBar(car: CarState, media: MediaState, nav: NavState, width: Dp, height: Dp) {
+private fun NavBar(car: CarState, media: MediaState, nav: NavState, width: Dp, height: Dp, update: Boolean) {
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // The next turn takes only the room its fields need (up to half), media gets the rest. With lanes it may take
         // all but the stats on the right (about 190 dp; Row measures it before them), so media shrinks first.
+        if (update) UpdateMark()
         NowPlaying(media, Modifier.weight(1f))
         NextTurn(nav, Modifier.widthIn(max = if (nav.lanes != null) width - 190.dp else width / 2), height)
         // Range: the drawer's two half rings, with the electric % over the fuel % inside.
@@ -180,7 +184,7 @@ private data class LaneFit(val arrow: Boolean, val street: Boolean, val eta: Boo
 private val LaneTile = Color(0xE01A2230)
 
 @Composable
-private fun FullBar(car: CarState, media: MediaState) {
+private fun FullBar(car: CarState, media: MediaState, update: Boolean) {
     // The strip is narrow (about 550 dp). The stats are kept tight (24 dp icons, 8 dp gaps) so the
     // song keeps about 100 dp of text beside them; looser spacing left it none.
     Row(
@@ -188,6 +192,7 @@ private fun FullBar(car: CarState, media: MediaState) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (update) UpdateMark()
         NowPlaying(media, Modifier.weight(1f))
         Stat(Icons.BatteryBolt, Qs.Energy, car.batterySoc?.let { "$it%" }, car.electricRangeKm?.let { "$it km" })
         Stat(Icons.Fuel, Qs.Fuel, car.fuelPercent?.let { "$it%" }, car.fuelRangeKm?.let { "$it km" })
@@ -222,6 +227,16 @@ private fun Climate(car: CarState) {
             }
         }
     }
+}
+
+/** A thin pill left of the song, taking its room from it: an update is out for this app or Waze. */
+@Composable
+private fun UpdateMark() {
+    val description = stringResource(R.string.update_available)
+    Box(
+        Modifier.width(22.dp).fillMaxHeight(0.72f).clip(RoundedCornerShape(11.dp)).background(Qs.Warm).semantics { contentDescription = description },
+        Alignment.Center,
+    ) { QsIcon(Icons.Download, Color.White, 16.dp, strokeWidth = 2.6f) }
 }
 
 @Composable

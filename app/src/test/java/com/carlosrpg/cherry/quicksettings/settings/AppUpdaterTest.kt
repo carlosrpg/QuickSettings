@@ -5,6 +5,15 @@ import org.junit.jupiter.api.Test
 
 class AppUpdaterTest {
     @Test
+    fun `pending lists the app when newer and Waze only when installed at another version`() {
+        val waze = AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk")
+        assertThat(AppUpdater.pendingOf("0.2.0", "0.1.9", "5.28.5.0-build13", waze)).isEqualTo(AppUpdater.Pending("0.2.0", waze))
+        assertThat(AppUpdater.pendingOf("0.1.9", "0.1.9", "5.28.5.0-build14", waze).any).isFalse()
+        assertThat(AppUpdater.pendingOf("0.1.9", "0.1.9", null, null).any).isFalse()
+        assertThat(AppUpdater.pendingOf("0.1.9", "0.1.9", "5.28.5.0-build13", waze)).isEqualTo(AppUpdater.Pending(waze = waze))
+    }
+
+    @Test
     fun `newer only when MAJOR MINOR PATCH is higher`() {
         assertThat(AppUpdater.isNewer("0.1.9", "0.1.8")).isTrue()
         assertThat(AppUpdater.isNewer("0.2.0", "0.1.99")).isTrue()

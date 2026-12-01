@@ -45,6 +45,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,6 +103,7 @@ import com.carlosrpg.cherry.quicksettings.ui.GlassButton
 import com.carlosrpg.cherry.quicksettings.ui.Icons
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
 import com.carlosrpg.cherry.quicksettings.ui.driverOnRight
+import com.carlosrpg.cherry.quicksettings.ui.swipeToClose
 import com.carlosrpg.cherry.quicksettings.ui.Qs
 import com.carlosrpg.cherry.quicksettings.ui.QsIcon
 import com.carlosrpg.cherry.quicksettings.ui.QsSlider
@@ -120,7 +124,13 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Ltr { SettingsScreen() } }
+        setContent {
+            Ltr {
+                // Read at arm's length in the car: every text on this screen (dialogs included) a quarter larger.
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * SETTINGS_FONT_SCALE)) { SettingsScreen() }
+            }
+        }
     }
 
     override fun onResume() {
@@ -158,8 +168,10 @@ class SettingsActivity : ComponentActivity() {
             }
         }
         val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        // A swipe left closes the screen, as it closes the drawer; a slider keeps its own drag.
+        val swipePx = with(LocalDensity.current) { 96.dp.toPx() }
         Column(
-            Modifier.fillMaxSize().background(Color(0xFF0B1018)).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 28.dp),
+            Modifier.fillMaxSize().swipeToClose(-1f, 0f, swipePx, ::finish).background(Color(0xFF0B1018)).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -168,24 +180,37 @@ class SettingsActivity : ComponentActivity() {
             }
             // Re-checked on every resume and every tick: grants happen in system settings or over adb.
             key(refresh) { Permissions(config.tapToOpen, config.topBar, WidgetType.WEATHER in config.open || WidgetType.WEATHER in config.semi) }
+            // Wi-Fi and adb change elsewhere: their state is re-read every tick. Not keyed, so the
+            // password field and switches keep their state (and focus) across ticks.
             if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Box(Modifier.weight(0.42f)) { PositionPanel(config) }
-                    Box(Modifier.weight(0.58f)) { WidgetsPanel(config) }
+                // Landscape: the sections in two columns.
+                val gap = Arrangement.spacedBy(24.dp)
+                Row(horizontalArrangement = gap) {
+                    Column(Modifier.weight(1f), verticalArrangement = gap) {
+                        PositionPanel(config)
+                        if (config.topBar) TopBarPanel(config)
+                        ConsumptionPanel(config)
+                        ClusterPanel(config)
+                        UpdatePanel()
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = gap) {
+                        WidgetsPanel(config)
+                        PhonesPanel(config)
+                        AutomationPanels(refresh)
+                        key(refresh) { Status() }
+                    }
                 }
             } else {
                 PositionPanel(config)
                 WidgetsPanel(config)
+                if (config.topBar) TopBarPanel(config)
+                ConsumptionPanel(config)
+                ClusterPanel(config)
+                PhonesPanel(config)
+                AutomationPanels(refresh)
+                UpdatePanel()
+                key(refresh) { Status() }
             }
-            if (config.topBar) TopBarPanel(config)
-            ConsumptionPanel(config)
-            ClusterPanel(config)
-            PhonesPanel(config)
-            // Wi-Fi and adb change elsewhere: their state is re-read every tick. Not keyed, so the
-            // password field and switches keep their state (and focus) across ticks.
-            AutomationPanels(refresh)
-            UpdatePanel()
-            key(refresh) { Status() }
         }
     }
 
@@ -195,8 +220,7 @@ class SettingsActivity : ComponentActivity() {
      * and a button installs it when it is missing or another version is installed.
      */
     @Composable
-    private fun UpdatePanel() = Panel {
-        CardLabel(stringResource(R.string.update_title))
+    private fun UpdatePanel() = Panel(R.string.update_title) {
         val scope = rememberCoroutineScope()
         var latest by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
@@ -222,6 +246,7 @@ class SettingsActivity : ComponentActivity() {
                     }
                     busyFor = null
                     wazeInstalled = AppUpdater.installedVersion(context, AppUpdater.WAZE_PACKAGE)
+                    scope.launch { AppUpdater.refresh(context) } // the top bar's update mark
                     if (status == PackageInstaller.STATUS_SUCCESS) { message = null; return }
                     val reason = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                     DebugLog.add("update", "install failed: $reason")
@@ -305,9 +330,8 @@ class SettingsActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PositionPanel(config: QsConfig) = Panel {
+    private fun PositionPanel(config: QsConfig) = Panel(R.string.drawer_position) {
         val store = app.settings
-        CardLabel(stringResource(R.string.drawer_position))
         var position by remember(config.edgePosition) { mutableFloatStateOf(config.edgePosition) }
         // The handle shows when it is switched on, or when the top bar is off (then it is the only
         // way in). Without it, its side, place and tap setting change nothing, so they go away.
@@ -397,12 +421,8 @@ class SettingsActivity : ComponentActivity() {
      * percentages into kWh and litres (the car reports neither capacity to an app).
      */
     @Composable
-    private fun ConsumptionPanel(config: QsConfig) = Panel {
+    private fun ConsumptionPanel(config: QsConfig) = Panel(R.string.consumption_panel, experimental = true) {
         val store = app.settings
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CardLabel(stringResource(R.string.consumption_panel))
-            ExperimentalTag()
-        }
         ValueSlider(
             R.string.consumption_keep, R.string.consumption_keep_hint, config.consumptionDays.toFloat(), 7f..365f, 1f,
             { pluralStringResource(R.plurals.days, it.roundToInt(), it.roundToInt()) },
@@ -443,8 +463,7 @@ class SettingsActivity : ComponentActivity() {
      * never shows (Android Auto and CarPlay at first).
      */
     @Composable
-    private fun TopBarPanel(config: QsConfig) = Panel {
-        CardLabel(stringResource(R.string.top_bar_panel))
+    private fun TopBarPanel(config: QsConfig) = Panel(R.string.top_bar_panel) {
         SwitchRow(R.string.top_bar_full_screen, R.string.top_bar_full_screen_hint, config.topBarOverFullScreen) {
             app.settings.update { it.copy(topBarOverFullScreen = !it.topBarOverFullScreen) }
         }
@@ -507,9 +526,8 @@ class SettingsActivity : ComponentActivity() {
         var startup by remember { mutableStateOf(store.adbOnStartup) }
         var wifiDelay by remember { mutableIntStateOf(store.wifiDelaySeconds) }
         var monitor by remember { mutableStateOf(store.wifiMonitor) }
-        Panel {
+        Panel(R.string.auto_wifi_title) {
             val on = wifiOn
-            CardLabel(stringResource(R.string.auto_wifi_title))
             StatusRow(R.string.auto_wifi_title, on, stringResource(if (on) R.string.auto_wifi_on else R.string.auto_wifi_off))
             QsText(stringResource(R.string.auto_wifi_why), 13.sp, Qs.Muted)
             SwitchRow(R.string.auto_wifi_auto, R.string.auto_wifi_auto_hint, auto) { auto = !auto; store.autoWifi = auto }
@@ -528,9 +546,8 @@ class SettingsActivity : ComponentActivity() {
                 tint = if (running) Qs.Text else Qs.Dim,
             )
         }
-        Panel {
+        Panel(R.string.auto_adb_title) {
             val on = adbOn
-            CardLabel(stringResource(R.string.auto_adb_title))
             StatusRow(R.string.auto_adb_title, on, stringResource(if (on) R.string.auto_adb_on else R.string.auto_adb_off))
             QsText(stringResource(R.string.auto_adb_why), 13.sp, Qs.Muted)
             SwitchRow(R.string.auto_adb_startup, R.string.auto_adb_startup_hint, startup) { startup = !startup; store.adbOnStartup = startup }
@@ -601,8 +618,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ClusterPanel(config: QsConfig) = Panel {
-        CardLabel(stringResource(R.string.cluster_panel))
+    private fun ClusterPanel(config: QsConfig) = Panel(R.string.cluster_panel) {
         val label = stringResource(R.string.cluster_media_sync)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
@@ -662,8 +678,7 @@ class SettingsActivity : ComponentActivity() {
      * taps Allow.
      */
     @Composable
-    private fun PhonesPanel(config: QsConfig) = Panel {
-        CardLabel(stringResource(R.string.phones_panel))
+    private fun PhonesPanel(config: QsConfig) = Panel(R.string.phones_panel) {
         SwitchRow(R.string.phone_control, R.string.phone_control_hint, config.phoneControl) {
             app.settings.update { it.copy(phoneControl = !it.phoneControl) }
         }
@@ -779,21 +794,23 @@ class SettingsActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun WidgetsPanel(config: QsConfig) = Panel {
-        val store = app.settings
+    private fun WidgetsPanel(config: QsConfig) {
         var chosen by remember { mutableIntStateOf(0) }
         // Semi-open is reached only from the side handle: without it, only the open order matters.
         val semiReachable = handleShown(config)
         val tab = if (semiReachable) chosen else 1
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CardLabel(stringResource(R.string.widgets), Modifier.weight(1f))
-            if (semiReachable) {
-                Segmented(
-                    listOf(0, 1), tab, { stringResource(if (it == 0) R.string.state_semi else R.string.state_open) },
-                    Qs.Text, { chosen = it }, Modifier.width(340.dp),
-                )
-            }
-        }
+        val tabs: (@Composable () -> Unit)? = if (!semiReachable) null else ({
+            Segmented(
+                listOf(0, 1), tab, { stringResource(if (it == 0) R.string.state_semi else R.string.state_open) },
+                Qs.Text, { chosen = it }, Modifier.width(340.dp),
+            )
+        })
+        Panel(R.string.widgets, trailing = tabs) { WidgetsBody(config, tab) }
+    }
+
+    @Composable
+    private fun WidgetsBody(config: QsConfig, tab: Int) {
+        val store = app.settings
         QsText(stringResource(R.string.widgets_hint), 13.sp, Qs.Muted)
         val order = if (tab == 0) config.semiOrder else config.openOrder
         val shown = if (tab == 0) config.semi else config.open
@@ -837,8 +854,7 @@ class SettingsActivity : ComponentActivity() {
         val automation by EngModeService.running.collectAsState()
         // Nothing to ask for: keep the screen about the drawer.
         if (overlay && notifications && mic && location && tapRelay && usage && automation) return
-        Panel {
-            CardLabel(stringResource(R.string.permissions))
+        Panel(R.string.permissions) {
             // The car has no settings page for the overlay, notification access or accessibility,
             // so those rows carry their adb command. The microphone is the normal prompt.
             PermissionRow(R.string.perm_overlay, R.string.perm_overlay_why, overlay, ADB_OVERLAY) {
@@ -871,8 +887,7 @@ class SettingsActivity : ComponentActivity() {
      * car this panel says which part failed.
      */
     @Composable
-    private fun Status() = Panel {
-        CardLabel(stringResource(R.string.status))
+    private fun Status() = Panel(R.string.status) {
         val connected = stringResource(R.string.status_connected)
         val notConnected = stringResource(R.string.status_not_connected)
         val simulated = stringResource(R.string.status_simulated)
@@ -1102,14 +1117,40 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    /** Collapsed sections, by title. Activity state, as [showDebug]: two sections are re-keyed on every tick. */
+    private val collapsed = mutableStateMapOf<Int, Boolean>()
+
+    /** A section: a tap on its title row collapses or expands it. [trailing] sits before the chevron while it is open. */
     @Composable
-    private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    private fun Panel(
+        @StringRes title: Int,
+        experimental: Boolean = false,
+        trailing: (@Composable () -> Unit)? = null,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
         val shape = RoundedCornerShape(24.dp)
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(Color(0x0AFFFFFF)).border(1.dp, Color(0x14FFFFFF), shape).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content,
-        )
+        val open = collapsed[title] != true
+        Column(Modifier.fillMaxWidth().clip(shape).background(Color(0x0AFFFFFF)).border(1.dp, Color(0x14FFFFFF), shape)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { collapsed[title] = open }
+                    .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = if (open) 14.dp else 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CardLabel(stringResource(title))
+                if (experimental) ExperimentalTag()
+                Box(Modifier.weight(1f))
+                if (open) trailing?.invoke()
+                QsIcon(if (open) Icons.ChevronUp else Icons.ChevronDown, Qs.Muted, 22.dp)
+            }
+            if (open) {
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    content = content,
+                )
+            }
+        }
     }
 }
 
@@ -1138,6 +1179,8 @@ fun WidgetType.subtitleRes(): Int = when (this) {
 }
 
 private const val STATUS_REFRESH_MS = 1_500L
+
+private const val SETTINGS_FONT_SCALE = 1.25f
 
 /** The top of the drawer-close and Wi-Fi-wait sliders. */
 private const val MAX_SECONDS = 20f

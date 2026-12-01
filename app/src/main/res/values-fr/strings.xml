@@ -263,6 +263,8 @@
     <string name="voice_error_busy">La saisie vocale est occupée par une autre application. Réessayez (erreur %1$d).</string>
     <string name="voice_error_other">La recherche vocale a échoué (erreur %1$d).</string>
     <string name="update_title">Mise à jour de l’application</string>
+    <string name="update_available">Mise à jour disponible</string>
+    <string name="update_now">Installer les mises à jour disponibles</string>
     <string name="update_check">Rechercher des mises à jour</string>
     <string name="update_checking">Recherche…</string>
     <string name="update_latest">Dernière version : %1$s</string>
@@ -301,6 +303,7 @@
     <string name="pair_via_internet">Internet</string>
     <string name="phones_internet_address">Par internet à l’adresse %1$s</string>
     <string name="phones_internet_qr">QR code</string>
+    <string name="phone_qr">Afficher le QR code pour connecter un téléphone par internet</string>
     <string name="phones_internet_on">Internet : connecté. Les téléphones associés peuvent joindre la voiture de partout.</string>
     <string name="phones_internet_off">Internet : non connecté. Les téléphones ne joignent la voiture que sur son Wi-Fi.</string>
     <string name="remote_assist">Aides à la conduite par internet</string>

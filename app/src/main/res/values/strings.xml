@@ -264,6 +264,8 @@
     <string name="voice_error_busy">Voice input is busy with another app. Try again (error %1$d).</string>
     <string name="voice_error_other">Voice search failed (error %1$d).</string>
     <string name="update_title">App update</string>
+    <string name="update_available">Update available</string>
+    <string name="update_now">Install the available updates</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking…</string>
     <string name="update_latest">Latest version: %1$s</string>
@@ -302,6 +304,7 @@
     <string name="pair_via_internet">Internet</string>
     <string name="phones_internet_address">Over the internet at %1$s</string>
     <string name="phones_internet_qr">QR code</string>
+    <string name="phone_qr">Show the QR code to connect a phone over the internet</string>
     <string name="phones_internet_on">Internet: connected. Paired phones can reach the car from anywhere.</string>
     <string name="phones_internet_off">Internet: not connected. Phones reach the car on its Wi-Fi only.</string>
     <string name="remote_assist">Driver assist over the internet</string>

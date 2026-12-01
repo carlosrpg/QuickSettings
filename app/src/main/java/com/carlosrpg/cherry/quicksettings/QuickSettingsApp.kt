@@ -23,12 +23,14 @@ import com.carlosrpg.cherry.quicksettings.media.LogClusterMediaSink
 import com.carlosrpg.cherry.quicksettings.media.MediaRepository
 import com.carlosrpg.cherry.quicksettings.overlay.OverlayService
 import com.carlosrpg.cherry.quicksettings.phone.PhoneRegistry
+import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
 import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
 import com.carlosrpg.cherry.quicksettings.weather.WeatherRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Process-wide singletons shared by the overlay service and the settings screen. */
@@ -95,6 +97,9 @@ class QuickSettingsApp : Application() {
         // notification listener after the process was killed, an app update) also brings the
         // drawer back. No-op until the overlay permission is granted.
         OverlayService.start(this)
+        // The update mark: looked up now and every few hours, and sooner again after a failed lookup
+        // (the car's Wi-Fi comes up well after the app).
+        scope.launch { while (true) delay(if (AppUpdater.refresh(this@QuickSettingsApp)) UPDATE_CHECK_MS else UPDATE_RETRY_MS) }
         // A force-stop takes the app's accessibility services (automation, tap pass-through) off
         // the list. Give the system time to bind them as usual (boot, an ordinary start) before
         // forcing a rebind, which would otherwise cut off a service that was just connecting and
@@ -108,3 +113,6 @@ val android.content.Context.app: QuickSettingsApp
 
 /** How long the system gets to bind the automation service itself after the app starts. */
 private const val SERVICE_BIND_GRACE_MS = 5_000L
+
+private const val UPDATE_CHECK_MS = 6 * 60 * 60_000L
+private const val UPDATE_RETRY_MS = 10 * 60_000L

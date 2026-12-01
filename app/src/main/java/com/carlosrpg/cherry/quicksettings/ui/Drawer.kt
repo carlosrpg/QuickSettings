@@ -10,6 +10,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.sp
+import com.carlosrpg.cherry.quicksettings.phone.PhoneLink
+import com.carlosrpg.cherry.quicksettings.phone.QrImage
+import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -166,6 +175,11 @@ class DrawerActions(
             Log.i(DRAWER_TAG, "cluster button: ${if (moved) "moved" else "nothing moved"}")
             if (moved) close()
         }
+    }
+
+    /** The header's update button: Waze first, then this app (its install ends the process). */
+    fun updateAll() {
+        context.app.scope.launch { AppUpdater.updateAll(context.applicationContext) }
     }
 
     fun navAppLabel(): String? = NavStore.navPackage(context)?.let { AppInfo.label(context, it) }
@@ -643,6 +657,20 @@ fun packRows(items: List<WidgetType>, columns: Int): List<List<WidgetType>> {
     return rows
 }
 
+/** In the cards' place: the car's page over the internet as a QR code (a paired phone opens it from anywhere, a new one pairs on it). A tap goes back. */
+@Composable
+private fun ColumnScope.PhoneQr(page: String, onClose: () -> Unit) {
+    val online by PhoneLink.relayConnected.collectAsState()
+    Column(
+        Modifier.weight(1f).fillMaxWidth().clickable(onClick = onClose),
+        Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        QrImage(page)
+        QsText(stringResource(R.string.phones_internet_address, page), 16.sp, Qs.TextSoft)
+        QsText(stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off), 14.sp, if (online) Qs.TextSoft else Qs.Warm)
+    }
+}
+
 @Composable
 private fun OpenDrawer(
     config: QsConfig,
@@ -667,6 +695,9 @@ private fun OpenDrawer(
     // driver's side (read from the head unit, see driverOnRight), volume on the other.
     val context = LocalContext.current
     val driverRight = remember(LocalConfiguration.current) { driverOnRight(context) }
+    var showQr by remember { mutableStateOf(false) }
+    val phoneReady = PhoneLink.relayConfigured && config.phoneControl
+    val qr = showQr && phoneReady
     Row(
         Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
             .clip(shape).background(Qs.GlassOpen).border(1.dp, Qs.Hairline, shape).padding(24.dp),
@@ -675,17 +706,9 @@ private fun OpenDrawer(
         if (driverRight) VolumeSliders(car, actions) else ClimateSliders(car, actions)
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The label and the buttons share the room left and right of the cluster button equally, which keeps it centred.
                 CardLabel(stringResource(R.string.quick_panel), Modifier.weight(1f))
-                // Back to the half drawer only when it came from there (the side handle).
-                if (!fromTop) {
-                    GlassButton(Icons.DoubleLeft.mirrorFor(config.side), stringResource(R.string.action_back_semi), actions.toSemi)
-                    Spacer(Modifier.size(10.dp))
-                }
-                // Blue while the car's Wi-Fi is joined to a network, grey otherwise; re-read every beat.
                 val tick by actions.ticks.collectAsState()
-                val wifi by produceState(false, tick) { value = withContext(Dispatchers.IO) { actions.wifiConnected() } }
-                GlassButton(Icons.Wifi, stringResource(R.string.auto_wifi_now), actions::openWifi, tint = if (wifi) Qs.Route else Qs.Dim)
-                Spacer(Modifier.size(10.dp))
                 // The app in front to the cluster, or back. Dimmed and inert with no cluster display
                 // (looked up on each beat, since a display can come and go).
                 val hasCluster by produceState(false, tick) { value = withContext(Dispatchers.IO) { actions.cluster.clusterDisplayId() != null } }
@@ -702,12 +725,41 @@ private fun OpenDrawer(
                     { if (hasCluster || onCluster) actions.toggleAppOnCluster() },
                     tint = when { onCluster -> Qs.Energy; hasCluster -> Qs.Text; else -> Qs.Dim },
                     background = if (onCluster) Qs.Energy.copy(alpha = 0.16f) else Qs.Button,
+                    modifier = Modifier.width(Qs.TouchMin * 2),
                 )
-                Spacer(Modifier.size(10.dp))
-                // No close button: a swipe back closes the open drawer. Settings twice as wide.
-                GlassButton(Icons.Tune, stringResource(R.string.action_settings), actions.openSettings, Modifier.width(Qs.TouchMin * 2))
+                Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
+                    // Back to the half drawer only when it came from there (the side handle).
+                    if (!fromTop) GlassButton(Icons.DoubleLeft.mirrorFor(config.side), stringResource(R.string.action_back_semi), actions.toSemi)
+                    // Blue while the car's Wi-Fi is joined to a network, grey otherwise; re-read every beat.
+                    val wifi by produceState(false, tick) { value = withContext(Dispatchers.IO) { actions.wifiConnected() } }
+                    GlassButton(Icons.Wifi, stringResource(R.string.auto_wifi_now), actions::openWifi, tint = if (wifi) Qs.Route else Qs.Dim)
+                    // Only while an update is out: installs Waze, then this app. The ring is the download.
+                    val pending by AppUpdater.pending.collectAsState()
+                    val progress by AppUpdater.progress.collectAsState()
+                    if (pending.any || progress != null) {
+                        Box(contentAlignment = Alignment.Center) {
+                            GlassButton(Icons.Download, stringResource(R.string.update_now), actions::updateAll, tint = Qs.Warm, iconSize = 18.dp)
+                            progress?.let { done ->
+                                Canvas(Modifier.size(38.dp)) {
+                                    val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                                    drawArc(Qs.Warm.copy(alpha = 0.25f), 0f, 360f, false, style = stroke)
+                                    drawArc(Qs.Warm, -90f, 360f * done, false, style = stroke)
+                                }
+                            }
+                        }
+                    }
+                    // The QR code of the car's page over the internet, in the cards' place. Dimmed and inert without phone control or a relay.
+                    GlassButton(
+                        Icons.Phone, stringResource(R.string.phone_qr), { if (phoneReady) showQr = !showQr },
+                        tint = when { qr -> Qs.Route; phoneReady -> Qs.Text; else -> Qs.Dim },
+                        background = if (qr) Qs.Route.copy(alpha = 0.16f) else Qs.Button,
+                    )
+                    // No close button: a swipe back closes the open drawer. Settings twice as wide.
+                    GlassButton(Icons.Tune, stringResource(R.string.action_settings), actions.openSettings, Modifier.width(Qs.TouchMin * 2))
+                }
             }
-            packRows(config.open, columns).forEach { row ->
+            if (qr) PhoneQr(remember { PhoneLink.relayPage(context.app.phones.carId) }) { showQr = false }
+            else packRows(config.open, columns).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEach { type ->
                         val m = Modifier.weight(type.span().coerceAtMost(columns).toFloat()).fillMaxHeight()

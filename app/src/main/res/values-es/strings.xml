@@ -263,6 +263,8 @@
     <string name="voice_error_busy">La entrada de voz está ocupada por otra app. Inténtalo de nuevo (error %1$d).</string>
     <string name="voice_error_other">Falló la búsqueda por voz (error %1$d).</string>
     <string name="update_title">Actualización de la app</string>
+    <string name="update_available">Actualización disponible</string>
+    <string name="update_now">Instalar las actualizaciones disponibles</string>
     <string name="update_check">Buscar actualizaciones</string>
     <string name="update_checking">Buscando…</string>
     <string name="update_latest">Última versión: %1$s</string>
@@ -301,6 +303,7 @@
     <string name="pair_via_internet">Internet</string>
     <string name="phones_internet_address">Por internet en %1$s</string>
     <string name="phones_internet_qr">Código QR</string>
+    <string name="phone_qr">Mostrar el código QR para conectar un teléfono por internet</string>
     <string name="phones_internet_on">Internet: conectado. Los teléfonos vinculados pueden llegar al auto desde cualquier lugar.</string>
     <string name="phones_internet_off">Internet: no conectado. Los teléfonos llegan al auto solo por su Wi-Fi.</string>
     <string name="remote_assist">Asistencia al conductor por internet</string>
