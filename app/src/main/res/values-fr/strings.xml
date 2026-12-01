@@ -159,7 +159,7 @@
     <string name="cluster_auto_nav">Navigation sur le combiné</string>
     <string name="cluster_auto_nav_hint">Quand l’application de navigation est au premier plan et commence à guider un itinéraire, la déplace vers le combiné d’instruments et passe le combiné sur sa vue navigation. Une fois par itinéraire : ramenez-la depuis le volet et elle reste.</string>
     <string name="cluster_dual_nav">Waze sur les deux écrans</string>
-    <string name="cluster_dual_nav_hint">Chaque fois que Waze passe au premier plan, garde sa carte sur le combiné d’instruments et une seconde fenêtre Waze sur cet écran, pour rechercher et signaler. Nécessite le Waze modifié (com.carlosrpg.waze) et l’accès au relais des appuis.</string>
+    <string name="cluster_dual_nav_hint">Chaque fois que Waze passe au premier plan, une seconde fenêtre Waze affiche sa carte sur le combiné d’instruments pendant que Waze reste sur cet écran, pour rechercher et signaler ; à la fermeture de Waze, le combiné retrouve sa vue. Nécessite le Waze modifié (com.carlosrpg.waze) et l’accès au relais des appuis.</string>
     <string name="status_navigation">Navigation</string>
     <string name="status_no_route">aucun itinéraire</string>
     <string name="status_version">Version %1$s</string>

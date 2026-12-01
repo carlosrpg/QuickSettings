@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -219,30 +220,53 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             }
         }
         lifecycleScope.launch {
-            // "Waze on both screens" (setting): each time the patched Waze comes to the front, send it to the
-            // cluster, which also leaves a second Waze window on this screen.
-            val dual = DualNavTrigger(app.cluster.dualWindowApps)
+            // "Waze on both screens" (setting): each time the patched Waze comes to the front on this screen, it gets
+            // its second window, the map, on the cluster (or, with that window there, the cluster's view back).
+            val starts = app.cluster.dualWindowApps.keys.mapNotNull { pkg ->
+                runCatching { packageManager.getLaunchIntentForPackage(pkg)?.component?.className }.getOrNull()?.let { pkg to it }
+            }.toMap()
+            val dual = DualNavTrigger(app.cluster.dualWindowApps, starts)
             val activities = HashMap<String, Boolean>()
             // Screens coming up on the centre display, from the accessibility service: usage stats miss a window moved
-            // back from the cluster. Only activities count, so another app's popup does not make Waze "come back".
-            TapRelayService.centreScreen.collect { screen ->
-                if (screen == null || !config.clusterDualNav) return@collect
+            // back from the cluster. Only activities count, so a popup (or this app's drawer) does not make Waze "come back".
+            TapRelayService.centreScreens.collect { screen ->
+                if (!config.clusterDualNav) return@collect
                 val isActivity = activities.getOrPut(screen) {
                     withContext(app.workerDispatcher) {
                         runCatching { packageManager.getActivityInfo(ComponentName.unflattenFromString(screen)!!, 0) }.isSuccess
                     }
                 }
-                if (!isActivity || !dual.onFront(screen, true, app.cluster.onCluster.value)) return@collect
+                if (!isActivity) return@collect
+                val clusterWindow = app.cluster.clusterDisplayId()?.let { TapRelayService.instance?.hasWindowOf(screen.substringBefore('/'), it) }
+                val send = dual.onFront(
+                    screen, true, app.cluster.onCluster.value, clusterWindow, app.cluster.lastBringBack, SystemClock.elapsedRealtime(),
+                )
+                Log.d(TAG_CLUSTER, "centre screen $screen${if (send) ": send" else ""}")
+                if (!send) return@collect
                 val pkg = screen.substringBefore('/')
-                // Just started, its task is not reusable yet: a send then opens a second, empty task that falls back
-                // into the first. Wait for it to settle, and only if it is still the app on the centre display.
+                // Let it finish starting before its second window opens, and only if it is still the app in front.
                 delay(DUAL_SETTLE_MS)
                 val result = when {
-                    TapRelayService.centreScreen.value?.substringBefore('/') != pkg -> "left the front: stays"
+                    TapRelayService.lastCentreScreen?.substringBefore('/') != pkg -> "left the front: stays"
                     app.cluster.sendToCluster(pkg) -> "on both screens"
                     else -> "sending to the cluster failed"
                 }
                 Log.i(TAG_CLUSTER, "$pkg in front: $result")
+            }
+        }
+        lifecycleScope.launch {
+            // An app with its second window on the cluster closed (that window went with it, or the app was killed):
+            // after CLUSTER_GONE_MS without its window there, the cluster's view goes back to the car's own.
+            merge(TapRelayService.windowEvents, ticks.map { }).collectLatest {
+                val pkg = app.cluster.onCluster.value?.takeIf { it in app.cluster.dualWindowApps } ?: return@collectLatest
+                val display = app.cluster.clusterDisplayId() ?: return@collectLatest
+                fun gone() = TapRelayService.instance?.hasWindowOf(pkg, display) == false
+                if (!gone()) return@collectLatest
+                delay(CLUSTER_GONE_MS)
+                if (app.cluster.onCluster.value == pkg && gone()) {
+                    app.cluster.clusterWindowGone(pkg)
+                    Log.i(TAG_CLUSTER, "$pkg left the cluster: its view is given back")
+                }
             }
         }
         // Full screen follows window changes as they happen; the heartbeat only backs this up.
@@ -883,6 +907,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val IDLE_POLL_MS = 5_000L
         private const val TAG_CLUSTER = "QsClusterSync"
         private const val DUAL_SETTLE_MS = 2_500L
+        private const val CLUSTER_GONE_MS = 2_000L
         // Two beats (about ten seconds) between checks that the top bar still redraws.
         private const val WATCHDOG_EVERY = 2
         /**

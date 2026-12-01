@@ -4,11 +4,14 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,11 +42,33 @@ class TapRelayService : AccessibilityService() {
     // Window changes are when a full-screen app comes or goes: the overlay re-checks then.
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         windowEvents.tryEmit(Unit)
-        // An app's screen coming up on the centre display (not this app's own windows, not the cluster).
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && displayOf(event.windowId) == Display.DEFAULT_DISPLAY) {
-            val pkg = event.packageName?.toString()
-            val cls = event.className?.toString()
-            if (pkg != null && cls != null && pkg != packageName) _centreScreen.value = "$pkg/$cls"
+        // An app's screen coming up on the centre display (not the cluster).
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val cls = event.className?.toString() ?: return
+        placeScreen("$pkg/$cls", event.windowId, 0)
+    }
+
+    /** A new window is often not in the window list yet when its event arrives: its display is looked up a moment
+     *  later (each event after the same wait, so they stay in order), and again a few times if still missing. */
+    private fun placeScreen(screen: String, windowId: Int, attempt: Int) {
+        handler.postDelayed({
+            when (displayOf(windowId)) {
+                Display.DEFAULT_DISPLAY -> { lastCentreScreen = screen; _centreScreens.tryEmit(screen) }
+                null -> if (attempt < SCREEN_RETRIES) placeScreen(screen, windowId, attempt + 1)
+                else -> {}
+            }
+        }, SCREEN_WAIT_MS)
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Whether [packageName] has a window on display [displayId]; null when the window list cannot be read. */
+    fun hasWindowOf(packageName: String, displayId: Int): Boolean? {
+        val all = runCatching { windowsOnAllDisplays }.getOrNull() ?: return null
+        return all.get(displayId).orEmpty().any { window ->
+            val root = window.root ?: return@any false
+            (root.packageName?.toString() == packageName).also { root.recycle() }
         }
     }
 
@@ -110,10 +135,18 @@ class TapRelayService : AccessibilityService() {
         /** A window appeared, left or changed state (throttled by the service's notification timeout). */
         val windowEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-        private val _centreScreen = MutableStateFlow<String?>(null)
+        private const val SCREEN_WAIT_MS = 300L
+        private const val SCREEN_RETRIES = 3
 
-        /** The last screen that came up on the centre display, as "package/class" (an activity, or a window such as a
-         *  dialog). Seen as it happens, including a window moved back from another display, which usage stats miss. */
-        val centreScreen: StateFlow<String?> = _centreScreen.asStateFlow()
+        private val _centreScreens = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        /** Each screen that comes up on the centre display, as "package/class" (an activity, or a window such as a
+         *  dialog), a moment after it does; every one, so a splash screen followed at once by the app's main screen
+         *  arrives as both. Includes a window moved back from another display, which usage stats miss. */
+        val centreScreens: SharedFlow<String> = _centreScreens
+
+        /** The last of [centreScreens]. */
+        @Volatile var lastCentreScreen: String? = null
+            private set
     }
 }
