@@ -253,6 +253,8 @@
     <string name="voice_error_busy">A entrada de voz está ocupada por outro app. Tente de novo (erro %1$d).</string>
     <string name="voice_error_other">A busca por voz falhou (erro %1$d).</string>
     <string name="update_title">Atualização do app</string>
+    <string name="update_available">Atualização disponível</string>
+    <string name="update_now">Instalar as atualizações disponíveis</string>
     <string name="update_check">Procurar atualizações</string>
     <string name="update_checking">Verificando…</string>
     <string name="update_latest">Versão mais recente: %1$s</string>
@@ -291,6 +293,7 @@
     <string name="pair_via_internet">Internet</string>
     <string name="phones_internet_address">Pela internet em %1$s</string>
     <string name="phones_internet_qr">QR code</string>
+    <string name="phone_qr">Mostrar o QR code para conectar um celular pela internet</string>
     <string name="phones_internet_on">Internet: conectado. Celulares pareados acessam o carro de qualquer lugar.</string>
     <string name="phones_internet_off">Internet: sem conexão. Os celulares acessam o carro só pelo Wi-Fi dele.</string>
     <string name="remote_assist">Assistência à condução pela internet</string>

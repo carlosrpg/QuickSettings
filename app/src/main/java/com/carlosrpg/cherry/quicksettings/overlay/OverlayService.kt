@@ -45,6 +45,7 @@ import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
+import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
 import com.carlosrpg.cherry.quicksettings.settings.QsConfig
 import com.carlosrpg.cherry.quicksettings.settings.SettingsActivity
 import com.carlosrpg.cherry.quicksettings.settings.Side
@@ -492,7 +493,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val car by app.car.state.collectAsState()
                         val media by app.media.state.collectAsState()
                         val nav by NavStore.state.collectAsState()
-                        if (!fullScreenApp) TopBar(car, media, nav, TOP_BAR_START_DP.dp, TOP_BAR_END_DP.dp, glassBar)
+                        val pending by AppUpdater.pending.collectAsState()
+                        if (!fullScreenApp) TopBar(car, media, nav, TOP_BAR_START_DP.dp, TOP_BAR_END_DP.dp, glassBar, pending.any)
                         SideEffect {
                             drawnCar = car
                             drawnMedia = media

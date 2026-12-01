@@ -131,6 +131,8 @@ object Icons {
     const val AutoHold = "M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0M9.5 15l2.5-6 2.5 6M10.3 13h3.4"
     const val Lane = "M7 20L10 4M17 20L14 4M12 13v3"
     const val Drag = "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"
+    const val Phone = "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2"
+    const val Download = "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"
     const val ChevronUp = "M6 15l6-6 6 6"
     const val ChevronDown = "M6 9l6 6 6-6"
     /** Axes with a rising line: the consumption chart. */
