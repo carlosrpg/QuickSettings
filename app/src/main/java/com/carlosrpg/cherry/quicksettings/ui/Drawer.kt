@@ -124,11 +124,9 @@ class DrawerActions(
         if (app != cluster.onCluster.value) openMediaApp()
     }
 
-    /** The card's background tap: bring the nav app up, unless it is showing on the cluster (an app with a window on
-     *  each screen, such as the patched Waze, brings up its centre one). */
+    /** The card's background tap: bring the nav app up, unless it is showing on the cluster. */
     fun navToFront() {
-        val shown = cluster.onCluster.value
-        if (shown == null || shown in cluster.dualWindowApps) openNavApp()
+        if (cluster.onCluster.value == null) openNavApp()
     }
 
     fun openNavApp() {

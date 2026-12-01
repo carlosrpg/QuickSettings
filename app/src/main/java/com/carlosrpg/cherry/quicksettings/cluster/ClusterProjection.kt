@@ -68,15 +68,19 @@ class ClusterProjection(private val context: Context, private val signals: Clust
                     delayedLaunch = null
                     runCatching { context.startActivity(launch, fullscreenOn(display)) }
                 }.also { handler.postDelayed(it, PROJECTION_DELAY_MS) }
-            } else if (packageName in DUAL_WINDOW_APPS) {
-                // Its own window stays on the centre display (search, reports; the one a launcher opens); a second
-                // window, a task of its own, shows the map on the cluster. Sent again while that window is there,
-                // only the cluster's view is switched.
-                if (TapRelayService.instance?.hasWindowOf(packageName, display) != true) {
-                    context.startActivity(launch.setFlags(DUAL_WINDOW_FLAGS), fullscreenOn(display))
-                }
+            } else if (packageName in DUAL_WINDOW_APPS && onBothScreens(packageName, display)) {
+                // Already split: starting it again would rebuild its centre window (Waze closing and reopening).
             } else {
                 context.startActivity(launch, fullscreenOn(display))
+                if (packageName in DUAL_WINDOW_APPS) {
+                    // A second window of the same app stays on the centre display (search, reports) while the map
+                    // stays on the cluster; it opens once the move above has settled.
+                    val centre = launchIntentFor(packageName)?.setFlags(DUAL_WINDOW_FLAGS)
+                    if (centre != null) delayedLaunch = Runnable {
+                        delayedLaunch = null
+                        runCatching { context.startActivity(centre, fullscreenOn(Display.DEFAULT_DISPLAY)) }
+                    }.also { handler.postDelayed(it, DUAL_WINDOW_DELAY_MS) }
+                }
             }
             _onCluster.value = packageName
             true
@@ -99,14 +103,18 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         val launch = launchIntentFor(packageName)
         return try {
             signals?.toCenter()
-            // its window on the cluster closes; its own one is already on the centre display
-            if (packageName in DUAL_WINDOW_APPS) context.sendBroadcast(Intent(ACTION_CLOSE_CLUSTER_WINDOW).setPackage(packageName))
             if (launch != null) context.startActivity(launch.setFlags(LAUNCH_FLAGS), fullscreenOn(Display.DEFAULT_DISPLAY))
             _onCluster.value = null
             true
         } catch (e: RuntimeException) {
             false
         }
+    }
+
+    /** Whether [packageName] has a window on the cluster [display] and one on the centre display; false when unknown. */
+    private fun onBothScreens(packageName: String, display: Int): Boolean {
+        val relay = TapRelayService.instance ?: return false
+        return relay.hasWindowOf(packageName, display) == true && relay.hasWindowOf(packageName, Display.DEFAULT_DISPLAY) == true
     }
 
     /** [packageName]'s window left the cluster without a bring-back (the app closed): the cluster's view goes back. */
@@ -151,12 +159,11 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         const val PROJECTION_DELAY_MS = 650L
         val PHONE_PROJECTIONS = setOf("com.desaysv.vehicle.carplayapp", "com.google.android.projection.sink")
 
-        /** Apps that keep their own window on the centre display and open a second one on the cluster: the patched
-         *  Waze, whose cluster layout is decided per window (stock Waze would move its cluster car marker). */
+        /** Apps that run a second window on the centre display while one is on the cluster: the patched Waze, whose
+         *  cluster layout is decided per window (stock Waze would move its cluster car marker). */
         val DUAL_WINDOW_APPS = mapOf("com.carlosrpg.waze" to "com.waze.MainActivity")
         const val DUAL_WINDOW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
             Intent.FLAG_ACTIVITY_NEW_DOCUMENT
-        /** The patched Waze closes its cluster window on this broadcast (its ClusterLayout). */
-        const val ACTION_CLOSE_CLUSTER_WINDOW = "com.carlosrpg.wazenotify.CLOSE_CLUSTER_WINDOW"
+        const val DUAL_WINDOW_DELAY_MS = 800L
     }
 }
