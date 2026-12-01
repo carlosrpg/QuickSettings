@@ -1,14 +1,17 @@
 package com.carlosrpg.cherry.quicksettings.cluster
 
 import android.app.ActivityOptions
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import app.jconfig.carbus.cluster.ClusterNavigation
+import com.carlosrpg.cherry.quicksettings.overlay.TapRelayService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +69,10 @@ class ClusterProjection(private val context: Context, private val signals: Clust
                     delayedLaunch = null
                     runCatching { context.startActivity(launch, fullscreenOn(display)) }
                 }.also { handler.postDelayed(it, PROJECTION_DELAY_MS) }
+            } else if (packageName in DUAL_WINDOW_APPS && startClusterWindow(packageName, display)) {
+                // its own window stays on the centre display; the map window opened (or came forward) on the cluster
+            } else if (packageName in DUAL_WINDOW_APPS && onBothScreens(packageName, display)) {
+                // Already split: starting it again would rebuild its centre window (Waze closing and reopening).
             } else {
                 context.startActivity(launch, fullscreenOn(display))
                 if (packageName in DUAL_WINDOW_APPS) {
@@ -86,20 +93,55 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         }
     }
 
+    /** When [bringBack] last ran ([SystemClock.elapsedRealtime]). */
+    @Volatile var lastBringBack = Long.MIN_VALUE
+        private set
+
     /** Brings the app this class sent to the cluster back to the centre display. */
     fun bringBack(): Boolean {
         val packageName = _onCluster.value ?: return false
+        lastBringBack = SystemClock.elapsedRealtime()
         delayedLaunch?.let(handler::removeCallbacks)
         delayedLaunch = null
         val launch = launchIntentFor(packageName)
         return try {
             signals?.toCenter()
+            // its map window on the cluster closes (the patched Waze); its own one is on the centre display
+            if (packageName in DUAL_WINDOW_APPS) context.sendBroadcast(Intent(ACTION_CLOSE_CLUSTER_WINDOW).setPackage(packageName))
             if (launch != null) context.startActivity(launch.setFlags(LAUNCH_FLAGS), fullscreenOn(Display.DEFAULT_DISPLAY))
             _onCluster.value = null
             true
         } catch (e: RuntimeException) {
             false
         }
+    }
+
+    /**
+     * Starts the patched Waze's map window, ClusterMainActivity, on the cluster [display]: a class of its own, opened as
+     * a document task, so it never lands on Waze's own task (which a launcher may have started from either of its
+     * activities) and a repeat start brings the same window forward. False when this Waze has no such activity (built
+     * before it): the caller then moves Waze's own window and opens a second one on the centre display.
+     */
+    private fun startClusterWindow(packageName: String, display: Int): Boolean = try {
+        val intent = Intent().setClassName(packageName, CLUSTER_ACTIVITY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+        context.startActivity(intent, fullscreenOn(display))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    }
+
+    /** Whether [packageName] has a window on the cluster [display] and one on the centre display; false when unknown. */
+    private fun onBothScreens(packageName: String, display: Int): Boolean {
+        val relay = TapRelayService.instance ?: return false
+        return relay.hasWindowOf(packageName, display) == true && relay.hasWindowOf(packageName, Display.DEFAULT_DISPLAY) == true
+    }
+
+    /** [packageName]'s window left the cluster without a bring-back (the app closed): the cluster's view goes back. */
+    fun clusterWindowGone(packageName: String) {
+        if (_onCluster.value != packageName) return
+        runCatching { signals?.toCenter() }
+        _onCluster.value = null
     }
 
     /** Full screen on [displayId], with any freeform or split-window placement cleared. */
@@ -143,5 +185,9 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         const val DUAL_WINDOW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
             Intent.FLAG_ACTIVITY_NEW_DOCUMENT
         const val DUAL_WINDOW_DELAY_MS = 800L
+        /** The patched Waze's map window for the cluster (its tools/cluster_activity.py). */
+        const val CLUSTER_ACTIVITY = "com.carlosrpg.wazenotify.ClusterMainActivity"
+        /** The patched Waze closes its cluster window on this broadcast (its ClusterLayout). */
+        const val ACTION_CLOSE_CLUSTER_WINDOW = "com.carlosrpg.wazenotify.CLOSE_CLUSTER_WINDOW"
     }
 }

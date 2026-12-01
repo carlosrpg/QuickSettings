@@ -159,7 +159,7 @@
     <string name="cluster_auto_nav">Navegación en el panel</string>
     <string name="cluster_auto_nav_hint">Cuando la app de navegación está en primer plano y empieza a guiar una ruta, la lleva al panel de instrumentos y cambia el panel a su vista de navegación. Una vez por ruta: tráela de vuelta desde el cajón y se queda.</string>
     <string name="cluster_dual_nav">Waze en las dos pantallas</string>
-    <string name="cluster_dual_nav_hint">Cada vez que Waze pasa al primer plano, mantiene su mapa en el panel de instrumentos y una segunda ventana de Waze en esta pantalla, para buscar y reportar. Requiere el Waze modificado (com.carlosrpg.waze) y el acceso de paso de toques.</string>
+    <string name="cluster_dual_nav_hint">Cada vez que Waze pasa al primer plano, una segunda ventana de Waze muestra su mapa en el panel de instrumentos mientras Waze sigue en esta pantalla, para buscar y reportar; al cerrar Waze, el panel recupera su vista. Requiere el Waze modificado (com.carlosrpg.waze) y el acceso de paso de toques.</string>
     <string name="status_navigation">Navegación</string>
     <string name="status_no_route">sin ruta</string>
     <string name="status_version">Versión %1$s</string>
