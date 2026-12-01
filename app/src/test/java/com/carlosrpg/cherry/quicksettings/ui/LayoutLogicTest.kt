@@ -115,7 +115,18 @@ class LayoutLogicTest {
         assertThat(youtubeSearchUrl("app.morphe.android.apps.youtube.music", "Café"))
             .isEqualTo("https://music.youtube.com/search?q=Caf%C3%A9")
         assertThat(youtubeSearchUrl("app.morphe.android.youtube", "x")).startsWith("https://www.youtube.com/")
+        assertThat(youtubeSearchUrl("com.metrolist.music", "daft punk")).isEqualTo("https://music.youtube.com/search?q=daft+punk")
         assertThat(youtubeSearchUrl("com.spotify.music", "x")).isNull()
         assertThat(youtubeSearchUrl(null, "x")).isNull()
+    }
+
+    @Test
+    fun `chart opens on the data it has, a month at most, an hour at least`() {
+        val day = 24 * 3_600_000L
+        val now = 100 * day
+        assertThat(defaultSpan(null, now)).isEqualTo(30 * day)
+        assertThat(defaultSpan(now - 3 * day, now)).isEqualTo(3 * day)
+        assertThat(defaultSpan(now - 80 * day, now)).isEqualTo(30 * day)
+        assertThat(defaultSpan(now - 1000, now)).isEqualTo(3_600_000L)
     }
 }

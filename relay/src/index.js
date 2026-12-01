@@ -6,6 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 
 const CAR_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const ANSWER_MS = 15_000;
+// Pairing waits for someone in the car to tap Allow (the car gives up after 60 s).
+const PAIR_ANSWER_MS = 70_000;
 // The car pings every 30 s; after this long without one it counts as offline.
 const ONLINE_MS = 75_000;
 const MAX_BODY = 64 * 1024;
@@ -74,7 +76,7 @@ export class Car extends DurableObject {
     if (body.length > MAX_BODY) return json(413, { error: "TOO_LARGE" });
     const id = this.next++;
     const answer = new Promise(resolve => {
-      const timer = setTimeout(() => { this.pending.delete(id); resolve(null); }, ANSWER_MS);
+      const timer = setTimeout(() => { this.pending.delete(id); resolve(null); }, path === "/api/pair" ? PAIR_ANSWER_MS : ANSWER_MS);
       this.pending.set(id, r => { clearTimeout(timer); resolve(r); });
     });
     try {

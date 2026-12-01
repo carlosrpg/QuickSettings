@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
@@ -99,9 +98,13 @@ private object ChartColors {
 
 private const val HOUR = 3_600_000L
 private const val DAY = 24 * HOUR
-/** The chart opens on the last month. */
+/** The chart opens on the last month at most. */
 private const val DEFAULT_SPAN = 30 * DAY
 private const val MIN_SPAN = HOUR
+
+/** The window the chart opens on: the last month, or just the stretch since the [oldest] sample when that is shorter. */
+internal fun defaultSpan(oldest: Long?, now: Long): Long =
+    oldest?.let { (now - it).coerceIn(MIN_SPAN, DEFAULT_SPAN) } ?: DEFAULT_SPAN
 private const val MIN_ELECTRIC_SCALE = 25.0
 private const val MIN_ECONOMY_SCALE = 25.0
 
@@ -121,15 +124,17 @@ fun rememberConsumption(log: ConsumptionLog, config: QsConfig): ConsumptionSerie
  * Range and consumption in one wide card: the range gauge on the left, and on the right the
  * history chart. Above its zero line the battery (kWh, left axis) and electric consumption
  * (kWh/100 km, right axis); below it the fuel (L, left) and fuel economy (km/L, right). Drag pans
- * through time, pinch zooms; the button brings back the last month.
+ * through time, pinch zooms; the button brings back the default window ([defaultSpan]).
  */
 @Composable
 fun ConsumptionCard(car: CarState, log: ConsumptionLog, config: QsConfig, modifier: Modifier = Modifier) = QsCard(modifier) {
     val series = rememberConsumption(log, config)
-    var span by remember { mutableLongStateOf(DEFAULT_SPAN) }
+    // null = the default window, which grows with the data until it is a month.
+    var chosenSpan by remember { mutableStateOf<Long?>(null) }
     // null = the right edge follows the newest data.
     var end by remember { mutableStateOf<Long?>(null) }
     val now = remember(series) { System.currentTimeMillis() }
+    val span = chosenSpan ?: defaultSpan(series?.points?.firstOrNull()?.at, now)
     val to = end ?: now
     val from = to - span
     val (electricAvg, economyAvg) = remember(series, from, to) {
@@ -152,8 +157,8 @@ fun ConsumptionCard(car: CarState, log: ConsumptionLog, config: QsConfig, modifi
                 Spacer(Modifier.weight(1f))
                 AverageChip(electricAvg?.let { "%.1f".format(it) }, "kWh/100 km", ChartColors.Electric)
                 AverageChip(economyAvg?.let { "%.1f".format(it) }, "km/L", ChartColors.Economy)
-                if (span != DEFAULT_SPAN || end != null) {
-                    GlassButton(Icons.History, stringResource(R.string.consumption_reset), { span = DEFAULT_SPAN; end = null }, size = 32.dp, iconSize = 18.dp)
+                if (chosenSpan != null || end != null) {
+                    GlassButton(Icons.History, stringResource(R.string.consumption_reset), { chosenSpan = null; end = null }, size = 32.dp, iconSize = 18.dp)
                 }
             }
             val description = stringResource(
@@ -168,14 +173,16 @@ fun ConsumptionCard(car: CarState, log: ConsumptionLog, config: QsConfig, modifi
                 // Read through state: a new sample must not restart a gesture in progress.
                 val oldest by rememberUpdatedState(points.firstOrNull()?.at ?: now)
                 val latest by rememberUpdatedState(now)
+                val shownSpan by rememberUpdatedState(span)
                 val maxSpan by rememberUpdatedState(maxOf(DEFAULT_SPAN, config.consumptionDays * DAY))
                 ConsumptionChart(
                     series, from, to, config.batteryKwh.toDouble(), config.tankLitres.toDouble(),
                     Modifier.fillMaxSize().pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { span = DEFAULT_SPAN; end = null })
+                        detectTapGestures(onDoubleTap = { chosenSpan = null; end = null })
                     }.pointerInput(Unit) {
                         detectTransformGestures { centroid, pan, zoom, _ ->
                             val now = latest
+                            val span = shownSpan
                             val width = size.width.toFloat().coerceAtLeast(1f)
                             val right = end ?: now
                             val left = right - span
@@ -187,7 +194,7 @@ fun ConsumptionCard(car: CarState, log: ConsumptionLog, config: QsConfig, modifi
                             nextRight -= (pan.x / width * nextSpan).toLong()
                             // At least a quarter of the window keeps showing data.
                             nextRight = nextRight.coerceIn(minOf(now, oldest + nextSpan / 4), now)
-                            span = nextSpan
+                            chosenSpan = nextSpan
                             // Back at the newest data: follow it again.
                             end = nextRight.takeIf { now - it > nextSpan / 100 }
                         }

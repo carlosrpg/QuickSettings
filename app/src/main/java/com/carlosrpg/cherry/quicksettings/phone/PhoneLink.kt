@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.carlosrpg.cherry.quicksettings.consumption.consumption
 import org.json.JSONObject
 
 /**
@@ -43,6 +44,13 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
     })
 
     private val backend = object : PhoneBackend {
+        override fun consumption(): JSONObject {
+            val config = app.settings.config.value
+            val kwh = config.batteryKwh.toDouble()
+            val litres = config.tankLitres.toDouble()
+            return consumptionJson(consumption(app.consumption.samples.value, kwh, litres), kwh, litres, System.currentTimeMillis())
+        }
+
         override fun state(): JSONObject {
             val media = app.media.state.value
             val positionAtMs = if (media.positionAt > 0) System.currentTimeMillis() - (SystemClock.elapsedRealtime() - media.positionAt) else 0
@@ -120,6 +128,9 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         /** This build carries a relay address and key (local.properties on the owner's machine). */
         val relayConfigured = BuildConfig.RELAY_URL.isNotEmpty() && BuildConfig.RELAY_KEY.isNotEmpty()
 
+        /** The page's address over the internet: the relay forwards everything under it to this car. */
+        fun relayPage(carId: String) = relayPageUrl(BuildConfig.RELAY_URL, carId)
+
         private val _relayConnected = MutableStateFlow(false)
         /** The car's connection to the relay is up: phones can reach it over the internet. */
         val relayConnected: StateFlow<Boolean> = _relayConnected.asStateFlow()
@@ -142,3 +153,7 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         }.getOrDefault(emptyList())
     }
 }
+
+/** [relayUrl] (https or wss, as the car dials it) as the https address a phone's browser opens. */
+internal fun relayPageUrl(relayUrl: String, carId: String) =
+    relayUrl.replaceFirst(Regex("^ws"), "http").trimEnd('/') + "/c/$carId/"

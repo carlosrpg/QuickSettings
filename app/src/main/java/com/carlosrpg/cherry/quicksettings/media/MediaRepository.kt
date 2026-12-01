@@ -548,7 +548,7 @@ class MediaRepository(
 
     /**
      * Voice search in the playing app. YouTube and YouTube Music (and their patched builds) ignore
-     * `playFromSearch`, so they get their own search page as a link instead (checked on the car:
+     * `playFromSearch`, and Metrolist plays its first match without showing the results, so they get their own search page as a link instead (checked on the car:
      * YouTube's `ACTION_SEARCH` only brings back the open video). True when the query reached an
      * app (the link opened, or the session took `playFromSearch`): the drawer then closes. Car
      * sources have no search, and the hidden background session must not get it either.
@@ -671,6 +671,8 @@ class MediaRepository(
  */
 fun youtubeSearchUrl(pkg: String?, query: String): String? {
     val name = pkg?.lowercase() ?: return null
+    // Metrolist is a YouTube Music client that opens the same search link.
+    if ("metrolist" in name) return "https://music.youtube.com/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}"
     if ("youtube" !in name) return null
     val q = java.net.URLEncoder.encode(query, "UTF-8")
     return if ("music" in name) "https://music.youtube.com/search?q=$q" else "https://www.youtube.com/results?search_query=$q"

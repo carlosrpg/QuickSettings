@@ -22,6 +22,9 @@ enum class Side { LEFT, RIGHT }
  * @property tapToOpen touching the edge handle opens the drawer; off = swipe only.
  * @property sideHandle show the side handle. Off only takes effect with [topBar] on, whose
  *   swipe-down zone then is the one way in.
+ * @property topPull the hint under the top bar and its touch strip (pull down or tap to open).
+ *   Off: no touch opens the drawer from the top, and the side handle shows only if [sideHandle]
+ *   is on; the two-finger swipe and the launcher shortcut still open it.
  * @property topBar keep a strip of car and media info in the status bar's area at the top of
  *   the screen, under the car's own clock and icons; display only (the car takes those touches).
  * @property carGesture the car's own two-finger swipe down opens the full drawer. Off by default (QuickSettings
@@ -47,6 +50,7 @@ data class QsConfig(
     val tapToOpen: Boolean = true,
     val sideHandle: Boolean = false,
     val topBar: Boolean = true,
+    val topPull: Boolean = true,
     val clusterMediaSync: Boolean = true,
     val clusterAutoNav: Boolean = false,
     val carGesture: Boolean = false,
@@ -110,6 +114,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_TAP_OPEN, next.tapToOpen)
             .putBoolean(KEY_SIDE_HANDLE, next.sideHandle)
             .putBoolean(KEY_TOP_BAR, next.topBar)
+            .putBoolean(KEY_TOP_PULL, next.topPull)
             .putBoolean(KEY_CLUSTER_MEDIA, next.clusterMediaSync)
             .putBoolean(KEY_CLUSTER_AUTO_NAV, next.clusterAutoNav)
             .putBoolean(KEY_PHONE_CONTROL, next.phoneControl)
@@ -140,6 +145,7 @@ class SettingsStore(context: Context) {
             tapToOpen = prefs.getBoolean(KEY_TAP_OPEN, true),
             sideHandle = prefs.getBoolean(KEY_SIDE_HANDLE, false),
             topBar = prefs.getBoolean(KEY_TOP_BAR, true),
+            topPull = prefs.getBoolean(KEY_TOP_PULL, true),
             clusterMediaSync = prefs.getBoolean(KEY_CLUSTER_MEDIA, true),
             clusterAutoNav = prefs.getBoolean(KEY_CLUSTER_AUTO_NAV, false),
             phoneControl = prefs.getBoolean(KEY_PHONE_CONTROL, false),
@@ -165,6 +171,7 @@ class SettingsStore(context: Context) {
         private const val KEY_OPEN = "open_widgets"
         private const val KEY_TAP_OPEN = "tap_to_open"
         private const val KEY_TOP_BAR = "top_bar"
+        private const val KEY_TOP_PULL = "top_pull"
         private const val KEY_SIDE_HANDLE = "side_handle"
         private const val KEY_CLUSTER_MEDIA = "cluster_media_sync"
         private const val KEY_CLUSTER_AUTO_NAV = "cluster_auto_nav"

@@ -3,7 +3,7 @@
 A widget drawer that floats over every app on the Jaecoo 7 head unit (Android Automotive 11).
 Closed, it is a 6 dp hint on the screen edge. Touch it to open the drawer semi-open: small
 square widgets you read at a glance. Open it fully for larger cards and full controls.
-English, Brazilian Portuguese and Spanish.
+English, Brazilian Portuguese, Spanish and French.
 
 The car's own back gesture takes any swipe that starts within 30 px of the left or right screen
 edge, so the handle opens on touch. "Touch the edge handle to open" in settings (on by default)
@@ -87,13 +87,15 @@ devices on a local network, and only phones someone at the head unit allowed.
 1. **Install the phone app.** QS Companion for Android is on the
    [site](https://carlosrpg.github.io/QuickSettings/#phone) and in every
    [release](../../releases) (`QSCompanion-<version>.apk`). On an iPhone, or without the app, the
-   phone uses the same page in its browser.
+   phone uses the same page in its browser, and can keep it as an app: **Share → Add to Home
+   Screen** in Safari on an iPhone, then pair inside that app with the six-digit code (iOS gives a
+   home-screen app its own storage, so a pairing made in Safari does not carry over).
 2. **Pair.** Put the phone on the car's Wi-Fi (or the car on the phone's hotspot) and tap **Add
    phone** on the car. It shows a QR code and a six-digit code, both valid for five minutes and
    one attempt. The app finds the car by itself and asks for the code; a browser opens the QR
    code's link. Keep the settings screen open: the car asks **Allow <name>?** there.
 3. **Use it.** The page shows the drawer's cards in the open-drawer order, in English,
-   Portuguese or Spanish, with a status line: connected over Wi-Fi, over the internet, car offline (last
+   Portuguese, Spanish or French, with a status line: connected over Wi-Fi, over the internet, car offline (last
    seen), or no connection. **Remove** on the car takes a phone off at once.
 
 Commands go through the drawer's own calls and gates: ignition and speed rules for driver

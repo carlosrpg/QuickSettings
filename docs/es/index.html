@@ -63,7 +63,7 @@
           </article>
           <article class="slide">
             <figure><img src="../img/settings-en.webp" width="800" height="1174" loading="lazy" alt="Pantalla de ajustes con la posición del cajón, las opciones de la manija y la lista de widgets"></figure>
-            <div><div class="kicker">Ajustes</div><h3>A tu manera</h3><p>Elige el lado y la altura de la manija, toca o desliza para abrir, activa o desactiva la barra de información, y reordena u oculta widgets por separado para el cajón a medias y el cajón abierto y, si quieres, ábrelo con el propio gesto del auto de deslizar dos dedos hacia abajo. El panel Estado muestra en vivo la conexión con el auto, los medios y el acceso a las notificaciones.</p></div>
+            <div><div class="kicker">Ajustes</div><h3>A tu manera</h3><p>Elige el lado y la altura de la manija, toca o desliza para abrir, activa o desactiva la barra de información, y reordena u oculta widgets por separado para el cajón a medias y el cajón abierto y, si quieres, ábrelo con el propio gesto del auto de deslizar dos dedos hacia abajo. El tirador superior se puede desactivar, y quedan ese gesto y el acceso directo del launcher. El panel Estado muestra en vivo la conexión con el auto, los medios y el acceso a las notificaciones.</p></div>
           </article>
           <article class="slide">
             <figure><img src="../img/semi-en.webp" width="800" height="1174" loading="lazy" alt="Cajón a medias en el borde izquierdo con bloques pequeños"></figure>
@@ -90,7 +90,7 @@
   <section id="funciones">
     <div class="wrap">
       <h2>Seis widgets, dos tamaños</h2>
-      <p class="sub">Toca la manija del borde para abrir el cajón a medias: bloques pequeños para leer de un vistazo, con atajos de mantener presionado y arrastrar. Ábrelo por completo para ver las tarjetas grandes y todos los controles. En inglés, portugués de Brasil y español.</p>
+      <p class="sub">Toca la manija del borde para abrir el cajón a medias: bloques pequeños para leer de un vistazo, con atajos de mantener presionado y arrastrar. Ábrelo por completo para ver las tarjetas grandes y todos los controles. En inglés, portugués de Brasil, español y francés.</p>
       <div class="grid">
         <article class="card">
           <div class="icon" style="background:rgba(77,163,255,.15);color:var(--route)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
@@ -145,7 +145,7 @@
         <p class="sub">Todos en el auto pueden usar el cajón desde su propio celular: climatización, modo del auto, medios, navegación y asistencia al conductor, con las mismas reglas que en la unidad principal.</p>
         <ol class="steps">
           <li><strong>Actívalo</strong>En el auto: QuickSettings → Configuración → Teléfonos → Control desde el teléfono. Viene desactivado.</li>
-          <li><strong>Instala QS Companion</strong>Descárgalo abajo en tu Android. En un iPhone, escanea el código QR que muestra el auto y usa la página en Safari.</li>
+          <li><strong>Instala QS Companion</strong>Descárgalo abajo en tu Android. En un iPhone, escanea el código QR que muestra el auto y, en Safari, toca Compartir → Agregar a inicio: la página funciona como una app, y vinculas dentro de ella con el código de seis dígitos.</li>
           <li><strong>Vincula</strong>Conéctate al Wi-Fi del auto (o conecta el auto al hotspot de tu celular), toca Agregar teléfono en el auto y escribe el código de seis dígitos en la app.</li>
           <li><strong>Permite</strong>Alguien en la unidad principal toca Permitir. Quita el celular ahí cuando quieras.</li>
         </ol>
@@ -153,7 +153,7 @@
           <a class="btn primary" href="../latest/QSCompanion.apk" download>Descargar QS Companion para Android</a>
           <a class="btn" href="https://github.com/carlosrpg/QuickSettings/releases/latest">Todas las versiones</a>
         </div>
-        <p class="note">Android 8 o más reciente. Cuando Android lo pida, permite que el navegador instale apps. La app encuentra el auto en el Wi-Fi por sí sola y muestra si está conectada. Acceder al auto por internet requiere un relay propio, integrado en tus propios APK (consulta el <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); por esa vía, la asistencia al conductor queda solo de lectura, a menos que el auto lo permita.</p>
+        <p class="note">Android 8 o más reciente. Cuando Android lo pida, permite que el navegador instale apps. La app encuentra el auto en el Wi-Fi por sí sola y muestra si está conectada. Acceder al auto por internet requiere un relay propio, integrado en tus propios APK (consulta el <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); con él, Agregar teléfono ofrece un código QR de Internet para que un navegador o un iPhone se vincule en la dirección que funciona lejos del auto, y Configuración → Teléfonos muestra esa dirección. Por esa vía, la asistencia al conductor queda solo de lectura, a menos que el auto lo permita. La página muestra las mismas tarjetas que el cajón abierto, incluido el gráfico de consumo cuando está activado.</p>
       </div>
       <div class="phone">
         <img src="../img/phone-en.webp" width="750" height="1624" loading="lazy" alt="QS Companion en un celular: la tarjeta de medios con controles de reproducción y volumen, y la tarjeta de navegación">
@@ -206,7 +206,7 @@
       <details><summary>La conexión falla o el auto no aparece en la lista</summary><p>Usa un cable de datos, no uno solo de carga. Si tienes instaladas las herramientas de Android, probablemente otro adb está ocupando el puerto: ejecuta <code>adb kill-server</code> e intenta de nuevo. En Windows la unidad principal puede necesitar el controlador USB de Google.</p></details>
       <details><summary>¿Qué ejecuta esta página en mi auto?</summary><p>Para instalar, copia el APK y un script corto (<a href="../car-setup.sh">car-setup.sh</a>) a <code>/data/local/tmp</code> y ejecuta el script, que instala el APK mediante una sesión del instalador de paquetes de Android (el auto rechaza el <code>pm install</code> común), abre la app y borra los dos archivos. El ADB del auto rechaza cualquier comando con la palabra "install", por eso la instalación se ejecuta desde un script. Aparte de eso, solo ejecuta los comandos que aparecen en "Comando manual" de cada elemento, más verificaciones de solo lectura (<code>pm list packages</code>, <code>appops get</code>, <code>settings get</code>, <code>dumpsys package</code>). No se envía nada a ningún lugar más que al auto, por el cable.</p></details>
       <details><summary>El cajón no se abre con mi gesto</summary><p>Activa Configuración → Deslizar dos dedos hacia abajo y QuickSettings responde directamente al gesto del propio auto, sin una app de gestos de por medio. Mantén los dos dedos juntos y empieza a moverlos enseguida: el auto interpreta un cambio en la distancia entre ellos como un pellizco, y una pausa como una pulsación larga. La sección del cajón en el registro de depuración de la pantalla de ajustes lista cada gesto que informó el auto y cada toque en la manija y en la franja superior.</p></details>
-      <details><summary>¿Es seguro el control desde el celular?</summary><p>Está desactivado hasta que lo actives, solo responde a celulares en la red del propio auto y solo a celulares que alguien en la unidad principal permitió. Cada uno se puede quitar al instante. Todo cambio pasa por las mismas reglas que el cajón, incluido el segundo toque antes de desactivar una función de seguridad.</p></details>
+      <details><summary>¿Es seguro el control desde el celular?</summary><p>Está desactivado hasta que lo actives, solo responde a celulares en la red del propio auto (una compilación con tu propio relay también responde por internet) y solo a celulares que alguien en la unidad principal permitió con un código de un solo uso. Cada uno se puede quitar al instante. Todo cambio pasa por las mismas reglas que el cajón, incluido el segundo toque antes de desactivar una función de seguridad.</p></details>
       <details><summary>¿Tengo que hacer esto de nuevo?</summary><p>No. Los permisos se mantienen después de reiniciar y de actualizar la app. Desinstalar la app los quita.</p></details>
       <details><summary>Prefiero escribir los comandos</summary><p>Todos los comandos están en el <a href="https://github.com/carlosrpg/QuickSettings#install-on-the-car">README</a>, y la pantalla de ajustes de la app muestra cada uno que falta.</p></details>
     </div>
