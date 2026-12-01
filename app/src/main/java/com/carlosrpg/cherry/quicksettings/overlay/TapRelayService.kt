@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.channels.BufferOverflow
@@ -38,6 +39,21 @@ class TapRelayService : AccessibilityService() {
     // Window changes are when a full-screen app comes or goes: the overlay re-checks then.
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         windowEvents.tryEmit(Unit)
+        // An app's screen coming up on the centre display (not this app's own windows, not the cluster).
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && displayOf(event.windowId) == Display.DEFAULT_DISPLAY) {
+            val pkg = event.packageName?.toString()
+            val cls = event.className?.toString()
+            if (pkg != null && cls != null && pkg != packageName) _centreScreen.value = "$pkg/$cls"
+        }
+    }
+
+    /** The display showing window [windowId], or null when it is not listed (the event's own display id is API 33). */
+    private fun displayOf(windowId: Int): Int? {
+        val all = runCatching { windowsOnAllDisplays }.getOrNull() ?: return null
+        for (i in 0 until all.size()) {
+            if (all.valueAt(i).any { it.id == windowId }) return all.keyAt(i)
+        }
+        return null
     }
 
     /**
@@ -93,5 +109,11 @@ class TapRelayService : AccessibilityService() {
 
         /** A window appeared, left or changed state (throttled by the service's notification timeout). */
         val windowEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        private val _centreScreen = MutableStateFlow<String?>(null)
+
+        /** The last screen that came up on the centre display, as "package/class" (an activity, or a window such as a
+         *  dialog). Seen as it happens, including a window moved back from another display, which usage stats miss. */
+        val centreScreen: StateFlow<String?> = _centreScreen.asStateFlow()
     }
 }

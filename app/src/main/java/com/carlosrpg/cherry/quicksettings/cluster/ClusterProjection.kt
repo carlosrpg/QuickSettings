@@ -32,6 +32,10 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     /** Package this app last sent to the cluster and has not brought back. */
     val onCluster: StateFlow<String?> = _onCluster.asStateFlow()
 
+    /** Apps [sendToCluster] keeps on both screens (a second window stays on the centre display), each with the
+     *  class of its main (map) activity. */
+    val dualWindowApps: Map<String, String> get() = DUAL_WINDOW_APPS
+
     /**
      * The cluster's display: display 2, else another 1920x720 one. Null when neither is listed
      * (no other display is taken: on the car that would put the app on the wrong screen).
@@ -64,6 +68,15 @@ class ClusterProjection(private val context: Context, private val signals: Clust
                 }.also { handler.postDelayed(it, PROJECTION_DELAY_MS) }
             } else {
                 context.startActivity(launch, fullscreenOn(display))
+                if (packageName in DUAL_WINDOW_APPS) {
+                    // A second window of the same app stays on the centre display (search, reports) while the map
+                    // stays on the cluster; it opens once the move above has settled.
+                    val centre = launchIntentFor(packageName)?.setFlags(DUAL_WINDOW_FLAGS)
+                    if (centre != null) delayedLaunch = Runnable {
+                        delayedLaunch = null
+                        runCatching { context.startActivity(centre, fullscreenOn(Display.DEFAULT_DISPLAY)) }
+                    }.also { handler.postDelayed(it, DUAL_WINDOW_DELAY_MS) }
+                }
             }
             _onCluster.value = packageName
             true
@@ -123,5 +136,12 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         const val LAUNCH_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         const val PROJECTION_DELAY_MS = 650L
         val PHONE_PROJECTIONS = setOf("com.desaysv.vehicle.carplayapp", "com.google.android.projection.sink")
+
+        /** Apps that run a second window on the centre display while one is on the cluster: the patched Waze, whose
+         *  cluster layout is decided per window (stock Waze would move its cluster car marker). */
+        val DUAL_WINDOW_APPS = mapOf("com.carlosrpg.waze" to "com.waze.MainActivity")
+        const val DUAL_WINDOW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+            Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+        const val DUAL_WINDOW_DELAY_MS = 800L
     }
 }

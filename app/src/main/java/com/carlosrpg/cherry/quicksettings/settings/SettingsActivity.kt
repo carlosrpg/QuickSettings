@@ -614,6 +614,9 @@ class SettingsActivity : ComponentActivity() {
         SwitchRow(R.string.cluster_auto_nav, R.string.cluster_auto_nav_hint, config.clusterAutoNav) {
             app.settings.update { it.copy(clusterAutoNav = !it.clusterAutoNav) }
         }
+        SwitchRow(R.string.cluster_dual_nav, R.string.cluster_dual_nav_hint, config.clusterDualNav) {
+            app.settings.update { it.copy(clusterDualNav = !it.clusterDualNav) }
+        }
     }
 
     /** The relay's status and the driver-assist-over-the-internet switch (off by default, confirmed on). */

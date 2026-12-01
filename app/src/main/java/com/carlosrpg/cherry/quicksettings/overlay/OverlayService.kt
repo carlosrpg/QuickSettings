@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.IntentFilter
 import android.content.SharedPreferences
@@ -19,6 +20,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import com.carlosrpg.cherry.quicksettings.cluster.DualNavTrigger
 import com.carlosrpg.cherry.quicksettings.cluster.RouteStarts
 import android.provider.Settings
 import android.util.Log
@@ -58,6 +60,7 @@ import com.carlosrpg.cherry.quicksettings.voice.VoiceInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -213,6 +216,33 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                     else -> "sending to the cluster failed"
                 }
                 Log.i(TAG_CLUSTER, "route in $pkg: $result")
+            }
+        }
+        lifecycleScope.launch {
+            // "Waze on both screens" (setting): each time the patched Waze comes to the front, send it to the
+            // cluster, which also leaves a second Waze window on this screen.
+            val dual = DualNavTrigger(app.cluster.dualWindowApps)
+            val activities = HashMap<String, Boolean>()
+            // Screens coming up on the centre display, from the accessibility service: usage stats miss a window moved
+            // back from the cluster. Only activities count, so another app's popup does not make Waze "come back".
+            TapRelayService.centreScreen.collect { screen ->
+                if (screen == null || !config.clusterDualNav) return@collect
+                val isActivity = activities.getOrPut(screen) {
+                    withContext(app.workerDispatcher) {
+                        runCatching { packageManager.getActivityInfo(ComponentName.unflattenFromString(screen)!!, 0) }.isSuccess
+                    }
+                }
+                if (!isActivity || !dual.onFront(screen, true, app.cluster.onCluster.value)) return@collect
+                val pkg = screen.substringBefore('/')
+                // Just started, its task is not reusable yet: a send then opens a second, empty task that falls back
+                // into the first. Wait for it to settle, and only if it is still the app on the centre display.
+                delay(DUAL_SETTLE_MS)
+                val result = when {
+                    TapRelayService.centreScreen.value?.substringBefore('/') != pkg -> "left the front: stays"
+                    app.cluster.sendToCluster(pkg) -> "on both screens"
+                    else -> "sending to the cluster failed"
+                }
+                Log.i(TAG_CLUSTER, "$pkg in front: $result")
             }
         }
         // Full screen follows window changes as they happen; the heartbeat only backs this up.
@@ -852,6 +882,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         /** Heartbeat for the top bar or the cluster sync alone: slow-moving values. */
         private const val IDLE_POLL_MS = 5_000L
         private const val TAG_CLUSTER = "QsClusterSync"
+        private const val DUAL_SETTLE_MS = 2_500L
         // Two beats (about ten seconds) between checks that the top bar still redraws.
         private const val WATCHDOG_EVERY = 2
         /**
