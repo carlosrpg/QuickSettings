@@ -116,8 +116,8 @@ cd relay
 npx wrangler deploy                    # Free plan is enough; prints https://qs-relay.<you>.workers.dev
 ```
 
-Then set the address on the car in **Settings → Phones**, or build with it in `local.properties`
-(`qs.relayUrl=https://qs-relay.<you>.workers.dev`). Without a relay the drawer's phone button shows
+Then set the repository variable `RELAY_URL` to that address (CI builds it in), or build with it in
+`local.properties` (`qs.relayUrl=https://qs-relay.<you>.workers.dev`). Nothing is set on the car. Without a relay the drawer's phone button shows
 the car's Wi-Fi address instead.
 
 Design, API and what differs from the first draft: [docs/companion-api.md](docs/companion-api.md).

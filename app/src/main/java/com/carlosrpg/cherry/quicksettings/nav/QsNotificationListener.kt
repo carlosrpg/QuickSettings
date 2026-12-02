@@ -1,6 +1,7 @@
 package com.carlosrpg.cherry.quicksettings.nav
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -33,6 +34,8 @@ data class NavState(
     val maneuver: Bitmap?,
     /** Lane guidance as a picture (the notification's big picture), when the app sends one; most apps don't. */
     val lanes: Bitmap? = null,
+    /** The notification's own "exit navigation" action, when it has one: the card's stop button sends it. */
+    val stop: PendingIntent? = null,
 )
 
 object NavStore {
@@ -52,6 +55,8 @@ object NavStore {
 
     internal fun publish(nav: NavState?) {
         nav?.let { lastNavPackage = it.packageName }
+        // A route ended: a destination sent before it says nothing about the next one.
+        if (nav == null && _state.value != null) lastSearch = null
         _state.value = nav
     }
 
@@ -82,6 +87,17 @@ object NavStore {
         return true
     }
 
+    /** The last destination sent from here, and the app it went to: the route that app guides is to it. */
+    @Volatile private var lastSearch: Pair<String, String>? = null
+
+    /**
+     * Where [nav]'s route goes, when it can be known: the destination sent from here to its app, else (Google Maps)
+     * the destination line of its notification. Android offers no way to ask another app for its destination.
+     */
+    fun routeDestination(nav: NavState): String? =
+        lastSearch?.takeIf { it.second == nav.packageName }?.first
+            ?: if (nav.packageName == GOOGLE_MAPS) mapsDestination(nav.text) else null
+
     /** Sends a spoken destination to the nav app as a `geo:` search. */
     fun searchDestination(context: Context, query: String): Boolean {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query)))
@@ -90,12 +106,21 @@ object NavStore {
             val targeted = Intent(intent).setPackage(pkg)
             if (targeted.resolveActivity(context.packageManager) != null) {
                 context.startActivity(targeted)
+                lastSearch = query to pkg
                 return true
             }
         }
         if (intent.resolveActivity(context.packageManager) == null) return false
         context.startActivity(intent)
         return true
+    }
+
+    private const val GOOGLE_MAPS = "com.google.android.apps.maps"
+
+    /** Ends the guided route through its app's own exit action. False when the app offers none. */
+    fun stopRoute(): Boolean {
+        val stop = state.value?.stop ?: return false
+        return runCatching { stop.send() }.isSuccess
     }
 
     val KNOWN_NAV_PACKAGES = listOf(
@@ -112,6 +137,53 @@ object NavStore {
         "com.tomtom.gplay.navapp",
     )
 }
+
+/** The notification action that ends guidance, found by its title ("Exit navigation", "Sair da navegação"…). */
+internal fun stopAction(n: Notification): PendingIntent? =
+    stopIndex(n.actions.orEmpty().map { it.title })?.let { n.actions[it].actionIntent }
+
+/**
+ * Which of a notification's action [titles] ends guidance: one naming navigation and a stop word first, else the
+ * only stop-worded one, never one about sharing or sound ("Stop sharing trip", "Parar áudio").
+ */
+internal fun stopIndex(titles: List<CharSequence?>): Int? {
+    val candidates = titles.indices.filter { isStopTitle(titles[it]) && !isOtherStop(titles[it]) }
+    return candidates.firstOrNull { NAV_WORDS.any { w -> w in titles[it].toString().lowercase() } }
+        ?: candidates.singleOrNull()
+}
+
+private fun isOtherStop(title: CharSequence?): Boolean {
+    val t = title?.toString()?.lowercase() ?: return false
+    return OTHER_WORDS.any { it in t }
+}
+
+private val NAV_WORDS = listOf("navig", "naveg", "route", "rota", "ruta", "itinéraire", "guid")
+private val OTHER_WORDS = listOf("shar", "compart", "partag", "audio", "áudio", "sound", "som ", "sonido", "son ", "mute", "voice", "voz", "voix")
+
+/** Words nav apps use on the action that ends a route, in the app's languages. */
+internal fun isStopTitle(title: CharSequence?): Boolean {
+    val t = title?.toString()?.lowercase() ?: return false
+    return STOP_WORDS.any { it in t }
+}
+
+private val STOP_WORDS = listOf(
+    "exit", "stop", "end ", "quit", "sair", "parar", "encerrar", "terminar", "finalizar",
+    "salir", "detener", "quitter", "arrêter", "terminer",
+)
+
+/**
+ * The destination in Google Maps' guidance text, "<destination> - <arrival>" (or with " · "); null without such
+ * a separator followed by a time, so a street line is never taken for a destination.
+ */
+internal fun mapsDestination(text: String?): String? {
+    val line = text?.trim() ?: return null
+    val cut = listOf(" - ", " · ").mapNotNull { sep -> line.indexOf(sep).takeIf { it > 0 } }.minOrNull() ?: return null
+    // Only "<destination> - <arrival time>": a street line such as "R. Augusta - Consolação" has no time after it.
+    if (!ARRIVAL_TIME.containsMatchIn(line.substring(cut))) return null
+    return line.substring(0, cut).trim().takeIf { it.isNotEmpty() }
+}
+
+private val ARRIVAL_TIME = Regex("\\d{1,2}:\\d{2}")
 
 /**
  * Notification access serves two purposes: reading the navigation app's turn-by-turn
@@ -199,6 +271,7 @@ class QsNotificationListener : NotificationListenerService() {
                 subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
                 maneuver = arrow?.loadDrawable(this)?.toBitmap(MANEUVER_PX),
                 lanes = lanePicture(extras),
+                stop = stopAction(n),
             )
             // An instruction needs at least two texts (distance and street); one alone is a status line.
             custom != null && custom.first.size >= 2 -> NavState(
@@ -208,6 +281,7 @@ class QsNotificationListener : NotificationListenerService() {
                 text = custom.first[1],
                 subText = custom.first.drop(2).joinToString(" \u00b7 ").takeIf { it.isNotBlank() },
                 maneuver = custom.second,
+                stop = stopAction(n),
             )
             else -> null
         }

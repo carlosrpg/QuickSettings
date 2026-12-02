@@ -78,6 +78,10 @@
     <string name="nav_lanes">Voies à prendre</string>
     <string name="voice_destination">Chercher une destination à la voix</string>
     <string name="nav_use_app">Utiliser %1$s pour la navigation</string>
+    <string name="nav_stop">Arrêter la navigation dans %1$s</string>
+    <string name="nav_route_in">Itinéraire dans %1$s</string>
+    <string name="nav_continue_in">Continuer dans %1$s</string>
+    <string name="nav_say_for">Dites la destination pour %1$s</string>
     <string name="tap_say_destination">Appuyez et dites une destination</string>
     <string name="listening_ellipsis">Écoute…</string>
 
@@ -308,8 +312,6 @@
     <string name="phone_qr">Afficher le QR code pour connecter un téléphone par internet</string>
     <string name="phones_internet_on">Internet : connecté. Les téléphones associés peuvent joindre la voiture de partout.</string>
     <string name="phones_internet_off">Internet : non connecté. Les téléphones ne joignent la voiture que sur son Wi-Fi.</string>
-    <string name="relay_url">Adresse du relais (https://…workers.dev)</string>
-    <string name="relay_hint">Pour l\'accès par internet, saisissez l\'adresse de votre relais (relay/ dans le projet). D\'ici là, les téléphones joignent la voiture sur son Wi-Fi seulement.</string>
     <string name="phones_relay_missing">Aucun relais dans les réglages : ce code ne marche que sur le Wi-Fi de la voiture.</string>
     <string name="remote_assist">Aides à la conduite par internet</string>
     <string name="remote_assist_hint">Les téléphones associés peuvent modifier les aides à la conduite hors du Wi-Fi de la voiture.</string>

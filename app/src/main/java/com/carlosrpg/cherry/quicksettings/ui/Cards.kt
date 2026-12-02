@@ -18,7 +18,7 @@ import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -467,10 +466,12 @@ private fun RecentApps(apps: List<RecentApp>, onPlay: (String) -> Unit) {
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         QsIcon(Icons.History, Qs.Muted, 20.dp)
-        apps.forEach { RecentAppButton(it, MEDIA_BUTTON, onPlay) }
+        // The apps spread over the rest of the height: big gaps between targets, fewer misses.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+            apps.forEach { RecentAppButton(it, MEDIA_BUTTON, onPlay) }
+        }
     }
 }
 
@@ -493,38 +494,118 @@ private fun RecentAppButton(
     }
 }
 
-/** The nav card; the chosen nav app's icon is its backdrop, darkened as the media card's cover is. */
+/**
+ * The nav card. With more than one nav app on the car, a rail on the left picks the one that opens from the
+ * card and takes voice destinations; the chosen app's icon is the card's darkened backdrop. [navApp] is the
+ * saved choice: passed in so that picking one redraws the card at once.
+ */
 @Composable
-fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, modifier: Modifier = Modifier, wide: Boolean = false) =
-    Box(modifier.clip(RoundedCornerShape(24.dp))) {
-        actions.navAppIcon()?.let { ArtBackdrop(it, Modifier.matchParentSize()) }
-        NavCardContent(nav, actions, listening, Modifier.fillMaxSize(), wide)
-    }
-
-@Composable
-private fun NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, modifier: Modifier, wide: Boolean) = QsCard(
-    modifier, onClick = actions::navToFront,
-    onClickLabel = stringResource(R.string.open_app, nav?.appLabel ?: actions.navAppLabel() ?: stringResource(R.string.navigation)),
-) {
-    val appName = nav?.appLabel ?: actions.navAppLabel() ?: stringResource(R.string.navigation)
+fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: String?, modifier: Modifier = Modifier, wide: Boolean = false) {
+    val chosen = remember(navApp, nav?.packageName) { actions.navPackage() }
+    val icon = remember(chosen) { actions.navAppIcon() }
+    val backdrop = remember(chosen) { actions.navAppBackdrop() }
+    val navigation = stringResource(R.string.navigation)
+    val appName = remember(chosen) { actions.navAppLabel() } ?: navigation
     // Read once per drawer opening: a nav app installed meanwhile shows the next time.
     val apps = remember { actions.navApps() }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (apps.size > 1) {
-            // Every nav app on the car; the chosen one (bright border) opens from the card and takes voice destinations.
-            val chosen = actions.navPackage()
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()).pointerInput(Unit) { detectTapGestures { } },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                apps.forEach { app ->
-                    val description = stringResource(if (app.packageName == chosen) R.string.open_app else R.string.nav_use_app, app.label)
-                    RecentAppButton(app, Qs.TouchMin, actions::chooseNavApp, description, selected = app.packageName == chosen)
+    Box(modifier.clip(RoundedCornerShape(24.dp))) {
+        backdrop?.let { IconBackdrop(it, Modifier.matchParentSize()) }
+        QsCard(
+            Modifier.fillMaxSize(), onClick = actions::navToFront,
+            onClickLabel = stringResource(R.string.open_app, appName),
+        ) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (apps.size > 1) NavAppRail(apps, chosen, nav?.packageName, if (wide) WIDE_BUTTON else Qs.TouchMin, actions::chooseNavApp)
+                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, appName, wide, chosen) }
+            }
+        }
+    }
+}
+
+/**
+ * The nav apps as a slim inset rail, as the media card's recent apps; a tap only picks one (bright border). The icons
+ * spread over the card's height when they fit (big gaps, fewer misses) and scroll when there are more than fit.
+ */
+@Composable
+private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?, size: Dp, onChoose: (String) -> Unit) =
+    BoxWithConstraints(
+        Modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Color(0x38000000))
+            .border(1.dp, Qs.Hairline, RoundedCornerShape(22.dp))
+            // A near miss between icons does nothing, instead of opening the card's app.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+    ) {
+        val fits = size * apps.size + RAIL_GAP * (apps.size - 1).coerceAtLeast(0) <= maxHeight
+        Column(
+            if (fits) Modifier.fillMaxHeight() else Modifier.verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (fits) Arrangement.SpaceEvenly else Arrangement.spacedBy(RAIL_GAP),
+        ) {
+            apps.forEach { app ->
+                Box {
+                    RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
+                    // A route in progress in this app: a small blue mark on its corner (display only).
+                    if (app.packageName == guiding) {
+                        val routeIn = stringResource(R.string.nav_route_in, app.label)
+                        Box(
+                            Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(Qs.Route)
+                                .border(1.5.dp, Color(0xFF0B1018), CircleShape).semantics { contentDescription = routeIn },
+                            contentAlignment = Alignment.Center,
+                        ) { QsIcon(Icons.NavArrow, Color.White, 12.dp, filled = true) }
+                    }
                 }
             }
-        } else {
-            OpenAppChip(actions.navAppIcon(), Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
         }
+    }
+
+private val RAIL_GAP = 8.dp
+
+/** Ends the route through the nav app's own "exit navigation" action: a small glass button with a red stop, in a corner. */
+@Composable
+private fun StopRouteButton(appName: String, actions: DrawerActions, modifier: Modifier = Modifier) =
+    GlassButton(Icons.Stop, stringResource(R.string.nav_stop, appName), actions::stopRoute, modifier, tint = Color(0xFFE5484D), size = 44.dp, filledIcon = true)
+
+/** An app icon as the card's backdrop, covering it under a dark veil. */
+@Composable
+private fun IconBackdrop(icon: Bitmap, modifier: Modifier) = Box(modifier) {
+    // Covers the card: scaled to its longer side, the rest cropped.
+    Image(icon.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.horizontalGradient(0f to Color(0xE60B1018), 0.45f to Color(0xB30B1018), 1f to Color(0x800B1018)))
+            .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0x990B1018)))
+    )
+}
+
+/**
+ * In the route's place when the chosen app is not the one guiding: where the route is, and a button that sends its
+ * destination to the chosen app (or asks for it by voice when the destination can't be known).
+ */
+@Composable
+private fun ColumnScope.RouteHandOff(nav: NavState, actions: DrawerActions, appName: String) {
+    val destination = remember(nav.packageName, nav.text) { actions.routeDestination(nav) }
+    val routeApp = nav.appLabel ?: remember(nav.packageName) { actions.appLabel(nav.packageName) } ?: nav.packageName
+    Column(
+        Modifier.weight(1f).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        QsText(stringResource(R.string.nav_route_in, routeApp), 14.sp, Qs.Muted, FontWeight.SemiBold)
+        destination?.let { QsText(it, 18.sp, weight = FontWeight.Bold) }
+        val label = stringResource(if (destination != null) R.string.nav_continue_in else R.string.nav_say_for, appName)
+        GlassButton(
+            if (destination != null) Icons.NavArrow else Icons.Mic, label,
+            { if (destination != null) actions.continueRoute(destination) else actions.voiceNav() },
+            label = label, tint = Qs.Route,
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.NavCardContent(
+    nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, appName: String, wide: Boolean, chosen: String?,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OpenAppChip(icon, Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
         Gap(10.dp)
         GlassButton(
             Icons.Mic, stringResource(R.string.voice_destination), actions::voiceNav,
@@ -532,6 +613,11 @@ private fun NavCardContent(nav: NavState?, actions: DrawerActions, listening: Bo
         )
         // The send-to-cluster button is off for now: on the car the app often lands on the wrong
         // display. ClusterProjection and DrawerActions.toggleNavOnCluster stay for when it returns.
+    }
+    // A route guided by another app than the chosen one: offer to carry it on in the chosen app instead of showing it.
+    if (nav != null && !listening && chosen != null && nav.packageName != chosen) {
+        RouteHandOff(nav, actions, appName)
+        return
     }
     // Without a route the whole middle is the mic; while listening it says so, route or not
     // (a new destination is being asked for).
@@ -597,12 +683,21 @@ private fun NavCardContent(nav: NavState?, actions: DrawerActions, listening: Bo
                 }
             }
         }
+        // The chosen app guides a route it can end: a stop button at the end of the bottom row, under the separator.
+        val stop = nav.stop != null && nav.packageName == chosen
         if (nav.subText != null) {
             Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(Qs.Hairline))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QsIcon(Icons.Pin, Qs.Muted, 18.dp)
-                QsText(nav.subText, 18.sp, weight = FontWeight.Bold)
+                // Two lines: the row is as tall as the stop button anyway.
+                Text(
+                    nav.subText, Modifier.weight(1f), color = Qs.Text, fontSize = 16.sp, lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (stop) StopRouteButton(nav.appLabel ?: nav.packageName, actions)
             }
+        } else if (stop) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { StopRouteButton(nav.appLabel ?: nav.packageName, actions) }
         }
     }
 }
