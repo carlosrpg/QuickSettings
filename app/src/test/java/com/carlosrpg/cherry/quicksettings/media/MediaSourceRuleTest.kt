@@ -46,6 +46,13 @@ class MediaSourceRuleTest {
     fun `phone projections open their head unit app`() {
         assertThat(CarMediaSource.ANDROID_AUTO.appPackage()).isEqualTo("com.google.android.projection.sink")
         assertThat(CarMediaSource.CARPLAY.appPackage()).isEqualTo("com.desaysv.vehicle.carplayapp")
-        assertThat(CarMediaSource.RADIO.appPackage()).isNull()
+        assertThat(CarMediaSource.RADIO.appPackage()).isEqualTo(CAR_AUDIO_APP)
+    }
+
+    @Test
+    fun `the car's audio app opens on the band last played, or as usual after music`() {
+        assertThat(radioBand(CarMediaSource.RADIO, 9)).isEqualTo("fm")
+        assertThat(radioBand(CarMediaSource.RADIO, 10)).isEqualTo("am")
+        assertThat(radioBand(CarMediaSource.BLUETOOTH, 9)).isNull()
     }
 }

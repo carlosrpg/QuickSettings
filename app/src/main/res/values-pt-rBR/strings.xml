@@ -71,6 +71,7 @@
     <string name="where_to">Para onde?</string>
     <string name="nav_lanes">Faixas a seguir</string>
     <string name="voice_destination">Buscar destino por voz</string>
+    <string name="nav_use_app">Usar %1$s para navegação</string>
     <string name="tap_say_destination">Toque e diga um destino</string>
     <string name="listening_ellipsis">Ouvindo…</string>
 
@@ -238,6 +239,7 @@
     <string name="weather_no_permission">Permita a localização nas Configurações</string>
     <string name="weather_no_location">Aguardando a localização</string>
     <string name="weather_unavailable">Clima indisponível</string>
+    <string name="weather_refresh">Atualizar o clima</string>
     <string name="weather_clear">Céu limpo</string>
     <string name="weather_partly_cloudy">Parcialmente nublado</string>
     <string name="weather_cloudy">Nublado</string>
@@ -296,6 +298,10 @@
     <string name="phone_qr">Mostrar o QR code para conectar um celular pela internet</string>
     <string name="phones_internet_on">Internet: conectado. Celulares pareados acessam o carro de qualquer lugar.</string>
     <string name="phones_internet_off">Internet: sem conexão. Os celulares acessam o carro só pelo Wi-Fi dele.</string>
+    <string name="relay_url">Endereço do relay (https://…workers.dev)</string>
+    <string name="relay_key">Chave do relay</string>
+    <string name="relay_hint">Para acesso pela internet, informe o endereço e a chave do seu relay (relay/ no projeto). Até lá os celulares acessam o carro só pelo Wi-Fi dele.</string>
+    <string name="phones_relay_missing">Nenhum relay configurado em Configurações: este código funciona só no Wi-Fi do carro.</string>
     <string name="remote_assist">Assistência à condução pela internet</string>
     <string name="remote_assist_hint">Celulares pareados podem alterar a assistência fora do Wi-Fi do carro.</string>
     <string name="remote_assist_title">Permitir assistência de qualquer lugar?</string>

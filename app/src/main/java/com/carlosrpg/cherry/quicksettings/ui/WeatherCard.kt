@@ -91,9 +91,11 @@ fun WeatherCard(weather: WeatherRepository, modifier: Modifier = Modifier) {
             )
         }
         Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 QsIcon(Icons.Pin, Qs.TextSoft, 15.dp)
-                QsText(forecast?.place ?: stringResource(R.string.widget_weather), 14.sp, Qs.TextSoft, FontWeight.SemiBold)
+                QsText(forecast?.place ?: stringResource(R.string.widget_weather), 14.sp, Qs.TextSoft, FontWeight.SemiBold, Modifier.weight(1f))
+                // Small on purpose: the forecast refreshes on its own, this is for when it is stuck.
+                GlassButton(Icons.Refresh, stringResource(R.string.weather_refresh), { weather.refresh(force = true) }, size = 36.dp, iconSize = 18.dp)
             }
             QsText(now.format(timeFormat), 30.sp, weight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
             QsText(now.format(dateFormat).replaceFirstChar { it.titlecase(locale) }, 13.sp, Qs.Muted, FontWeight.SemiBold)

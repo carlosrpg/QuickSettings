@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.SolidColor
@@ -635,16 +636,43 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** The relay's status and the driver-assist-over-the-internet switch (off by default, confirmed on). */
+    /** One line of text, saved as it is typed. */
+    @Composable
+    private fun SettingField(@StringRes title: Int, value: String, secret: Boolean = false, onChange: (String) -> Unit) {
+        QsText(stringResource(title), 16.sp, weight = FontWeight.SemiBold)
+        var text by remember { mutableStateOf(value) }
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it; onChange(it) },
+            singleLine = true,
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri),
+            textStyle = TextStyle(color = Qs.Text, fontSize = 16.sp),
+            cursorBrush = SolidColor(Qs.Route),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Qs.Button)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        )
+    }
+
+    /**
+     * The relay's address and key (release builds carry none), its status, the page's QR code and the
+     * driver-assist-over-the-internet switch (off by default, confirmed on).
+     */
     @Composable
     private fun InternetRows(config: QsConfig) {
+        SettingField(R.string.relay_url, config.relayUrl) { url -> app.settings.update { it.copy(relayUrl = url.trim()) } }
+        SettingField(R.string.relay_key, config.relayKey, secret = true) { key -> app.settings.update { it.copy(relayKey = key.trim()) } }
+        if (!config.relayReady) {
+            Text(stringResource(R.string.relay_hint), color = Qs.Muted, fontSize = 13.sp)
+            return
+        }
         val online by PhoneLink.relayConnected.collectAsState()
         Text(
             stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off),
             color = if (online) Qs.TextSoft else Qs.Muted, fontSize = 14.sp,
         )
         // The page's own address: a paired browser opens it from anywhere, a new one pairs on it.
-        val page = remember { PhoneLink.relayPage(app.phones.carId) }
+        val page = PhoneLink.relayPage(config.relayUrl, app.phones.carId)
         var showQr by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.phones_internet_address, page), Modifier.weight(1f), color = Qs.TextSoft, fontSize = 14.sp)
@@ -733,7 +761,7 @@ class SettingsActivity : ComponentActivity() {
             var overInternet by remember { mutableStateOf(false) }
             val internet = overInternet && relayUp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                QrImage(if (internet) "${PhoneLink.relayPage(registry.carId)}#pair=${pairing.code}" else "$address/#pair=${pairing.code}")
+                QrImage(if (internet) "${PhoneLink.relayPage(config.relayUrl, registry.carId)}#pair=${pairing.code}" else "$address/#pair=${pairing.code}")
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (relayUp) {
                         Segmented(
@@ -753,7 +781,7 @@ class SettingsActivity : ComponentActivity() {
             val add = stringResource(R.string.phone_add)
             GlassButton(Icons.Plus, add, { registry.newCode() }, label = add)
         }
-        if (PhoneLink.relayConfigured) InternetRows(config)
+        InternetRows(config)
         request?.let { asking ->
             AlertDialog(
                 onDismissRequest = {},

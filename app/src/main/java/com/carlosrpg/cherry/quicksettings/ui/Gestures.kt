@@ -10,6 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.pointerInput
 import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.RegenLevel
@@ -187,6 +192,36 @@ fun Modifier.swipeToClose(dx: Float, dy: Float, thresholdPx: Float, onSwipe: () 
                 }
             }
         }
+    }
+}
+
+/**
+ * Pinch and sideways pan for a chart, as detectTransformGestures does, except that a one-finger drag that
+ * starts mostly vertical is left alone (not consumed), so the drawer's swipe to close still works over the chart.
+ */
+suspend fun PointerInputScope.detectChartGestures(onTransform: (centroid: Offset, pan: Offset, zoom: Float) -> Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var total = Offset.Zero
+        var owned: Boolean? = null
+        do {
+            val event = awaitPointerEvent()
+            if (event.changes.any { it.isConsumed }) break
+            val pan = event.calculatePan()
+            total += pan
+            if (owned == null) {
+                owned = when {
+                    event.changes.count { it.pressed } > 1 -> true
+                    total.getDistance() > viewConfiguration.touchSlop -> abs(total.x) > abs(total.y)
+                    else -> null
+                }
+            }
+            if (owned == false) break
+            if (owned == true) {
+                onTransform(event.calculateCentroid(useCurrent = false), pan, event.calculateZoom())
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
     }
 }
 

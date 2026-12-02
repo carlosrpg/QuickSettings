@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.phone.PhoneLink
+import com.carlosrpg.cherry.quicksettings.media.RecentApp
+import com.carlosrpg.cherry.quicksettings.phone.PhoneApi
 import com.carlosrpg.cherry.quicksettings.phone.QrImage
 import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
 import androidx.compose.foundation.layout.Arrangement
@@ -184,6 +186,13 @@ class DrawerActions(
 
     fun navAppLabel(): String? = NavStore.navPackage(context)?.let { AppInfo.label(context, it) }
     fun navAppIcon(): Bitmap? = NavStore.navPackage(context)?.let { AppInfo.icon(context, it) }
+    fun navPackage(): String? = NavStore.navPackage(context)
+    fun navApps(): List<RecentApp> = NavStore.installedApps(context).map { RecentApp(it, AppInfo.label(context, it) ?: it, AppInfo.icon(context, it)) }
+
+    /** A nav app on the card: the first tap makes it the one that opens and takes voice destinations, a tap on the chosen one opens it. */
+    fun chooseNavApp(pkg: String) {
+        if (pkg == navPackage()) openNavApp() else context.app.settings.update { it.copy(navApp = pkg) }
+    }
 
     /** The card that started the current voice input, so only that one shows it listening. */
     var voiceFor by mutableStateOf<WidgetType?>(null)
@@ -657,17 +666,33 @@ fun packRows(items: List<WidgetType>, columns: Int): List<List<WidgetType>> {
     return rows
 }
 
-/** In the cards' place: the car's page over the internet as a QR code (a paired phone opens it from anywhere, a new one pairs on it). A tap goes back. */
+/**
+ * In the cards' place: the car's page as a QR code (a paired phone opens it, a new one pairs on it), over the
+ * internet when a relay is set, else on the car's Wi-Fi. A tap goes back.
+ */
 @Composable
-private fun ColumnScope.PhoneQr(page: String, onClose: () -> Unit) {
+private fun ColumnScope.PhoneQr(config: QsConfig, onClose: () -> Unit) {
     val online by PhoneLink.relayConnected.collectAsState()
+    val carId = LocalContext.current.app.phones.carId
+    val lan = remember { PhoneLink.lanAddresses().firstOrNull()?.let { "http://$it:${PhoneApi.PORT}/" } }
+    val page = if (config.relayReady) PhoneLink.relayPage(config.relayUrl, carId) else lan
     Column(
         Modifier.weight(1f).fillMaxWidth().clickable(onClick = onClose),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
-        QrImage(page)
-        QsText(stringResource(R.string.phones_internet_address, page), 16.sp, Qs.TextSoft)
-        QsText(stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off), 14.sp, if (online) Qs.TextSoft else Qs.Warm)
+        when {
+            page == null -> QsText(stringResource(R.string.phones_no_network), 16.sp, Qs.Warm)
+            config.relayReady -> {
+                QrImage(page)
+                QsText(stringResource(R.string.phones_internet_address, page), 16.sp, Qs.TextSoft)
+                QsText(stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off), 14.sp, if (online) Qs.TextSoft else Qs.Warm)
+            }
+            else -> {
+                QrImage(page)
+                QsText(stringResource(R.string.phones_address, page), 16.sp, Qs.TextSoft)
+                QsText(stringResource(R.string.phones_relay_missing), 14.sp, Qs.Muted)
+            }
+        }
     }
 }
 
@@ -696,7 +721,7 @@ private fun OpenDrawer(
     val context = LocalContext.current
     val driverRight = remember(LocalConfiguration.current) { driverOnRight(context) }
     var showQr by remember { mutableStateOf(false) }
-    val phoneReady = PhoneLink.relayConfigured && config.phoneControl
+    val phoneReady = config.phoneControl
     val qr = showQr && phoneReady
     Row(
         Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
@@ -748,7 +773,7 @@ private fun OpenDrawer(
                             }
                         }
                     }
-                    // The QR code of the car's page over the internet, in the cards' place. Dimmed and inert without phone control or a relay.
+                    // The QR code of the car's page (over the internet with a relay), in the cards' place. Dimmed and inert without phone control.
                     GlassButton(
                         Icons.Phone, stringResource(R.string.phone_qr), { if (phoneReady) showQr = !showQr },
                         tint = when { qr -> Qs.Route; phoneReady -> Qs.Text; else -> Qs.Dim },
@@ -758,7 +783,7 @@ private fun OpenDrawer(
                     GlassButton(Icons.Tune, stringResource(R.string.action_settings), actions.openSettings, Modifier.width(Qs.TouchMin * 2))
                 }
             }
-            if (qr) PhoneQr(remember { PhoneLink.relayPage(context.app.phones.carId) }) { showQr = false }
+            if (qr) PhoneQr(config) { showQr = false }
             else packRows(config.open, columns).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEach { type ->
