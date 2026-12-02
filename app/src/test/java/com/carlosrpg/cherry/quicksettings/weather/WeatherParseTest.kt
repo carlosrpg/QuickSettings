@@ -32,4 +32,9 @@ class WeatherParseTest {
         assertThat(weatherKind(86)).isEqualTo(WeatherKind.SNOW)
         assertThat(weatherKind(99)).isEqualTo(WeatherKind.THUNDER)
     }
+
+    @Test
+    fun `retries come sooner at first, then every five minutes`() {
+        assertThat((0..6).map { retryDelayMs(it) }).containsExactly(15_000L, 30_000L, 60_000L, 120_000L, 240_000L, 300_000L, 300_000L).inOrder()
+    }
 }

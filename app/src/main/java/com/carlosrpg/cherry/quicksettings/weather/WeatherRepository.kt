@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,49 +86,76 @@ fun parseForecast(json: String, fetchedAt: Long): Forecast {
 /**
  * Current weather and the week ahead for where the car is, from Open-Meteo (free, no key). Only
  * the rounded coordinates leave the car. Fetched when the widget shows, at most every
- * [MAX_AGE_MS].
+ * [MAX_AGE_MS]; a failed try is retried on its own, sooner at first ([retryDelayMs]).
  */
 class WeatherRepository(private val context: Context, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(WeatherState())
     val state: StateFlow<WeatherState> = _state.asStateFlow()
     private var job: Job? = null
+    private val prefs = context.getSharedPreferences("weather", Context.MODE_PRIVATE)
 
-    fun refresh() {
+    /** Fetches unless a forecast is fresh; [force] (the card's refresh button) fetches anyway. */
+    fun refresh(force: Boolean = false) {
         val last = _state.value.forecast
-        if (job?.isActive == true || (last != null && SystemClock.elapsedRealtime() - last.fetchedAt < MAX_AGE_MS)) return
+        if (job?.isActive == true) {
+            if (!force) return
+            job?.cancel()
+        }
+        if (!force && last != null && SystemClock.elapsedRealtime() - last.fetchedAt < MAX_AGE_MS) return
         job = scope.launch {
-            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                _state.value = _state.value.copy(problem = WeatherProblem.NO_PERMISSION)
-                return@launch
+            var attempt = 0
+            // Until one works: the car may boot with no fix and no network, and both come later.
+            while (true) {
+                val problem = tryOnce() ?: return@launch
+                _state.value = _state.value.copy(problem = problem)
+                Log.i(TAG, "weather try ${attempt + 1} failed: $problem")
+                delay(retryDelayMs(attempt++))
             }
-            val where = location()?.let { it.latitude to it.longitude }
-                // The emulator usually has no fix; a fixed city keeps the widget testable there.
-                ?: if (BuildConfig.USE_MOCK) -23.55 to -46.63 else null
-            if (where == null) {
-                _state.value = _state.value.copy(problem = WeatherProblem.NO_LOCATION)
-                return@launch
-            }
-            val forecast = withContext(Dispatchers.IO) {
-                runCatching { fetch(where.first, where.second) }.onFailure { Log.w(TAG, "Forecast failed", it) }
-                    .getOrNull()?.copy(place = placeName(where.first, where.second))
-            }
-            _state.value = if (forecast != null) WeatherState(forecast) else _state.value.copy(problem = WeatherProblem.UNAVAILABLE)
         }
     }
 
-    // Callers check ACCESS_FINE_LOCATION first.
+    /** One fetch; null when it worked, else what went wrong. */
+    private suspend fun tryOnce(): WeatherProblem? {
+        // Either grant will do: the forecast needs the town, not the street.
+        val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            .any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        val where = (if (granted) location()?.let { it.latitude to it.longitude } else null)
+            ?.also(::remember)
+            // No fix yet (or no grant): where the car last was, so a cold start still shows the weather.
+            ?: remembered()
+            // The emulator usually has no fix; a fixed city keeps the widget testable there.
+            ?: if (BuildConfig.USE_MOCK) -23.55 to -46.63 else null
+            ?: return if (granted) WeatherProblem.NO_LOCATION else WeatherProblem.NO_PERMISSION
+        val forecast = withContext(Dispatchers.IO) {
+            runCatching { fetch(where.first, where.second) }.onFailure { Log.w(TAG, "Forecast failed", it) }
+                .getOrNull()?.copy(place = placeName(where.first, where.second))
+        } ?: return WeatherProblem.UNAVAILABLE
+        _state.value = WeatherState(forecast)
+        return null
+    }
+
+    private fun remember(where: Pair<Double, Double>) {
+        prefs.edit().putFloat(KEY_LAT, where.first.toFloat()).putFloat(KEY_LON, where.second.toFloat()).apply()
+    }
+
+    private fun remembered(): Pair<Double, Double>? =
+        if (prefs.contains(KEY_LAT)) prefs.getFloat(KEY_LAT, 0f).toDouble() to prefs.getFloat(KEY_LON, 0f).toDouble() else null
+
+    // The caller checks for a location grant first.
     @SuppressLint("MissingPermission")
     private suspend fun location(): Location? {
         val lm = context.getSystemService(LocationManager::class.java) ?: return null
-        val providers = lm.getProviders(true).filter { it != LocationManager.PASSIVE_PROVIDER }
+        // The passive provider too: it holds whatever fix another app (the car's own nav) got.
+        val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
         providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }?.let { return it }
-        val provider = providers.firstOrNull { it == LocationManager.GPS_PROVIDER } ?: providers.firstOrNull() ?: return null
+        val live = providers.filter { it != LocationManager.PASSIVE_PROVIDER }
+        val provider = live.firstOrNull { it == LocationManager.GPS_PROVIDER } ?: live.firstOrNull() ?: return null
         return withTimeoutOrNull(LOCATION_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
                 val signal = CancellationSignal()
                 cont.invokeOnCancellation { signal.cancel() }
-                runCatching { lm.getCurrentLocation(provider, signal, context.mainExecutor) { cont.resume(it) } }
-                    .onFailure { cont.resume(null) }
+                runCatching { lm.getCurrentLocation(provider, signal, context.mainExecutor) { if (cont.isActive) cont.resume(it) } }
+                    .onFailure { if (cont.isActive) cont.resume(null) }
             }
         }
     }
@@ -162,6 +190,8 @@ class WeatherRepository(private val context: Context, private val scope: Corouti
 
     companion object {
         private const val MAX_AGE_MS = 30 * 60_000L
+        private const val KEY_LAT = "lat"
+        private const val KEY_LON = "lon"
         private const val LOCATION_TIMEOUT_MS = 15_000L
         private const val TIMEOUT_MS = 10_000
         // Open-Meteo sometimes takes 15 s to answer; the connection itself is quick.
@@ -169,3 +199,6 @@ class WeatherRepository(private val context: Context, private val scope: Corouti
         private const val TAG = "QsWeather"
     }
 }
+
+/** Wait before retry number [attempt] + 1: 15 s, 30 s, 1 min, 2 min, then every 5 min. */
+internal fun retryDelayMs(attempt: Int): Long = minOf(15_000L shl attempt.coerceAtMost(5), 5 * 60_000L)

@@ -114,7 +114,10 @@ npx wrangler deploy                    # Free plan is enough; prints https://qs-
 npx wrangler secret put RELAY_KEY      # a long random string
 ```
 
-Then put the same two values in `local.properties` and build both APKs yourself:
+Then enter the two values on the car in **Settings → Phones** (relay address and key); the drawer's
+phone button and the settings then show the page's QR code over the internet. Without a relay that
+button shows the car's Wi-Fi address instead. A build of your own can carry them from `local.properties`
+(the car's settings start from them):
 
 ```
 qs.relayUrl=https://qs-relay.<you>.workers.dev

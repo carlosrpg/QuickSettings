@@ -77,6 +77,7 @@
     <string name="where_to">¿A dónde vas?</string>
     <string name="nav_lanes">Carriles a tomar</string>
     <string name="voice_destination">Buscar un destino por voz</string>
+    <string name="nav_use_app">Usar %1$s para navegar</string>
     <string name="tap_say_destination">Toca y di un destino</string>
     <string name="listening_ellipsis">Escuchando…</string>
 
@@ -248,6 +249,7 @@
     <string name="weather_no_permission">Permite la ubicación en Configuración</string>
     <string name="weather_no_location">Esperando la ubicación</string>
     <string name="weather_unavailable">Clima no disponible</string>
+    <string name="weather_refresh">Actualizar el tiempo</string>
     <string name="weather_clear">Despejado</string>
     <string name="weather_partly_cloudy">Parcialmente nublado</string>
     <string name="weather_cloudy">Nublado</string>
@@ -306,6 +308,10 @@
     <string name="phone_qr">Mostrar el código QR para conectar un teléfono por internet</string>
     <string name="phones_internet_on">Internet: conectado. Los teléfonos vinculados pueden llegar al auto desde cualquier lugar.</string>
     <string name="phones_internet_off">Internet: no conectado. Los teléfonos llegan al auto solo por su Wi-Fi.</string>
+    <string name="relay_url">Dirección del relay (https://…workers.dev)</string>
+    <string name="relay_key">Clave del relay</string>
+    <string name="relay_hint">Para acceder por internet, introduce la dirección y la clave de tu relay (relay/ en el proyecto). Hasta entonces los móviles llegan al coche solo por su Wi-Fi.</string>
+    <string name="phones_relay_missing">No hay relay en Ajustes: este código solo funciona en el Wi-Fi del coche.</string>
     <string name="remote_assist">Asistencia al conductor por internet</string>
     <string name="remote_assist_hint">Los teléfonos vinculados pueden cambiar la asistencia al conductor desde fuera del Wi-Fi del auto.</string>
     <string name="remote_assist_title">¿Permitir la asistencia al conductor desde cualquier lugar?</string>

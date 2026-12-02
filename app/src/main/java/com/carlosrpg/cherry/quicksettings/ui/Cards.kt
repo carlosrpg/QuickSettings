@@ -17,6 +17,8 @@ import androidx.compose.animation.core.LinearEasing
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -472,13 +474,16 @@ private fun RecentApps(apps: List<RecentApp>, onPlay: (String) -> Unit) {
     }
 }
 
-/** One recent app: its icon on a button of [size], as big as the card's own buttons (tapped by feel while driving). */
+/** One recent app: its icon on a button of [size], as big as the card's own buttons (tapped by feel while driving). [selected] gets a bright border. */
 @Composable
-private fun RecentAppButton(app: RecentApp, size: Dp, onPlay: (String) -> Unit) {
-    val description = stringResource(R.string.play_app, app.label)
+private fun RecentAppButton(
+    app: RecentApp, size: Dp, onPlay: (String) -> Unit,
+    description: String = stringResource(R.string.play_app, app.label), selected: Boolean = false,
+) {
     val shape = RoundedCornerShape(Qs.ButtonRadius)
     Box(
-        Modifier.size(size).clip(shape).background(Qs.Button).border(1.dp, Qs.Hairline, shape)
+        Modifier.size(size).clip(shape).background(Qs.Button)
+            .border(if (selected) 2.dp else 1.dp, if (selected) Qs.Route else Qs.Hairline, shape)
             .clickable(role = Role.Button, onClickLabel = description) { onPlay(app.packageName) }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -488,14 +493,38 @@ private fun RecentAppButton(app: RecentApp, size: Dp, onPlay: (String) -> Unit) 
     }
 }
 
+/** The nav card; the chosen nav app's icon is its backdrop, darkened as the media card's cover is. */
 @Composable
-fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, modifier: Modifier = Modifier, wide: Boolean = false) = QsCard(
+fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, modifier: Modifier = Modifier, wide: Boolean = false) =
+    Box(modifier.clip(RoundedCornerShape(24.dp))) {
+        actions.navAppIcon()?.let { ArtBackdrop(it, Modifier.matchParentSize()) }
+        NavCardContent(nav, actions, listening, Modifier.fillMaxSize(), wide)
+    }
+
+@Composable
+private fun NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, modifier: Modifier, wide: Boolean) = QsCard(
     modifier, onClick = actions::navToFront,
     onClickLabel = stringResource(R.string.open_app, nav?.appLabel ?: actions.navAppLabel() ?: stringResource(R.string.navigation)),
 ) {
     val appName = nav?.appLabel ?: actions.navAppLabel() ?: stringResource(R.string.navigation)
+    // Read once per drawer opening: a nav app installed meanwhile shows the next time.
+    val apps = remember { actions.navApps() }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OpenAppChip(actions.navAppIcon(), Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
+        if (apps.size > 1) {
+            // Every nav app on the car; the chosen one (bright border) opens from the card and takes voice destinations.
+            val chosen = actions.navPackage()
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()).pointerInput(Unit) { detectTapGestures { } },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                apps.forEach { app ->
+                    val description = stringResource(if (app.packageName == chosen) R.string.open_app else R.string.nav_use_app, app.label)
+                    RecentAppButton(app, Qs.TouchMin, actions::chooseNavApp, description, selected = app.packageName == chosen)
+                }
+            }
+        } else {
+            OpenAppChip(actions.navAppIcon(), Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
+        }
         Gap(10.dp)
         GlassButton(
             Icons.Mic, stringResource(R.string.voice_destination), actions::voiceNav,

@@ -3,7 +3,6 @@ package com.carlosrpg.cherry.quicksettings.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -180,7 +179,7 @@ fun ConsumptionCard(car: CarState, log: ConsumptionLog, config: QsConfig, modifi
                     Modifier.fillMaxSize().pointerInput(Unit) {
                         detectTapGestures(onDoubleTap = { chosenSpan = null; end = null })
                     }.pointerInput(Unit) {
-                        detectTransformGestures { centroid, pan, zoom, _ ->
+                        detectChartGestures { centroid, pan, zoom ->
                             val now = latest
                             val span = shownSpan
                             val width = size.width.toFloat().coerceAtLeast(1f)

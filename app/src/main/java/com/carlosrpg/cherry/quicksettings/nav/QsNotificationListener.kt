@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import com.carlosrpg.cherry.quicksettings.util.AppInfo.toBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,9 +59,21 @@ object NavStore {
         lastNavPackage = pkg
     }
 
-    /** Nav app to talk to: the last one seen, else the first installed known one. */
-    fun navPackage(context: Context): String? = state.value?.packageName ?: lastNavPackage
-        ?: KNOWN_NAV_PACKAGES.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
+    /** Nav app to talk to: the one chosen on the card, else the one guiding, else the last one seen, else the first installed known one. */
+    fun navPackage(context: Context): String? =
+        context.app.settings.config.value.navApp?.takeIf { context.packageManager.getLaunchIntentForPackage(it) != null }
+            ?: state.value?.packageName ?: lastNavPackage
+            ?: KNOWN_NAV_PACKAGES.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
+
+    /** The nav apps on the car with a launcher entry: the known ones, then any other app that takes a `geo:` search. */
+    fun installedApps(context: Context): List<String> {
+        val pm = context.packageManager
+        val geo = runCatching {
+            pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")), 0).map { it.activityInfo.packageName }
+        }.getOrDefault(emptyList())
+        return (KNOWN_NAV_PACKAGES + geo).distinct()
+            .filter { it != context.packageName && pm.getLaunchIntentForPackage(it) != null }
+    }
 
     fun openApp(context: Context): Boolean {
         val intent = navPackage(context)?.let { context.packageManager.getLaunchIntentForPackage(it) }
@@ -86,8 +99,9 @@ object NavStore {
     }
 
     val KNOWN_NAV_PACKAGES = listOf(
-        "com.google.android.apps.maps",
+        "com.carlosrpg.waze",
         "com.waze",
+        "com.google.android.apps.maps",
         "com.autonavi.amapauto",
         "com.autonavi.minimap",
         "com.sygic.aura",

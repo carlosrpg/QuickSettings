@@ -152,16 +152,30 @@ internal fun showCarSource(sessionPresent: Boolean, sessionPlaying: Boolean, car
     else -> carShown
 }
 
+/** The head unit's own audio app: Bluetooth and USB music, and the FM/AM radio. */
+internal const val CAR_AUDIO_APP = "com.desaysv.svaudioapp"
+
 /**
- * The head unit app that shows a car source, or null when it has none to open (radio and DAB
- * live in the tuner service; HiCar, CarLife and the online apps are not installed here).
+ * The head unit app that shows a car source, or null when it has none to open (DAB lives in the
+ * tuner service alone; HiCar, CarLife and the online apps are not installed here). The radio is a
+ * page of [CAR_AUDIO_APP], opened on its band through [radioBand].
  */
 internal fun CarMediaSource.appPackage(): String? = when (this) {
     CarMediaSource.ANDROID_AUTO -> "com.google.android.projection.sink"
     CarMediaSource.CARPLAY -> "com.desaysv.vehicle.carplayapp"
-    CarMediaSource.BLUETOOTH, CarMediaSource.LOCAL -> "com.desaysv.svaudioapp"
+    CarMediaSource.BLUETOOTH, CarMediaSource.LOCAL, CarMediaSource.RADIO -> CAR_AUDIO_APP
     CarMediaSource.VIDEO -> "com.desaysv.videoapp"
     else -> null
+}
+
+/**
+ * The band [CAR_AUDIO_APP] should open on for a car source of raw [type]: "am" (10), "fm" for the
+ * other radio types, null for its music sources (it then opens as it would from the launcher).
+ */
+internal fun radioBand(source: CarMediaSource, type: Int): String? = when {
+    source != CarMediaSource.RADIO -> null
+    type == 10 -> "am"
+    else -> "fm"
 }
 
 @StringRes
@@ -299,6 +313,7 @@ class MediaRepository(
                 carArtKey = key
             }
             car = reading
+            reading?.let(::noteRadio)
         }
         publish()
         noteChanges()
@@ -396,8 +411,36 @@ class MediaRepository(
         context.packageManager.queryIntentServices(Intent(MediaBrowserService.SERVICE_INTERFACE).setPackage(pkg), 0)
             .firstOrNull()?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
 
+    /**
+     * The band the car's audio app last played, or null when it last played music: that app comes up on
+     * its radio page then (opening it the usual way shows its music home). Kept across restarts.
+     */
+    @Volatile private var lastRadioBand: String? = recentPrefs.getString(KEY_RADIO_BAND, null)
+
+    private fun noteRadio(c: CarMediaState) {
+        if (c.source.appPackage() != CAR_AUDIO_APP) return
+        val band = radioBand(c.source, c.type)
+        if (band == lastRadioBand) return
+        lastRadioBand = band
+        recentPrefs.edit().putString(KEY_RADIO_BAND, band).apply()
+    }
+
+    /**
+     * Opens the car's audio app on the radio [band] and plays it, as the car's own voice assistant does
+     * (its start-source service). False if the app refused, so the caller opens it the usual way.
+     */
+    private fun openRadio(band: String): Boolean = runCatching {
+        val intent = Intent(ACTION_START_SOURCE).setPackage(CAR_AUDIO_APP)
+            .putExtra("key_start_source", band)
+            .putExtra("key_is_foreground", true)
+            .putExtra("key_is_request_focus", true)
+            .putExtra("key_open_reason", "other_app_start")
+        context.startService(intent) != null
+    }.onFailure { Log.w(TAG, "the audio app refused to open the radio", it) }.getOrDefault(false)
+
     /** Brings [pkg] up: its launcher entry, or else the car's media screen switched to its browser. */
     private fun bringUp(pkg: String): Boolean {
+        if (pkg == CAR_AUDIO_APP) lastRadioBand?.let { if (openRadio(it)) return true }
         if (runCatching { launch(pkg) }.getOrDefault(false)) return true
         val browser = browserService(pkg) ?: return false
         val intent = Intent(CAR_MEDIA_TEMPLATE).putExtra(CAR_MEDIA_COMPONENT, browser.flattenToString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -653,6 +696,9 @@ class MediaRepository(
         private const val TAG = "QsMedia"
         private const val CAR_SETTLE_MS = 300L
         private const val KEY_RECENT = "recent_apps"
+        private const val KEY_RADIO_BAND = "radio_band"
+        /** [CAR_AUDIO_APP]'s service action that opens one of its sources ("fm", "am", "usb0", "local_music"…). */
+        private const val ACTION_START_SOURCE = "com.desaysv.mediaapp.action.startSource"
         private const val RECENT_SHOWN = 3
         /** One more than shown, so the card's own app can be left out and three remain. */
         private const val RECENT_KEEP = RECENT_SHOWN + 1

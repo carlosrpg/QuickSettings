@@ -3,7 +3,6 @@ package com.carlosrpg.cherry.quicksettings.phone
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import com.carlosrpg.cherry.quicksettings.BuildConfig
 import android.os.SystemClock
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
@@ -97,7 +96,10 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         override fun onAvailable(network: Network) { relay?.wake() }
     }
 
-    fun setEnabled(on: Boolean) {
+    private var relayConfig: Pair<String, String>? = null
+
+    /** Server on or off; the relay runs with it whenever [relayUrl] and [relayKey] are set, restarted when they change. */
+    fun setEnabled(on: Boolean, relayUrl: String = "", relayKey: String = "") {
         if (on && server == null) {
             server = PhoneServer(PhoneApi.PORT, { api.handle(it) }).takeIf { it.start() }
         } else if (!on) {
@@ -105,17 +107,22 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
             server = null
         }
         _running.value = server != null
-        setRelay(on && relayConfigured)
+        val wanted = (relayUrl.trim() to relayKey.trim()).takeIf { on && it.first.isNotEmpty() && it.second.isNotEmpty() }
+        if (wanted != relayConfig) {
+            setRelay(null)
+            setRelay(wanted)
+        }
     }
 
-    private fun setRelay(on: Boolean) {
-        if (on && relay == null) {
-            val client = RelayClient(BuildConfig.RELAY_URL, BuildConfig.RELAY_KEY, app.phones.carId) { api.handle(it, remote = true) }
+    private fun setRelay(config: Pair<String, String>?) {
+        relayConfig = config
+        if (config != null && relay == null) {
+            val client = RelayClient(config.first, config.second, app.phones.carId) { api.handle(it, remote = true) }
             relay = client
             client.start()
             relayWatch = scope.launch { client.connected.collect { _relayConnected.value = it } }
             runCatching { connectivity?.registerDefaultNetworkCallback(networkBack) }
-        } else if (!on && relay != null) {
+        } else if (config == null && relay != null) {
             relay?.stop()
             relay = null
             relayWatch?.cancel()
@@ -125,11 +132,8 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
     }
 
     companion object {
-        /** This build carries a relay address and key (local.properties on the owner's machine). */
-        val relayConfigured = BuildConfig.RELAY_URL.isNotEmpty() && BuildConfig.RELAY_KEY.isNotEmpty()
-
         /** The page's address over the internet: the relay forwards everything under it to this car. */
-        fun relayPage(carId: String) = relayPageUrl(BuildConfig.RELAY_URL, carId)
+        fun relayPage(relayUrl: String, carId: String) = relayPageUrl(relayUrl.trim(), carId)
 
         private val _relayConnected = MutableStateFlow(false)
         /** The car's connection to the relay is up: phones can reach it over the internet. */
