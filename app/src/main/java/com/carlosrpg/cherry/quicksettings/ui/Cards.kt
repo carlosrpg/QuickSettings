@@ -538,14 +538,11 @@ private fun NavAppRail(apps: List<RecentApp>, chosen: String?, size: Dp, onChoos
     }
 }
 
-/** An app icon as the card's backdrop: on the right, fading toward the text, under a dark veil (no colour wash: an icon's is a blur). */
+/** An app icon as the card's backdrop, covering it under a dark veil. */
 @Composable
-private fun IconBackdrop(icon: Bitmap, modifier: Modifier) = BoxWithConstraints(modifier) {
-    Image(
-        icon.asImageBitmap(), null,
-        Modifier.align(Alignment.CenterEnd).size(minOf(maxHeight, maxWidth * 0.6f)).fadeTowardStart(),
-        contentScale = ContentScale.Fit,
-    )
+private fun IconBackdrop(icon: Bitmap, modifier: Modifier) = Box(modifier) {
+    // Covers the card: scaled to its longer side, the rest cropped.
+    Image(icon.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     Box(
         Modifier.fillMaxSize()
             .background(Brush.horizontalGradient(0f to Color(0xE60B1018), 0.45f to Color(0xB30B1018), 1f to Color(0x800B1018)))
