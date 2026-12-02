@@ -50,9 +50,9 @@ android {
         versionCode = major * 1_000_000 + minor * 1_000 + patch
         versionName = appVersionName
         buildConfigField("boolean", "USE_MOCK", useMock.toString())
-        // Phone relay (relay/): its address only, from local.properties or CI's RELAY_URL variable; no
-        // secret ships (each car proves itself with its own). Without it the build starts LAN-only.
-        buildConfigField("String", "RELAY_URL", "\"${signingProp("qs.relayUrl").orEmpty()}\"")
+        // Phone relay (relay/): its address only, from local.properties or CI's QS_RELAY_URL (an environment
+        // name can't hold a dot there); no secret ships, each car proves itself with its own. None = LAN only.
+        buildConfigField("String", "RELAY_URL", "\"${(signingProp("qs.relayUrl") ?: System.getenv("QS_RELAY_URL")).orEmpty()}\"")
     }
     signingConfigs {
         create("release") {

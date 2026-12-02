@@ -1,7 +1,6 @@
 package com.carlosrpg.cherry.quicksettings.settings
 
 import android.content.Context
-import com.carlosrpg.cherry.quicksettings.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,8 +44,6 @@ enum class Side { LEFT, RIGHT }
  *   so energy is that share of this. The firmware exposes no capacity an app can read.
  * @property tankLitres fuel tank size: the car reports the fuel level in % only.
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
- * @property relayUrl the phone relay (relay/) the car dials for access over the internet. Starts from the
- *   build's own (CI's repository variable, or local.properties); the car proves itself with its own secret.
  */
 data class QsConfig(
     val side: Side = Side.LEFT,
@@ -71,12 +68,8 @@ data class QsConfig(
     val consumptionDays: Int = DEFAULT_CONSUMPTION_DAYS,
     val batteryKwh: Float = DEFAULT_BATTERY_KWH,
     val tankLitres: Int = DEFAULT_TANK_LITRES,
-    val relayUrl: String = BuildConfig.RELAY_URL,
     val navApp: String? = null,
-) {
-    /** The car has a relay to dial: phones can reach it over the internet. */
-    val relayReady get() = relayUrl.isNotBlank()
-}
+)
 
 /** About three months of consumption history. */
 const val DEFAULT_CONSUMPTION_DAYS = 90
@@ -141,7 +134,6 @@ class SettingsStore(context: Context) {
             .putInt(KEY_CONSUMPTION_DAYS, next.consumptionDays)
             .putFloat(KEY_BATTERY_KWH, next.batteryKwh)
             .putInt(KEY_TANK_LITRES, next.tankLitres)
-            .putString(KEY_RELAY_URL, next.relayUrl)
             .putString(KEY_NAV_APP, next.navApp)
             .apply()
     }
@@ -177,7 +169,6 @@ class SettingsStore(context: Context) {
             consumptionDays = prefs.getInt(KEY_CONSUMPTION_DAYS, DEFAULT_CONSUMPTION_DAYS),
             batteryKwh = prefs.getFloat(KEY_BATTERY_KWH, DEFAULT_BATTERY_KWH),
             tankLitres = prefs.getInt(KEY_TANK_LITRES, DEFAULT_TANK_LITRES),
-            relayUrl = prefs.getString(KEY_RELAY_URL, null) ?: BuildConfig.RELAY_URL,
             navApp = prefs.getString(KEY_NAV_APP, null),
         )
     }
@@ -205,7 +196,6 @@ class SettingsStore(context: Context) {
         private const val KEY_CONSUMPTION_DAYS = "consumption_days"
         private const val KEY_BATTERY_KWH = "battery_kwh"
         private const val KEY_TANK_LITRES = "tank_litres"
-        private const val KEY_RELAY_URL = "relay_url"
         private const val KEY_NAV_APP = "nav_app"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }

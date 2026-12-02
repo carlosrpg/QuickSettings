@@ -675,14 +675,14 @@ private fun ColumnScope.PhoneQr(config: QsConfig, onClose: () -> Unit) {
     val online by PhoneLink.relayConnected.collectAsState()
     val carId = LocalContext.current.app.phones.carId
     val lan = remember { PhoneLink.lanAddresses().firstOrNull()?.let { "http://$it:${PhoneApi.PORT}/" } }
-    val page = if (config.relayReady) PhoneLink.relayPage(config.relayUrl, carId) else lan
+    val page = if (PhoneLink.relayConfigured) PhoneLink.relayPage(carId) else lan
     Column(
         Modifier.weight(1f).fillMaxWidth().clickable(onClick = onClose),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         when {
             page == null -> QsText(stringResource(R.string.phones_no_network), 16.sp, Qs.Warm)
-            config.relayReady -> {
+            PhoneLink.relayConfigured -> {
                 QrImage(page)
                 QsText(stringResource(R.string.phones_internet_address, page), 16.sp, Qs.TextSoft)
                 QsText(stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off), 14.sp, if (online) Qs.TextSoft else Qs.Warm)

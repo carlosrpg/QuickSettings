@@ -28,7 +28,7 @@ android {
         versionCode = major * 1_000_000 + minor * 1_000 + patch
         versionName = appVersionName
         // Same relay as the car build; empty = Wi-Fi only.
-        buildConfigField("String", "RELAY_URL", "\"${prop("qs.relayUrl").orEmpty()}\"")
+        buildConfigField("String", "RELAY_URL", "\"${(prop("qs.relayUrl") ?: System.getenv("QS_RELAY_URL")).orEmpty()}\"")
     }
     signingConfigs {
         create("release") {

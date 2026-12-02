@@ -309,8 +309,6 @@
     <string name="phone_qr">Show the QR code to connect a phone over the internet</string>
     <string name="phones_internet_on">Internet: connected. Paired phones can reach the car from anywhere.</string>
     <string name="phones_internet_off">Internet: not connected. Phones reach the car on its Wi-Fi only.</string>
-    <string name="relay_url">Relay address (https://…workers.dev)</string>
-    <string name="relay_hint">For access over the internet, enter the address of your relay (relay/ in the project). Until then phones reach the car on its Wi-Fi only.</string>
     <string name="phones_relay_missing">No relay set in Settings: this code works on the car\'s Wi-Fi only.</string>
     <string name="remote_assist">Driver assist over the internet</string>
     <string name="remote_assist_hint">Paired phones can change driver assist from outside the car\'s Wi-Fi.</string>

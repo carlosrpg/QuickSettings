@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
+import com.carlosrpg.cherry.quicksettings.BuildConfig
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
@@ -98,8 +99,8 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
 
     private var relayConfig: String? = null
 
-    /** Server on or off; the relay runs with it whenever [relayUrl] is set, restarted when it changes. */
-    fun setEnabled(on: Boolean, relayUrl: String = "") {
+    /** Server on or off; the relay runs with it whenever the build carries one. */
+    fun setEnabled(on: Boolean) {
         if (on && server == null) {
             server = PhoneServer(PhoneApi.PORT, { api.handle(it) }).takeIf { it.start() }
         } else if (!on) {
@@ -107,7 +108,7 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
             server = null
         }
         _running.value = server != null
-        val wanted = relayUrl.trim().takeIf { on && it.isNotEmpty() }
+        val wanted = RELAY_URL.takeIf { on && relayConfigured }
         if (wanted != relayConfig) {
             setRelay(null)
             setRelay(wanted)
@@ -132,8 +133,14 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
     }
 
     companion object {
+        /** The relay this build dials (CI's RELAY_URL variable, or local.properties); nothing to set on the car. */
+        private val RELAY_URL = BuildConfig.RELAY_URL.trim()
+
+        /** This build has a relay: phones can reach the car over the internet. */
+        val relayConfigured = RELAY_URL.isNotEmpty()
+
         /** The page's address over the internet: the relay forwards everything under it to this car. */
-        fun relayPage(relayUrl: String, carId: String) = relayPageUrl(relayUrl.trim(), carId)
+        fun relayPage(carId: String) = relayPageUrl(RELAY_URL, carId)
 
         private val _relayConnected = MutableStateFlow(false)
         /** The car's connection to the relay is up: phones can reach it over the internet. */
