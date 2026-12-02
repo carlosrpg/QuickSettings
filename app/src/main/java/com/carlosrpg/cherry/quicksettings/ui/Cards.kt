@@ -511,7 +511,7 @@ fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: 
             onClickLabel = stringResource(R.string.open_app, actions.navAppLabel() ?: stringResource(R.string.navigation)),
         ) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (apps.size > 1) NavAppRail(apps, chosen, if (wide) WIDE_BUTTON else Qs.TouchMin, actions::chooseNavApp)
+                if (apps.size > 1) NavAppRail(apps, chosen, nav?.packageName, if (wide) WIDE_BUTTON else Qs.TouchMin, actions::chooseNavApp)
                 Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, wide, chosen) }
             }
         }
@@ -520,7 +520,7 @@ fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: 
 
 /** The nav apps as a slim inset rail, as the media card's recent apps; a tap only picks one (bright border). */
 @Composable
-private fun NavAppRail(apps: List<RecentApp>, chosen: String?, size: Dp, onChoose: (String) -> Unit) {
+private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?, size: Dp, onChoose: (String) -> Unit) {
     Column(
         Modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Color(0x38000000))
             .border(1.dp, Qs.Hairline, RoundedCornerShape(22.dp))
@@ -532,7 +532,18 @@ private fun NavAppRail(apps: List<RecentApp>, chosen: String?, size: Dp, onChoos
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         apps.forEach { app ->
-            RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
+            Box {
+                RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
+                // A route in progress in this app: a small blue mark on its corner (display only).
+                if (app.packageName == guiding) {
+                    val routeIn = stringResource(R.string.nav_route_in, app.label)
+                    Box(
+                        Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(Qs.Route)
+                            .border(1.5.dp, Color(0xFF0B1018), CircleShape).semantics { contentDescription = routeIn },
+                        contentAlignment = Alignment.Center,
+                    ) { QsIcon(Icons.NavArrow, Color.White, 12.dp, filled = true) }
+                }
+            }
         }
     }
 }
