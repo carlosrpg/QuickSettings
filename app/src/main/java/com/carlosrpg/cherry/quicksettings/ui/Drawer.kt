@@ -187,6 +187,7 @@ class DrawerActions(
     fun navAppLabel(): String? = NavStore.navPackage(context)?.let { AppInfo.label(context, it) }
     fun navAppIcon(): Bitmap? = NavStore.navPackage(context)?.let { AppInfo.icon(context, it) }
     fun navPackage(): String? = NavStore.navPackage(context)
+    fun navAppBackdrop(): Bitmap? = NavStore.navPackage(context)?.let { AppInfo.largeIcon(context, it) }
     fun navApps(): List<RecentApp> = NavStore.installedApps(context).map { RecentApp(it, AppInfo.label(context, it) ?: it, AppInfo.icon(context, it)) }
 
     /** A nav app on the card's rail: it becomes the one that opens from the card and takes voice destinations. */

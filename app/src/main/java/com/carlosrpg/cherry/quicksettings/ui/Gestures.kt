@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChanged
@@ -218,7 +219,10 @@ suspend fun PointerInputScope.detectChartGestures(onTransform: (centroid: Offset
             }
             if (owned == false) break
             if (owned == true) {
-                onTransform(event.calculateCentroid(useCurrent = false), pan, event.calculateZoom())
+                val zoom = event.calculateZoom()
+                val centroid = event.calculateCentroid(useCurrent = false)
+                // Only real movement: the lift has no centroid (NaN), which threw the window a whole span away.
+                if ((pan != Offset.Zero || zoom != 1f) && centroid.isSpecified) onTransform(centroid, pan, zoom)
                 event.changes.forEach { if (it.positionChanged()) it.consume() }
             }
         } while (event.changes.any { it.pressed })

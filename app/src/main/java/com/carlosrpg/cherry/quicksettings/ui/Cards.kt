@@ -502,10 +502,11 @@ private fun RecentAppButton(
 fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: String?, modifier: Modifier = Modifier, wide: Boolean = false) {
     val chosen = remember(navApp, nav?.packageName) { actions.navPackage() }
     val icon = remember(chosen) { actions.navAppIcon() }
+    val backdrop = remember(chosen) { actions.navAppBackdrop() }
     // Read once per drawer opening: a nav app installed meanwhile shows the next time.
     val apps = remember { actions.navApps() }
     Box(modifier.clip(RoundedCornerShape(24.dp))) {
-        icon?.let { IconBackdrop(it, Modifier.matchParentSize()) }
+        backdrop?.let { IconBackdrop(it, Modifier.matchParentSize()) }
         QsCard(
             Modifier.fillMaxSize(), onClick = actions::navToFront,
             onClickLabel = stringResource(R.string.open_app, actions.navAppLabel() ?: stringResource(R.string.navigation)),
