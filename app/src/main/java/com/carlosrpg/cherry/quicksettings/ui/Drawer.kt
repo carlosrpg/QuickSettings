@@ -189,9 +189,9 @@ class DrawerActions(
     fun navPackage(): String? = NavStore.navPackage(context)
     fun navApps(): List<RecentApp> = NavStore.installedApps(context).map { RecentApp(it, AppInfo.label(context, it) ?: it, AppInfo.icon(context, it)) }
 
-    /** A nav app on the card: the first tap makes it the one that opens and takes voice destinations, a tap on the chosen one opens it. */
+    /** A nav app on the card's rail: it becomes the one that opens from the card and takes voice destinations. */
     fun chooseNavApp(pkg: String) {
-        if (pkg == navPackage()) openNavApp() else context.app.settings.update { it.copy(navApp = pkg) }
+        context.app.settings.update { it.copy(navApp = pkg) }
     }
 
     /** The card that started the current voice input, so only that one shows it listening. */
@@ -792,7 +792,7 @@ private fun OpenDrawer(
                         val wide = !portrait
                         when (type) {
                             WidgetType.MEDIA -> MediaCard(media, actions, listening && actions.voiceFor == WidgetType.MEDIA, m, wide)
-                            WidgetType.NAVIGATION -> NavCard(nav, actions, listening && actions.voiceFor == WidgetType.NAVIGATION, m, wide)
+                            WidgetType.NAVIGATION -> NavCard(nav, actions, listening && actions.voiceFor == WidgetType.NAVIGATION, config.navApp, m, wide)
                             WidgetType.ASSIST -> AssistCard(car, actions, m, wide)
                             WidgetType.CLIMATE -> ClimateCard(car, actions, m, wide)
                             WidgetType.CAR_MODE -> DriveEnergyCard(car, actions, m, wide)
