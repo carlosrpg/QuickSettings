@@ -41,6 +41,8 @@ class PhoneRegistry(
 ) {
     private val random = SecureRandom()
     val carId: String
+    /** Proves this car to the relay, which binds [carId] to it on first connection. Never leaves the car otherwise. */
+    val carSecret: String
     private val _phones: MutableStateFlow<List<Phone>>
     val phones: StateFlow<List<Phone>> get() = _phones.asStateFlow()
 
@@ -53,6 +55,7 @@ class PhoneRegistry(
     init {
         val saved = load()?.let { runCatching { JSONObject(it) }.getOrNull() }
         carId = saved?.optString("carId")?.takeIf { it.isNotEmpty() } ?: randomId(9)
+        carSecret = saved?.optString("carSecret")?.takeIf { it.isNotEmpty() } ?: randomId(32)
         _phones = MutableStateFlow(saved?.optJSONArray("phones")?.let(::decode).orEmpty())
         if (saved == null) persist()
     }
@@ -126,7 +129,7 @@ class PhoneRegistry(
             list.put(JSONObject().put("id", it.id).put("name", it.name).put("tokenHash", it.tokenHash)
                 .put("addedAt", it.addedAt).put("lastUsedAt", it.lastUsedAt))
         }
-        save(JSONObject().put("carId", carId).put("phones", list).toString())
+        save(JSONObject().put("carId", carId).put("carSecret", carSecret).put("phones", list).toString())
     }
 
     private fun decode(list: JSONArray) = (0 until list.length()).mapNotNull { i ->

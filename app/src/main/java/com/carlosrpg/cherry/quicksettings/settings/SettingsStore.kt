@@ -45,8 +45,8 @@ enum class Side { LEFT, RIGHT }
  *   so energy is that share of this. The firmware exposes no capacity an app can read.
  * @property tankLitres fuel tank size: the car reports the fuel level in % only.
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
- * @property relayUrl, relayKey the phone relay (relay/) the car dials for access over the internet.
- *   Set on the car, since release builds carry none; a build made with local.properties starts with its own.
+ * @property relayUrl the phone relay (relay/) the car dials for access over the internet. Starts from the
+ *   build's own (CI's repository variable, or local.properties); the car proves itself with its own secret.
  */
 data class QsConfig(
     val side: Side = Side.LEFT,
@@ -72,11 +72,10 @@ data class QsConfig(
     val batteryKwh: Float = DEFAULT_BATTERY_KWH,
     val tankLitres: Int = DEFAULT_TANK_LITRES,
     val relayUrl: String = BuildConfig.RELAY_URL,
-    val relayKey: String = BuildConfig.RELAY_KEY,
     val navApp: String? = null,
 ) {
     /** The car has a relay to dial: phones can reach it over the internet. */
-    val relayReady get() = relayUrl.isNotBlank() && relayKey.isNotBlank()
+    val relayReady get() = relayUrl.isNotBlank()
 }
 
 /** About three months of consumption history. */
@@ -143,7 +142,6 @@ class SettingsStore(context: Context) {
             .putFloat(KEY_BATTERY_KWH, next.batteryKwh)
             .putInt(KEY_TANK_LITRES, next.tankLitres)
             .putString(KEY_RELAY_URL, next.relayUrl)
-            .putString(KEY_RELAY_KEY, next.relayKey)
             .putString(KEY_NAV_APP, next.navApp)
             .apply()
     }
@@ -180,7 +178,6 @@ class SettingsStore(context: Context) {
             batteryKwh = prefs.getFloat(KEY_BATTERY_KWH, DEFAULT_BATTERY_KWH),
             tankLitres = prefs.getInt(KEY_TANK_LITRES, DEFAULT_TANK_LITRES),
             relayUrl = prefs.getString(KEY_RELAY_URL, null) ?: BuildConfig.RELAY_URL,
-            relayKey = prefs.getString(KEY_RELAY_KEY, null) ?: BuildConfig.RELAY_KEY,
             navApp = prefs.getString(KEY_NAV_APP, null),
         )
     }
@@ -209,7 +206,6 @@ class SettingsStore(context: Context) {
         private const val KEY_BATTERY_KWH = "battery_kwh"
         private const val KEY_TANK_LITRES = "tank_litres"
         private const val KEY_RELAY_URL = "relay_url"
-        private const val KEY_RELAY_KEY = "relay_key"
         private const val KEY_NAV_APP = "nav_app"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }

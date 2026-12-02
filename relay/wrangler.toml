@@ -12,4 +12,4 @@ class_name = "Car"
 tag = "v1"
 new_sqlite_classes = ["Car"]
 
-# RELAY_KEY is a secret: `wrangler secret put RELAY_KEY` (and `.dev.vars` for `wrangler dev`).
+# No secrets: each car binds its id to a secret of its own on first connection.

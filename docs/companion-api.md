@@ -241,9 +241,11 @@ move one target.
   body base64). The page, `/img` and the API all come from the car, so there is one copy of the
   page. A request waits at most 15 s; with no car connected the relay answers
   `503 {blocked: "CAR_OFFLINE", lastSeenMs}` at once. `api/ping` is answered by the relay.
-- **Relay address and key are build-time**, from `qs.relayUrl` / `qs.relayKey` in
-  `local.properties` (or `-P`), not typed into Settings. The key is the Worker secret
-  `RELAY_KEY`; a build without them is LAN-only.
+- **No shared relay key.** The relay address comes from the build (`qs.relayUrl` in
+  `local.properties`, `-P`, or CI's `RELAY_URL` repository variable) and can be changed in
+  Settings → Phones. Each car opens its WebSocket with its own random secret (`x-car-secret`,
+  kept with the car id); the car's Durable Object stores the SHA-256 of the first secret a car id
+  connects with and refuses any other after that. A build without an address starts LAN-only.
 - **The car's WebSocket client** is a small RFC 6455 client on `SSLSocket` (`RelayClient`), with
   the host name checked explicitly. It pings with the text `ping` every 30 s (the object's
   auto-response answers `pong` without waking up) and treats 75 s of silence as a dead link.

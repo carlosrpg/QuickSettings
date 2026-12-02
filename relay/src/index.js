@@ -2,9 +2,13 @@
 // The car keeps one outbound WebSocket to its Durable Object; a phone's https request to
 // /c/<carId>/... is forwarded over it and the car answers it like a LAN request. The car checks
 // the phone's token; the relay only forwards. Design: docs/companion-api.md.
+// Each car proves itself with a secret of its own: the first one a car id connects with is kept
+// (as its SHA-256) and from then on only that secret may take the id. No shared key, so the
+// relay's address can ship in public builds.
 import { DurableObject } from "cloudflare:workers";
 
 const CAR_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const CAR_SECRET = /^[A-Za-z0-9_-]{32,128}$/;
 const ANSWER_MS = 15_000;
 // Pairing waits for someone in the car to tap Allow (the car gives up after 60 s).
 const PAIR_ANSWER_MS = 70_000;
@@ -16,9 +20,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/car") {
-      // The car's own connection: only an APK built with this relay's key may open one.
+      // The car's own connection; its Durable Object checks the car's secret.
       const id = url.searchParams.get("id") || "";
-      if (!CAR_ID.test(id) || !env.RELAY_KEY || !(await same(req.headers.get("x-relay-key") || "", env.RELAY_KEY))) {
+      if (!CAR_ID.test(id) || !CAR_SECRET.test(req.headers.get("x-car-secret") || "")) {
         return new Response("forbidden", { status: 403 });
       }
       if (req.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
@@ -35,11 +39,16 @@ function stub(env, id) {
   return env.CARS.get(env.CARS.idFromName(id));
 }
 
-/** Constant-time comparison of two strings, through their SHA-256. */
-async function same(a, b) {
+/** SHA-256 of a string, as hex. */
+async function sha256(s) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Constant-time comparison of two equal-length hex digests. */
+function sameDigest(a, b) {
   const enc = new TextEncoder();
-  const [x, y] = await Promise.all([a, b].map(s => crypto.subtle.digest("SHA-256", enc.encode(s))));
-  return crypto.subtle.timingSafeEqual(x, y);
+  return a.length === b.length && crypto.subtle.timingSafeEqual(enc.encode(a), enc.encode(b));
 }
 
 const json = (status, body) => new Response(JSON.stringify(body), {
@@ -58,6 +67,11 @@ export class Car extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === "/car") {
+      // First connection for this id: its secret becomes the id's. Later ones must match it.
+      const digest = await sha256(req.headers.get("x-car-secret") || "");
+      const owner = await this.ctx.storage.get("secret");
+      if (!owner) await this.ctx.storage.put("secret", digest);
+      else if (!sameDigest(owner, digest)) return new Response("forbidden", { status: 403 });
       for (const old of this.ctx.getWebSockets()) old.close(1012, "replaced");
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server);

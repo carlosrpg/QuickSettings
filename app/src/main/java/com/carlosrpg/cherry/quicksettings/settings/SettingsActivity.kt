@@ -13,7 +13,6 @@ import androidx.activity.ComponentActivity
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.SolidColor
@@ -638,15 +637,14 @@ class SettingsActivity : ComponentActivity() {
 
     /** One line of text, saved as it is typed. */
     @Composable
-    private fun SettingField(@StringRes title: Int, value: String, secret: Boolean = false, onChange: (String) -> Unit) {
+    private fun SettingField(@StringRes title: Int, value: String, onChange: (String) -> Unit) {
         QsText(stringResource(title), 16.sp, weight = FontWeight.SemiBold)
         var text by remember { mutableStateOf(value) }
         BasicTextField(
             value = text,
             onValueChange = { text = it; onChange(it) },
             singleLine = true,
-            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             textStyle = TextStyle(color = Qs.Text, fontSize = 16.sp),
             cursorBrush = SolidColor(Qs.Route),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Qs.Button)
@@ -655,13 +653,12 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /**
-     * The relay's address and key (release builds carry none), its status, the page's QR code and the
+     * The relay's address (the build's own unless changed here), its status, the page's QR code and the
      * driver-assist-over-the-internet switch (off by default, confirmed on).
      */
     @Composable
     private fun InternetRows(config: QsConfig) {
         SettingField(R.string.relay_url, config.relayUrl) { url -> app.settings.update { it.copy(relayUrl = url.trim()) } }
-        SettingField(R.string.relay_key, config.relayKey, secret = true) { key -> app.settings.update { it.copy(relayKey = key.trim()) } }
         if (!config.relayReady) {
             Text(stringResource(R.string.relay_hint), color = Qs.Muted, fontSize = 13.sp)
             return

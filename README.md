@@ -106,23 +106,19 @@ watching while it polls, and the car is then read every 2 s as with the drawer o
 The car keeps one outbound WebSocket to it and the relay forwards each phone request; the car still
 checks every token. Pairing works only on the car's Wi-Fi, and through the relay driver assist is
 read-only unless **Settings → Phones → Driver assist over the internet** is on (it asks first).
-Releases built by CI have no relay. To run your own:
+The relay holds no shared key: each car proves itself with a random secret of its own, and the
+relay binds a car id to the first secret it connects with. So the relay's address ships in the
+releases (the repository variable `RELAY_URL`), and the drawer's phone button and the settings show
+the page's QR code over the internet. To run your own:
 
 ```bash
 cd relay
 npx wrangler deploy                    # Free plan is enough; prints https://qs-relay.<you>.workers.dev
-npx wrangler secret put RELAY_KEY      # a long random string
 ```
 
-Then enter the two values on the car in **Settings → Phones** (relay address and key); the drawer's
-phone button and the settings then show the page's QR code over the internet. Without a relay that
-button shows the car's Wi-Fi address instead. A build of your own can carry them from `local.properties`
-(the car's settings start from them):
-
-```
-qs.relayUrl=https://qs-relay.<you>.workers.dev
-qs.relayKey=<the RELAY_KEY value>
-```
+Then set the address on the car in **Settings → Phones**, or build with it in `local.properties`
+(`qs.relayUrl=https://qs-relay.<you>.workers.dev`). Without a relay the drawer's phone button shows
+the car's Wi-Fi address instead.
 
 Design, API and what differs from the first draft: [docs/companion-api.md](docs/companion-api.md).
 

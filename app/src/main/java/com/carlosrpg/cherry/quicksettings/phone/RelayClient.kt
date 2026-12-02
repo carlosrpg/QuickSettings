@@ -32,7 +32,8 @@ import org.json.JSONObject
  */
 class RelayClient(
     private val url: String,
-    private val key: String,
+    /** The car's own secret: the relay lets only it take [carId] (bound on first connection). */
+    private val secret: String,
     private val carId: String,
     private val handle: (HttpRequest) -> HttpResponse,
 ) {
@@ -105,7 +106,7 @@ class RelayClient(
         val hostHeader = if (uri.port > 0) "$host:$port" else host
         output.write((
             "GET $path HTTP/1.1\r\nHost: $hostHeader\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-                "Sec-WebSocket-Key: $nonce\r\nSec-WebSocket-Version: 13\r\nx-relay-key: $key\r\n" +
+                "Sec-WebSocket-Key: $nonce\r\nSec-WebSocket-Version: 13\r\nx-car-secret: $secret\r\n" +
                 "User-Agent: QuickSettings\r\n\r\n"
             ).toByteArray())
         output.flush()
