@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -512,8 +511,8 @@ fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: 
             onClickLabel = stringResource(R.string.open_app, actions.navAppLabel() ?: stringResource(R.string.navigation)),
         ) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (apps.size > 1) NavAppRail(apps, chosen, if (wide) WIDE_BUTTON else Qs.TouchMin, actions::chooseNavApp)
-                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, wide) }
+                if (apps.size > 1) NavAppRail(apps, chosen, nav?.takeIf { it.stop != null }?.packageName, if (wide) WIDE_BUTTON else Qs.TouchMin, actions)
+                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, wide, chosen, single = apps.size <= 1) }
             }
         }
     }
@@ -521,7 +520,7 @@ fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: 
 
 /** The nav apps as a slim inset rail, as the media card's recent apps; a tap only picks one (bright border). */
 @Composable
-private fun NavAppRail(apps: List<RecentApp>, chosen: String?, size: Dp, onChoose: (String) -> Unit) {
+private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?, size: Dp, actions: DrawerActions) {
     Column(
         Modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Color(0x38000000))
             .border(1.dp, Qs.Hairline, RoundedCornerShape(22.dp))
@@ -533,9 +532,25 @@ private fun NavAppRail(apps: List<RecentApp>, chosen: String?, size: Dp, onChoos
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         apps.forEach { app ->
-            RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
+            Box {
+                RecentAppButton(app, size, actions::chooseNavApp, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
+                // The app guiding a route gets a small stop badge on its corner.
+                if (app.packageName == guiding) StopRouteButton(app.label, actions, Modifier.align(Alignment.BottomEnd))
+            }
         }
     }
+}
+
+/** Ends the route through the nav app's own "exit navigation" action. Small and red: not tapped by accident. */
+@Composable
+private fun StopRouteButton(appName: String, actions: DrawerActions, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.nav_stop, appName)
+    Box(
+        modifier.size(28.dp).clip(CircleShape).background(Color(0xFFE5484D)).border(1.5.dp, Color(0xFF0B1018), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = description, onClick = actions::stopRoute)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { QsIcon(Icons.Stop, Color.White, 16.dp, filled = true) }
 }
 
 /** An app icon as the card's backdrop, covering it under a dark veil. */
@@ -550,11 +565,38 @@ private fun IconBackdrop(icon: Bitmap, modifier: Modifier) = Box(modifier) {
     )
 }
 
+/**
+ * In the route's place when the chosen app is not the one guiding: where the route is, and a button that sends its
+ * destination to the chosen app (or asks for it by voice when the destination can't be known).
+ */
 @Composable
-private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, wide: Boolean) {
+private fun ColumnScope.RouteHandOff(nav: NavState, actions: DrawerActions, appName: String) {
+    val destination = remember(nav.packageName, nav.text) { actions.routeDestination(nav) }
+    val routeApp = nav.appLabel ?: remember(nav.packageName) { actions.appLabel(nav.packageName) } ?: nav.packageName
+    Column(
+        Modifier.weight(1f).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        QsText(stringResource(R.string.nav_route_in, routeApp), 14.sp, Qs.Muted, FontWeight.SemiBold)
+        destination?.let { QsText(it, 18.sp, weight = FontWeight.Bold) }
+        val label = stringResource(if (destination != null) R.string.nav_continue_in else R.string.nav_say_for, appName)
+        GlassButton(
+            if (destination != null) Icons.NavArrow else Icons.Mic, label,
+            { if (destination != null) actions.continueRoute(destination) else actions.voiceNav() },
+            label = label, tint = Qs.Route,
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, wide: Boolean, chosen: String?, single: Boolean) {
     val appName = actions.navAppLabel() ?: stringResource(R.string.navigation)
     Row(verticalAlignment = Alignment.CenterVertically) {
         OpenAppChip(icon, Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
+        if (single && nav?.stop != null) {
+            Gap(10.dp)
+            StopRouteButton(nav.appLabel ?: appName, actions)
+        }
         Gap(10.dp)
         GlassButton(
             Icons.Mic, stringResource(R.string.voice_destination), actions::voiceNav,
@@ -562,6 +604,11 @@ private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, l
         )
         // The send-to-cluster button is off for now: on the car the app often lands on the wrong
         // display. ClusterProjection and DrawerActions.toggleNavOnCluster stay for when it returns.
+    }
+    // A route guided by another app than the chosen one: offer to carry it on in the chosen app instead of showing it.
+    if (nav != null && !listening && chosen != null && nav.packageName != chosen) {
+        RouteHandOff(nav, actions, appName)
+        return
     }
     // Without a route the whole middle is the mic; while listening it says so, route or not
     // (a new destination is being asked for).

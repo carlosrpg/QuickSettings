@@ -78,6 +78,10 @@
     <string name="nav_lanes">Carriles a tomar</string>
     <string name="voice_destination">Buscar un destino por voz</string>
     <string name="nav_use_app">Usar %1$s para navegar</string>
+    <string name="nav_stop">Detener la navegación en %1$s</string>
+    <string name="nav_route_in">Ruta en %1$s</string>
+    <string name="nav_continue_in">Continuar en %1$s</string>
+    <string name="nav_say_for">Di el destino para %1$s</string>
     <string name="tap_say_destination">Toca y di un destino</string>
     <string name="listening_ellipsis">Escuchando…</string>
 

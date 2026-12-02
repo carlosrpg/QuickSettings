@@ -79,6 +79,10 @@
     <string name="nav_lanes">Lanes to take</string>
     <string name="voice_destination">Voice search a destination</string>
     <string name="nav_use_app">Use %1$s for navigation</string>
+    <string name="nav_stop">Stop navigation in %1$s</string>
+    <string name="nav_route_in">Route in %1$s</string>
+    <string name="nav_continue_in">Continue in %1$s</string>
+    <string name="nav_say_for">Say the destination for %1$s</string>
     <string name="tap_say_destination">Tap and say a destination</string>
     <string name="listening_ellipsis">Listening…</string>
 

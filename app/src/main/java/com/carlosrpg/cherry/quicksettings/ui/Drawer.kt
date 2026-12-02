@@ -187,6 +187,17 @@ class DrawerActions(
     fun navAppLabel(): String? = NavStore.navPackage(context)?.let { AppInfo.label(context, it) }
     fun navAppIcon(): Bitmap? = NavStore.navPackage(context)?.let { AppInfo.icon(context, it) }
     fun navPackage(): String? = NavStore.navPackage(context)
+    fun stopRoute() {
+        NavStore.stopRoute()
+    }
+    fun routeDestination(nav: NavState): String? = NavStore.routeDestination(nav)
+    fun appLabel(pkg: String): String? = AppInfo.label(context, pkg)
+
+    /** The route on the card goes on in the chosen nav app: its destination is searched there, and the drawer closes. */
+    fun continueRoute(destination: String) {
+        voiceFor = WidgetType.NAVIGATION
+        closeIf(NavStore.searchDestination(context, destination), "navigation hand-off")
+    }
     fun navAppBackdrop(): Bitmap? = NavStore.navPackage(context)?.let { AppInfo.largeIcon(context, it) }
     fun navApps(): List<RecentApp> = NavStore.installedApps(context).map { RecentApp(it, AppInfo.label(context, it) ?: it, AppInfo.icon(context, it)) }
 
