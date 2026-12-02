@@ -7,12 +7,13 @@ class MapsDestinationTest {
     @Test
     fun `the destination is the part before the arrival`() {
         assertThat(mapsDestination("Aeroporto Internacional de San José - Chegada: 05:11 -8 GMT")).isEqualTo("Aeroporto Internacional de San José")
-        assertThat(mapsDestination("Rua Augusta · 14 min")).isEqualTo("Rua Augusta")
+        assertThat(mapsDestination("Rua Augusta · Arrival 17:40")).isEqualTo("Rua Augusta")
     }
 
     @Test
     fun `a line without a separator is not a destination`() {
         assertThat(mapsDestination("Toward Main St")).isNull()
+        assertThat(mapsDestination("R. Augusta - Consolação")).isNull()
         assertThat(mapsDestination(null)).isNull()
     }
 
@@ -22,5 +23,13 @@ class MapsDestinationTest {
         assertThat(isStopTitle("Exit navigation")).isTrue()
         assertThat(isStopTitle("Mute")).isFalse()
         assertThat(isStopTitle(null)).isFalse()
+    }
+
+    @Test
+    fun `the exit action is the one about navigation, never sharing or sound`() {
+        assertThat(stopIndex(listOf("Sair da navegação"))).isEqualTo(0)
+        assertThat(stopIndex(listOf("Stop sharing trip", "Exit navigation"))).isEqualTo(1)
+        assertThat(stopIndex(listOf("Parar áudio"))).isNull()
+        assertThat(stopIndex(listOf("Stop", "Quit"))).isNull()
     }
 }

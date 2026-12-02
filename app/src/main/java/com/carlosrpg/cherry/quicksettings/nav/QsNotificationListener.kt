@@ -55,6 +55,8 @@ object NavStore {
 
     internal fun publish(nav: NavState?) {
         nav?.let { lastNavPackage = it.packageName }
+        // A route ended: a destination sent before it says nothing about the next one.
+        if (nav == null && _state.value != null) lastSearch = null
         _state.value = nav
     }
 
@@ -138,7 +140,25 @@ object NavStore {
 
 /** The notification action that ends guidance, found by its title ("Exit navigation", "Sair da navegação"…). */
 internal fun stopAction(n: Notification): PendingIntent? =
-    n.actions?.firstOrNull { isStopTitle(it.title) }?.actionIntent
+    stopIndex(n.actions.orEmpty().map { it.title })?.let { n.actions[it].actionIntent }
+
+/**
+ * Which of a notification's action [titles] ends guidance: one naming navigation and a stop word first, else the
+ * only stop-worded one, never one about sharing or sound ("Stop sharing trip", "Parar áudio").
+ */
+internal fun stopIndex(titles: List<CharSequence?>): Int? {
+    val candidates = titles.indices.filter { isStopTitle(titles[it]) && !isOtherStop(titles[it]) }
+    return candidates.firstOrNull { NAV_WORDS.any { w -> w in titles[it].toString().lowercase() } }
+        ?: candidates.singleOrNull()
+}
+
+private fun isOtherStop(title: CharSequence?): Boolean {
+    val t = title?.toString()?.lowercase() ?: return false
+    return OTHER_WORDS.any { it in t }
+}
+
+private val NAV_WORDS = listOf("navig", "naveg", "route", "rota", "ruta", "itinéraire", "guid")
+private val OTHER_WORDS = listOf("shar", "compart", "partag", "audio", "áudio", "sound", "som ", "sonido", "son ", "mute", "voice", "voz", "voix")
 
 /** Words nav apps use on the action that ends a route, in the app's languages. */
 internal fun isStopTitle(title: CharSequence?): Boolean {
@@ -152,14 +172,18 @@ private val STOP_WORDS = listOf(
 )
 
 /**
- * The destination in Google Maps' guidance text, "<destination> - <arrival>" (or with " · "); null when the
- * text has no such separator, so a street line is never taken for a destination.
+ * The destination in Google Maps' guidance text, "<destination> - <arrival>" (or with " · "); null without such
+ * a separator followed by a time, so a street line is never taken for a destination.
  */
 internal fun mapsDestination(text: String?): String? {
     val line = text?.trim() ?: return null
     val cut = listOf(" - ", " · ").mapNotNull { sep -> line.indexOf(sep).takeIf { it > 0 } }.minOrNull() ?: return null
+    // Only "<destination> - <arrival time>": a street line such as "R. Augusta - Consolação" has no time after it.
+    if (!ARRIVAL_TIME.containsMatchIn(line.substring(cut))) return null
     return line.substring(0, cut).trim().takeIf { it.isNotEmpty() }
 }
+
+private val ARRIVAL_TIME = Regex("\\d{1,2}:\\d{2}")
 
 /**
  * Notification access serves two purposes: reading the navigation app's turn-by-turn

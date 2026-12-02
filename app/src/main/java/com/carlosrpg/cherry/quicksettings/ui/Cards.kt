@@ -17,6 +17,8 @@ import androidx.compose.animation.core.LinearEasing
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -502,51 +504,61 @@ fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: 
     val chosen = remember(navApp, nav?.packageName) { actions.navPackage() }
     val icon = remember(chosen) { actions.navAppIcon() }
     val backdrop = remember(chosen) { actions.navAppBackdrop() }
+    val navigation = stringResource(R.string.navigation)
+    val appName = remember(chosen) { actions.navAppLabel() } ?: navigation
     // Read once per drawer opening: a nav app installed meanwhile shows the next time.
     val apps = remember { actions.navApps() }
     Box(modifier.clip(RoundedCornerShape(24.dp))) {
         backdrop?.let { IconBackdrop(it, Modifier.matchParentSize()) }
         QsCard(
             Modifier.fillMaxSize(), onClick = actions::navToFront,
-            onClickLabel = stringResource(R.string.open_app, actions.navAppLabel() ?: stringResource(R.string.navigation)),
+            onClickLabel = stringResource(R.string.open_app, appName),
         ) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (apps.size > 1) NavAppRail(apps, chosen, nav?.packageName, if (wide) WIDE_BUTTON else Qs.TouchMin, actions::chooseNavApp)
-                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, wide, chosen) }
+                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, appName, wide, chosen) }
             }
         }
     }
 }
 
-/** The nav apps as a slim inset rail, as the media card's recent apps; a tap only picks one (bright border). */
+/**
+ * The nav apps as a slim inset rail, as the media card's recent apps; a tap only picks one (bright border). The icons
+ * spread over the card's height when they fit (big gaps, fewer misses) and scroll when there are more than fit.
+ */
 @Composable
-private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?, size: Dp, onChoose: (String) -> Unit) {
-    Column(
+private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?, size: Dp, onChoose: (String) -> Unit) =
+    BoxWithConstraints(
         Modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Color(0x38000000))
             .border(1.dp, Qs.Hairline, RoundedCornerShape(22.dp))
             // A near miss between icons does nothing, instead of opening the card's app.
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(horizontal = 6.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        // Spread over the card's height: big gaps between targets, fewer misses.
-        verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-        apps.forEach { app ->
-            Box {
-                RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
-                // A route in progress in this app: a small blue mark on its corner (display only).
-                if (app.packageName == guiding) {
-                    val routeIn = stringResource(R.string.nav_route_in, app.label)
-                    Box(
-                        Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(Qs.Route)
-                            .border(1.5.dp, Color(0xFF0B1018), CircleShape).semantics { contentDescription = routeIn },
-                        contentAlignment = Alignment.Center,
-                    ) { QsIcon(Icons.NavArrow, Color.White, 12.dp, filled = true) }
+        val fits = size * apps.size + RAIL_GAP * (apps.size - 1).coerceAtLeast(0) <= maxHeight
+        Column(
+            if (fits) Modifier.fillMaxHeight() else Modifier.verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (fits) Arrangement.SpaceEvenly else Arrangement.spacedBy(RAIL_GAP),
+        ) {
+            apps.forEach { app ->
+                Box {
+                    RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
+                    // A route in progress in this app: a small blue mark on its corner (display only).
+                    if (app.packageName == guiding) {
+                        val routeIn = stringResource(R.string.nav_route_in, app.label)
+                        Box(
+                            Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(Qs.Route)
+                                .border(1.5.dp, Color(0xFF0B1018), CircleShape).semantics { contentDescription = routeIn },
+                            contentAlignment = Alignment.Center,
+                        ) { QsIcon(Icons.NavArrow, Color.White, 12.dp, filled = true) }
+                    }
                 }
             }
         }
     }
-}
+
+private val RAIL_GAP = 8.dp
 
 /** Ends the route through the nav app's own "exit navigation" action: a small glass button with a red stop, in a corner. */
 @Composable
@@ -589,8 +601,9 @@ private fun ColumnScope.RouteHandOff(nav: NavState, actions: DrawerActions, appN
 }
 
 @Composable
-private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, wide: Boolean, chosen: String?) {
-    val appName = actions.navAppLabel() ?: stringResource(R.string.navigation)
+private fun ColumnScope.NavCardContent(
+    nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, appName: String, wide: Boolean, chosen: String?,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OpenAppChip(icon, Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
         Gap(10.dp)

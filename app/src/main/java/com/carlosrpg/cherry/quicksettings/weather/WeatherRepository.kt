@@ -108,6 +108,8 @@ class WeatherRepository(private val context: Context, private val scope: Corouti
             while (true) {
                 val problem = tryOnce() ?: return@launch
                 _state.value = _state.value.copy(problem = problem)
+                // Nothing to retry without a grant: the card's next showing (or its button) tries again.
+                if (problem == WeatherProblem.NO_PERMISSION) return@launch
                 Log.i(TAG, "weather try ${attempt + 1} failed: $problem")
                 delay(retryDelayMs(attempt++))
             }

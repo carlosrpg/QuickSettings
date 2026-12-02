@@ -389,7 +389,7 @@ class MediaRepository(
 
     /** Package names of the apps that had a media session lately, newest first; kept across restarts. */
     private val recentPrefs = context.getSharedPreferences("media", Context.MODE_PRIVATE)
-    private var recentPackages = recentPrefs.getString(KEY_RECENT, null)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+    private var recentPackages = recentPrefs.getString(KEY_RECENT, null)?.split(',')?.filter { it.isNotBlank() && it !in NOT_RECENT }.orEmpty()
 
     /** The apps with a session at the last read, so only a session that appears counts as new. */
     private var sessionPackages = emptySet<String>()
@@ -438,7 +438,8 @@ class MediaRepository(
     private fun openRadio(): Boolean {
         val radio = lastRadio ?: return false
         val media = carMedia?.takeIf { it.connected } ?: return false
-        scope.launch { media.open(radio) }
+        // A binder call that may never return: off the worker thread, as the reads and controls are.
+        scope.launch(Dispatchers.IO) { media.open(radio) }
         return true
     }
 

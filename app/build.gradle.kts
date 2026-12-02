@@ -52,7 +52,7 @@ android {
         buildConfigField("boolean", "USE_MOCK", useMock.toString())
         // Phone relay (relay/): its address only, from local.properties or CI's QS_RELAY_URL (an environment
         // name can't hold a dot there); no secret ships, each car proves itself with its own. None = LAN only.
-        buildConfigField("String", "RELAY_URL", "\"${(signingProp("qs.relayUrl") ?: System.getenv("QS_RELAY_URL")).orEmpty()}\"")
+        buildConfigField("String", "RELAY_URL", "\"${(signingProp("qs.relayUrl") ?: System.getenv("QS_RELAY_URL")).orEmpty().trim()}\"")
     }
     signingConfigs {
         create("release") {

@@ -77,4 +77,12 @@ class PhoneRegistryTest {
         assertThat(pair(r, allow = null, code = next.pin)).isEqualTo(PairResult.Refused("BAD_CODE"))
         assertThat(r.phones.value).hasSize(1)
     }
+
+    @Test
+    fun `a car upgraded from before the relay secret keeps one secret across restarts`() {
+        stored = """{"carId":"abcdefghi","phones":[]}"""
+        val first = registry().carSecret
+        assertThat(registry().carSecret).isEqualTo(first)
+        assertThat(registry().carId).isEqualTo("abcdefghi")
+    }
 }

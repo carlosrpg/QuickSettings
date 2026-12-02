@@ -55,9 +55,12 @@ class PhoneRegistry(
     init {
         val saved = load()?.let { runCatching { JSONObject(it) }.getOrNull() }
         carId = saved?.optString("carId")?.takeIf { it.isNotEmpty() } ?: randomId(9)
-        carSecret = saved?.optString("carSecret")?.takeIf { it.isNotEmpty() } ?: randomId(32)
+        val savedSecret = saved?.optString("carSecret")?.takeIf { it.isNotEmpty() }
+        carSecret = savedSecret ?: randomId(32)
         _phones = MutableStateFlow(saved?.optJSONArray("phones")?.let(::decode).orEmpty())
-        if (saved == null) persist()
+        // Saved at once, also on a car upgraded from before the secret: the relay binds the id to the first secret
+        // it sees, so a secret made again at the next start would lock the car out.
+        if (saved == null || savedSecret == null) persist()
     }
 
     /** A fresh code for the QR; any earlier one stops working. */

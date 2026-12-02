@@ -195,7 +195,6 @@ class DrawerActions(
 
     /** The route on the card goes on in the chosen nav app: its destination is searched there, and the drawer closes. */
     fun continueRoute(destination: String) {
-        voiceFor = WidgetType.NAVIGATION
         closeIf(NavStore.searchDestination(context, destination), "navigation hand-off")
     }
     fun navAppBackdrop(): Bitmap? = NavStore.navPackage(context)?.let { AppInfo.largeIcon(context, it) }
@@ -733,7 +732,8 @@ private fun OpenDrawer(
     val context = LocalContext.current
     val driverRight = remember(LocalConfiguration.current) { driverOnRight(context) }
     var showQr by remember { mutableStateOf(false) }
-    val phoneReady = config.phoneControl
+    val serverUp by PhoneLink.running.collectAsState()
+    val phoneReady = config.phoneControl && (PhoneLink.relayConfigured || serverUp)
     val qr = showQr && phoneReady
     Row(
         Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
