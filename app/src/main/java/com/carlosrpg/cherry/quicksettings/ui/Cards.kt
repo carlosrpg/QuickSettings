@@ -17,8 +17,6 @@ import androidx.compose.animation.core.LinearEasing
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -466,10 +464,12 @@ private fun RecentApps(apps: List<RecentApp>, onPlay: (String) -> Unit) {
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         QsIcon(Icons.History, Qs.Muted, 20.dp)
-        apps.forEach { RecentAppButton(it, MEDIA_BUTTON, onPlay) }
+        // The apps spread over the rest of the height: big gaps between targets, fewer misses.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+            apps.forEach { RecentAppButton(it, MEDIA_BUTTON, onPlay) }
+        }
     }
 }
 
@@ -526,10 +526,10 @@ private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?,
             .border(1.dp, Qs.Hairline, RoundedCornerShape(22.dp))
             // A near miss between icons does nothing, instead of opening the card's app.
             .pointerInput(Unit) { detectTapGestures { } }
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        // Spread over the card's height: big gaps between targets, fewer misses.
+        verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         apps.forEach { app ->
             Box {
