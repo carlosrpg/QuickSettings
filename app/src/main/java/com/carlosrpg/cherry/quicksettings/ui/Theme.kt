@@ -125,7 +125,7 @@ object Icons {
     const val Terminal = "M4 6h16v12H4zM7.5 10l2.5 2l-2.5 2M12.5 14.5h4"
     const val Power = "M12 4v8M7.6 6.6a7 7 0 1 0 8.8 0"
     const val SyncZones = "M4 9h13l-3.5-3.5M20 15H7l3.5 3.5"
-    const val Stop = "M8 8h8v8H8z"
+    const val Stop = "M7 7h10v10H7z"
     const val Refresh = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val Recirculate = "M18.5 9A7 7 0 1 0 19 13.5M19 4.5V9h-4.5"
     const val Collision = "M12 4L21 19H3ZM12 10v4M12 16.5h.01"
