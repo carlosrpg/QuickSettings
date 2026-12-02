@@ -665,7 +665,11 @@ private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, l
             Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(Qs.Hairline))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QsIcon(Icons.Pin, Qs.Muted, 18.dp)
-                QsText(nav.subText, 18.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                // Two lines: the row is as tall as the stop button anyway.
+                Text(
+                    nav.subText, Modifier.weight(1f), color = Qs.Text, fontSize = 16.sp, lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 if (stop) StopRouteButton(nav.appLabel ?: nav.packageName, actions)
             }
         } else if (stop) {
