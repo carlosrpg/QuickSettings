@@ -511,16 +511,20 @@ fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: 
             onClickLabel = stringResource(R.string.open_app, actions.navAppLabel() ?: stringResource(R.string.navigation)),
         ) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (apps.size > 1) NavAppRail(apps, chosen, nav?.takeIf { it.stop != null }?.packageName, if (wide) WIDE_BUTTON else Qs.TouchMin, actions)
-                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, wide, chosen, single = apps.size <= 1) }
+                if (apps.size > 1) NavAppRail(apps, chosen, if (wide) WIDE_BUTTON else Qs.TouchMin, actions::chooseNavApp)
+                Column(Modifier.weight(1f).fillMaxHeight()) { NavCardContent(nav, actions, listening, icon, wide, chosen) }
             }
+        }
+        // The chosen app guides a route it can end: a stop button in the card's bottom-right corner.
+        if (nav?.stop != null && !listening && nav.packageName == chosen) {
+            StopRouteButton(nav.appLabel ?: nav.packageName, actions, Modifier.align(Alignment.BottomEnd).padding(14.dp))
         }
     }
 }
 
 /** The nav apps as a slim inset rail, as the media card's recent apps; a tap only picks one (bright border). */
 @Composable
-private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?, size: Dp, actions: DrawerActions) {
+private fun NavAppRail(apps: List<RecentApp>, chosen: String?, size: Dp, onChoose: (String) -> Unit) {
     Column(
         Modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Color(0x38000000))
             .border(1.dp, Qs.Hairline, RoundedCornerShape(22.dp))
@@ -532,25 +536,21 @@ private fun NavAppRail(apps: List<RecentApp>, chosen: String?, guiding: String?,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         apps.forEach { app ->
-            Box {
-                RecentAppButton(app, size, actions::chooseNavApp, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
-                // The app guiding a route gets a small stop badge on its corner.
-                if (app.packageName == guiding) StopRouteButton(app.label, actions, Modifier.align(Alignment.BottomEnd))
-            }
+            RecentAppButton(app, size, onChoose, stringResource(R.string.nav_use_app, app.label), selected = app.packageName == chosen)
         }
     }
 }
 
-/** Ends the route through the nav app's own "exit navigation" action. Small and red: not tapped by accident. */
+/** Ends the route through the nav app's own "exit navigation" action. Small, red and in a corner: not tapped by accident. */
 @Composable
 private fun StopRouteButton(appName: String, actions: DrawerActions, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.nav_stop, appName)
     Box(
-        modifier.size(28.dp).clip(CircleShape).background(Color(0xFFE5484D)).border(1.5.dp, Color(0xFF0B1018), CircleShape)
+        modifier.size(36.dp).clip(CircleShape).background(Color(0xFFE5484D)).border(1.5.dp, Color(0xFF0B1018), CircleShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = actions::stopRoute)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    ) { QsIcon(Icons.Stop, Color.White, 16.dp, filled = true) }
+    ) { QsIcon(Icons.Stop, Color.White, 18.dp, filled = true) }
 }
 
 /** An app icon as the card's backdrop, covering it under a dark veil. */
@@ -589,14 +589,10 @@ private fun ColumnScope.RouteHandOff(nav: NavState, actions: DrawerActions, appN
 }
 
 @Composable
-private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, wide: Boolean, chosen: String?, single: Boolean) {
+private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, listening: Boolean, icon: Bitmap?, wide: Boolean, chosen: String?) {
     val appName = actions.navAppLabel() ?: stringResource(R.string.navigation)
     Row(verticalAlignment = Alignment.CenterVertically) {
         OpenAppChip(icon, Qs.Route, appName, actions::openNavApp, Modifier.weight(1f))
-        if (single && nav?.stop != null) {
-            Gap(10.dp)
-            StopRouteButton(nav.appLabel ?: appName, actions)
-        }
         Gap(10.dp)
         GlassButton(
             Icons.Mic, stringResource(R.string.voice_destination), actions::voiceNav,
@@ -676,7 +672,12 @@ private fun ColumnScope.NavCardContent(nav: NavState?, actions: DrawerActions, l
         }
         if (nav.subText != null) {
             Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(Qs.Hairline))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Room on the right for the stop button in the card's corner.
+            val stopShown = nav.stop != null && nav.packageName == chosen
+            Row(
+                Modifier.padding(end = if (stopShown) 40.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 QsIcon(Icons.Pin, Qs.Muted, 18.dp)
                 QsText(nav.subText, 18.sp, weight = FontWeight.Bold)
             }
