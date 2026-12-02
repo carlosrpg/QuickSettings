@@ -26,6 +26,8 @@ jobs:
       RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
       RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
       RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      # The phone relay's address (a repository variable, not a secret): read by both apps' builds.
+      qs.relayUrl: ${{ vars.RELAY_URL }}
 
     steps:
       - name: Check out repository

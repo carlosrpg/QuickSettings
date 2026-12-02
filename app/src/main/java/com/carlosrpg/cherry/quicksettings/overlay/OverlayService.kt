@@ -178,7 +178,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             app.settings.config.collectLatest {
                 config = it
                 if (!it.clusterMediaSync) app.clusterMedia.reset()
-                phones.setEnabled(it.phoneControl, it.relayUrl, it.relayKey)
+                phones.setEnabled(it.phoneControl, it.relayUrl)
                 kick.trySend(Unit)
                 updateEdge()
                 updateTopBar()

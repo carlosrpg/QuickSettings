@@ -96,10 +96,10 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         override fun onAvailable(network: Network) { relay?.wake() }
     }
 
-    private var relayConfig: Pair<String, String>? = null
+    private var relayConfig: String? = null
 
-    /** Server on or off; the relay runs with it whenever [relayUrl] and [relayKey] are set, restarted when they change. */
-    fun setEnabled(on: Boolean, relayUrl: String = "", relayKey: String = "") {
+    /** Server on or off; the relay runs with it whenever [relayUrl] is set, restarted when it changes. */
+    fun setEnabled(on: Boolean, relayUrl: String = "") {
         if (on && server == null) {
             server = PhoneServer(PhoneApi.PORT, { api.handle(it) }).takeIf { it.start() }
         } else if (!on) {
@@ -107,22 +107,22 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
             server = null
         }
         _running.value = server != null
-        val wanted = (relayUrl.trim() to relayKey.trim()).takeIf { on && it.first.isNotEmpty() && it.second.isNotEmpty() }
+        val wanted = relayUrl.trim().takeIf { on && it.isNotEmpty() }
         if (wanted != relayConfig) {
             setRelay(null)
             setRelay(wanted)
         }
     }
 
-    private fun setRelay(config: Pair<String, String>?) {
-        relayConfig = config
-        if (config != null && relay == null) {
-            val client = RelayClient(config.first, config.second, app.phones.carId) { api.handle(it, remote = true) }
+    private fun setRelay(url: String?) {
+        relayConfig = url
+        if (url != null && relay == null) {
+            val client = RelayClient(url, app.phones.carSecret, app.phones.carId) { api.handle(it, remote = true) }
             relay = client
             client.start()
             relayWatch = scope.launch { client.connected.collect { _relayConnected.value = it } }
             runCatching { connectivity?.registerDefaultNetworkCallback(networkBack) }
-        } else if (config == null && relay != null) {
+        } else if (url == null && relay != null) {
             relay?.stop()
             relay = null
             relayWatch?.cancel()

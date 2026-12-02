@@ -299,8 +299,7 @@
     <string name="phones_internet_on">Internet: conectado. Celulares pareados acessam o carro de qualquer lugar.</string>
     <string name="phones_internet_off">Internet: sem conexão. Os celulares acessam o carro só pelo Wi-Fi dele.</string>
     <string name="relay_url">Endereço do relay (https://…workers.dev)</string>
-    <string name="relay_key">Chave do relay</string>
-    <string name="relay_hint">Para acesso pela internet, informe o endereço e a chave do seu relay (relay/ no projeto). Até lá os celulares acessam o carro só pelo Wi-Fi dele.</string>
+    <string name="relay_hint">Para acesso pela internet, informe o endereço do seu relay (relay/ no projeto). Até lá os celulares acessam o carro só pelo Wi-Fi dele.</string>
     <string name="phones_relay_missing">Nenhum relay configurado em Configurações: este código funciona só no Wi-Fi do carro.</string>
     <string name="remote_assist">Assistência à condução pela internet</string>
     <string name="remote_assist_hint">Celulares pareados podem alterar a assistência fora do Wi-Fi do carro.</string>
