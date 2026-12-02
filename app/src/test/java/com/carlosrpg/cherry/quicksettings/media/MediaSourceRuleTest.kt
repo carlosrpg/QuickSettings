@@ -51,8 +51,14 @@ class MediaSourceRuleTest {
 
     @Test
     fun `the car's audio app opens on the band last played, or as usual after music`() {
-        assertThat(radioBand(CarMediaSource.RADIO, 9)).isEqualTo("fm")
-        assertThat(radioBand(CarMediaSource.RADIO, 10)).isEqualTo("am")
-        assertThat(radioBand(CarMediaSource.BLUETOOTH, 9)).isNull()
+        assertThat(radioType(CarMediaSource.RADIO, 9)).isEqualTo(9)
+        assertThat(radioType(CarMediaSource.RADIO, 10)).isEqualTo(10)
+        assertThat(radioType(CarMediaSource.RADIO, 8)).isEqualTo(9)
+        assertThat(radioType(CarMediaSource.BLUETOOTH, 9)).isNull()
+    }
+
+    @Test
+    fun `the car's video player is never a recent app`() {
+        assertThat(NOT_RECENT).contains("com.desaysv.videoapp")
     }
 }
