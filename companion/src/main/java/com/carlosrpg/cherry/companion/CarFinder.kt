@@ -27,8 +27,9 @@ class CarFinder(private val relayUrl: String) {
         lastHost?.let { host -> ping(lanUrl(host), carId)?.let { return Found(lanUrl(host), it, host) } }
         scan(carId)?.let { (host, id) -> return Found(lanUrl(host), id, host) }
         if (relayUrl.isNotEmpty() && carId != null) {
-            val base = "${relayUrl.trimEnd('/')}/c/$carId/"
-            // The relay answers for the car even when the car is offline; the page then says so.
+            // The car dials wss:// or https://; the phone always asks over https.
+            val base = "${relayUrl.replaceFirst(Regex("^ws"), "http").trimEnd('/')}/c/$carId/"
+            // Only while the car is connected: the relay forwards the page from the car and has none of its own.
             if (ping(base, carId, RELAY_TIMEOUT_MS) != null) return Found(base, carId, null)
         }
         return null
@@ -79,8 +80,10 @@ class CarFinder(private val relayUrl: String) {
 
         fun lanUrl(host: String) = "http://$host:$PORT/"
 
+        /** The car's id from a ping, or null: not a car, another car, or the relay saying the car isn't connected. */
         internal fun parsePing(body: String, carId: String?): String? {
             val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            if (!o.optBoolean("online", true)) return null
             val id = o.optString("carId").takeIf { it.isNotEmpty() } ?: return null
             return id.takeIf { carId == null || it == carId }
         }

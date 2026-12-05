@@ -500,14 +500,15 @@ private fun RecentAppButton(
  * saved choice: passed in so that picking one redraws the card at once.
  */
 @Composable
-fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: String?, modifier: Modifier = Modifier, wide: Boolean = false) {
+fun NavCard(nav: NavState?, actions: DrawerActions, listening: Boolean, navApp: String?, shown: Int, modifier: Modifier = Modifier, wide: Boolean = false) {
     val chosen = remember(navApp, nav?.packageName) { actions.navPackage() }
     val icon = remember(chosen) { actions.navAppIcon() }
     val backdrop = remember(chosen) { actions.navAppBackdrop() }
     val navigation = stringResource(R.string.navigation)
     val appName = remember(chosen) { actions.navAppLabel() } ?: navigation
-    // Read once per drawer opening: a nav app installed meanwhile shows the next time.
-    val apps = remember { actions.navApps() }
+    // Read once per showing ([shown]): the full drawer stays composed while hidden, so an app installed or
+    // uninstalled meanwhile shows or goes the next time it opens.
+    val apps = remember(shown) { actions.navApps() }
     Box(modifier.clip(RoundedCornerShape(24.dp))) {
         backdrop?.let { IconBackdrop(it, Modifier.matchParentSize()) }
         QsCard(
@@ -846,7 +847,7 @@ private fun AssistTile(on: Boolean?, icon: String, name: String, pill: String, @
 }
 
 @Composable
-fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modifier, wide: Boolean = false) = QsCard(modifier) {
+fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modifier, wide: Boolean = false, animate: Boolean = true) = QsCard(modifier) {
     // Landscape has no room for the header: A/C joins the other buttons below.
     if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CardLabel(stringResource(R.string.climate_driver), Modifier.weight(1f))
@@ -874,7 +875,7 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
         SeatAirflow(
             shownTemp, shownFan, airOn = car.climateOn != false,
             description = stringResource(R.string.desc_climate, shownTemp?.toString() ?: "--", shownFan?.toString() ?: "--"),
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight(), animate = animate,
         )
         Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
             ClimateButton(ClimateSwitch.SYNC, car.sync, Icons.SyncZones, stringResource(R.string.climate_sync), stringResource(R.string.climate_sync_short), actions)
@@ -923,14 +924,15 @@ private const val SEAT_ASPECT = 480f / 551f
  * temperature, its strength the fan. The ribbons run in under the body, which is drawn on top.
  */
 @Composable
-private fun SeatAirflow(temp: Int?, fan: Int?, airOn: Boolean, description: String, modifier: Modifier = Modifier) {
+private fun SeatAirflow(temp: Int?, fan: Int?, airOn: Boolean, description: String, modifier: Modifier = Modifier, animate: Boolean = true) {
     val level = fan?.takeIf { airOn && it in 1..AIRFLOW_BANDS.size }?.let { AIRFLOW_BANDS[it - 1] } ?: 0
     val color = Qs.tempColor(temp)
     BoxWithConstraints(modifier.semantics { contentDescription = description }) {
         // The seat keeps its shape: as tall as the box allows, unless the box is too narrow for that.
         val seatHeight = minOf(maxHeight * 0.96f, maxWidth / SEAT_ASPECT)
         val seatWidth = seatHeight * SEAT_ASPECT
-        if (level > 0) Airflow(level, color, seatWidth, seatHeight)
+        // Not while the drawer is hidden: its window stays composed, and the ribbons are a frame loop.
+        if (level > 0 && animate) Airflow(level, color, seatWidth, seatHeight)
         Image(
             painterResource(R.drawable.climate_seat), contentDescription = null,
             modifier = Modifier.align(Alignment.BottomEnd).width(seatWidth).height(seatHeight),

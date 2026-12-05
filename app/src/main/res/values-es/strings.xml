@@ -165,6 +165,8 @@
     <string name="cluster_auto_nav_hint">Cuando la app de navegación está en primer plano y empieza a guiar una ruta, la lleva al panel de instrumentos y cambia el panel a su vista de navegación. Una vez por ruta: tráela de vuelta desde el cajón y se queda.</string>
     <string name="cluster_dual_nav">Waze en las dos pantallas</string>
     <string name="cluster_dual_nav_hint">Cada vez que Waze pasa al primer plano, una segunda ventana de Waze muestra su mapa en el panel de instrumentos mientras Waze sigue en esta pantalla, para buscar y reportar; al cerrar Waze, el panel recupera su vista. Requiere el Waze modificado (com.carlosrpg.waze) y el acceso de paso de toques.</string>
+    <string name="hud_guidance">Próximo giro en el head-up display</string>
+    <string name="hud_guidance_hint">Mientras el Waze modificado (com.carlosrpg.waze) guía una ruta, envía el próximo giro, las distancias y la calle al head-up display. Escribe en el auto en cada actualización del giro. El head-up display se enciende en los ajustes del propio auto.</string>
     <string name="status_navigation">Navegación</string>
     <string name="status_no_route">sin ruta</string>
     <string name="status_version">Versión %1$s</string>
@@ -181,8 +183,8 @@
     <string name="top_bar">Barra de información arriba de la pantalla</string>
     <string name="top_bar_hint">Muestra multimedia, batería, combustible, regeneración y clima en la zona de la barra superior del auto, junto al reloj, y se hace a un lado mientras una app en pantalla completa como Android Auto oculta esa barra (requiere el acceso de accesibilidad). Desliza hacia abajo justo debajo de ella, incluso sobre una app en pantalla completa, para abrir el panel completo.</string>
     <string name="widgets">Widgets</string>
-    <string name="state_semi">Compacto</string>
-    <string name="state_open">Abierto</string>
+    <string name="state_semi">Lateral</string>
+    <string name="state_open">Superior</string>
     <string name="widgets_hint">Arrastra la manija para reordenar. Cada estado tiene su propia lista.</string>
     <string name="reorder">Reordenar %1$s</string>
     <string name="show_widget">Mostrar %1$s</string>

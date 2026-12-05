@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.carlosrpg.cherry.quicksettings.R
+import com.carlosrpg.cherry.quicksettings.overlay.TapRelayService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -134,6 +135,9 @@ class EngModeService : AccessibilityService() {
     fun monitorWifi() {
         val store = AutomationStore(this)
         if (!store.autoWifi || !store.wifiMonitor || step != Step.IDLE || handler.hasCallbacks(wifiAttempt)) return
+        // CarPlay or Android Auto in front: their own trigger (onAccessibilityEvent) already ran, with its cooldown. The
+        // monitor has none, so a client that can't come on beside a projection would open EngMode over it every beat.
+        if (TapRelayService.lastCentreScreen?.substringBefore('/') in PROJECTION_PKGS) return
         if (wifiOn(this) || !chosenDeviceConnected()) return
         armWifi("monitor", connected = true)
     }

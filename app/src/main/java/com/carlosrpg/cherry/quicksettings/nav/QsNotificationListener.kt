@@ -36,7 +36,24 @@ data class NavState(
     val lanes: Bitmap? = null,
     /** The notification's own "exit navigation" action, when it has one: the card's stop button sends it. */
     val stop: PendingIntent? = null,
+    /** The turn as data, which only the patched Waze sends (see [turnOf]); null from other apps. */
+    val turn: NavTurn? = null,
 )
+
+/** The next turn as numbers: [maneuver] is Waze's instruction name (TURN_LEFT, ROUNDABOUT_EXIT_RIGHT, ...). */
+data class NavTurn(val maneuver: String?, val turnMeters: Int?, val remainingMeters: Int?, val street: String?)
+
+/** The turn data the patched Waze puts in its notification's extras, or null when it has none. */
+internal fun turnOf(extras: android.os.Bundle): NavTurn? {
+    fun int(key: String) = if (extras.containsKey(key)) extras.getInt(key) else null
+    val turn = NavTurn(
+        extras.getString(TURN_EXTRA + "MANEUVER"), int(TURN_EXTRA + "TURN_METERS"),
+        int(TURN_EXTRA + "REMAINING_METERS"), extras.getString(TURN_EXTRA + "STREET"),
+    )
+    return turn.takeIf { it.maneuver != null || it.turnMeters != null }
+}
+
+private const val TURN_EXTRA = "com.carlosrpg.wazenotify."
 
 object NavStore {
     private val _state = MutableStateFlow<NavState?>(null)
@@ -272,6 +289,7 @@ class QsNotificationListener : NotificationListenerService() {
                 maneuver = arrow?.loadDrawable(this)?.toBitmap(MANEUVER_PX),
                 lanes = lanePicture(extras),
                 stop = stopAction(n),
+                turn = turnOf(extras),
             )
             // An instruction needs at least two texts (distance and street); one alone is a status line.
             custom != null && custom.first.size >= 2 -> NavState(

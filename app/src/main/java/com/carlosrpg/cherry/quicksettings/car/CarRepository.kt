@@ -12,6 +12,7 @@ import app.jconfig.carbus.carinfo.EnergyFlowIds
 import app.jconfig.carbus.carinfo.FcwLevel
 import app.jconfig.carbus.carinfo.ReadOnlyCounters
 import app.jconfig.carbus.carinfo.FanSpec
+import app.jconfig.carbus.carinfo.HudIds
 import app.jconfig.carbus.carinfo.NewEnergyIds
 import app.jconfig.carbus.carinfo.OutsideTempSpec
 import app.jconfig.carbus.carinfo.RangeCodec
@@ -414,6 +415,17 @@ class CarRepository(
             }
             delay(WRITE_SETTLE_MS)
             refresh()
+        }
+    }
+
+    /** Head-up display turn frames ([app.jconfig.carbus.carinfo.HudGuidance]), in order, between other bus calls. */
+    suspend fun sendHud(frames: List<IntArray>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                frames.forEach { bus.sendItemValues(VDEventCarInfo.MODULE_HUD, HudIds.ITEM_INTERCONNECT, it) }
+            } catch (e: LinkageError) {
+                // Vendor class mismatch on the device: nothing to show it on.
+            }
         }
     }
 
