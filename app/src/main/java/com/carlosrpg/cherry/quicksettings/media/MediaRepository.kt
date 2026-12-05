@@ -476,7 +476,8 @@ class MediaRepository(
 
     private fun recentApps(except: String?): List<RecentApp> = recentPackages.asSequence()
         .filter { it != except && it !in NOT_RECENT }
-        // Uninstalled since: label lookup fails.
+        // Uninstalled since: asked live, because AppInfo keeps a label once it has read it.
+        .filter { pkg -> runCatching { context.packageManager.getApplicationInfo(pkg, 0) }.isSuccess }
         .mapNotNull { pkg -> AppInfo.label(context, pkg)?.let { RecentApp(pkg, it, AppInfo.icon(context, pkg)) } }
         .take(RECENT_SHOWN)
         .toList()

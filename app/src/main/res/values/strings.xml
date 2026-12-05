@@ -166,6 +166,8 @@
     <string name="cluster_auto_nav_hint">When the navigation app is in front and starts guiding a route, moves it to the instrument cluster and switches the cluster to its navigation view. Once per route: bring it back from the drawer and it stays.</string>
     <string name="cluster_dual_nav">Waze on both screens</string>
     <string name="cluster_dual_nav_hint">Whenever Waze comes to the front, a second Waze window shows its map on the instrument cluster while Waze stays on this screen, for searching and reports; when Waze closes, the cluster gets its own view back. Needs the patched Waze (com.carlosrpg.waze) and the tap pass-through access.</string>
+    <string name="hud_guidance">Next turn on the head-up display</string>
+    <string name="hud_guidance_hint">While the patched Waze (com.carlosrpg.waze) guides a route, sends its next turn, the distances and the street to the head-up display. Writes to the car on every turn update. The head-up display itself is switched on in the car\'s own settings.</string>
     <string name="status_navigation">Navigation</string>
     <string name="status_no_route">no route</string>
     <string name="status_version">Version %1$s</string>
@@ -182,8 +184,8 @@
     <string name="top_bar">Info bar at the top of the screen</string>
     <string name="top_bar_hint">Shows media, battery, fuel, regeneration and climate in the car\'s top bar area, beside the clock, and steps aside while a full-screen app such as Android Auto hides that bar (this needs the accessibility access). Swipe down just below it, even over a full-screen app, to open the full drawer.</string>
     <string name="widgets">Widgets</string>
-    <string name="state_semi">Semi-open</string>
-    <string name="state_open">Open</string>
+    <string name="state_semi">Side</string>
+    <string name="state_open">Top</string>
     <string name="widgets_hint">Drag the handle to reorder. Each state keeps its own list.</string>
     <string name="reorder">Reorder %1$s</string>
     <string name="show_widget">Show %1$s</string>

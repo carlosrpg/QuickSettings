@@ -8,7 +8,8 @@ English, Brazilian Portuguese, Spanish and French.
 The car's own back gesture takes any swipe that starts within 30 px of the left or right screen
 edge, so the handle opens on touch. "Touch the edge handle to open" in settings (on by default)
 switches to swipe-only. With the info bar on, a pull down just below the car's top bar opens the
-full drawer, and **Two-finger swipe down** (off by default) opens it on the car's own
+full drawer (not over CarPlay: while it is in front the bar and its touch strip are off, so no
+CarPlay touch is held and passed on), and **Two-finger swipe down** (off by default) opens it on the car's own
 two-finger gesture, with no gesture app needed. A gesture app that launches QuickSettings by
 package opens the full drawer too.
 
@@ -22,7 +23,7 @@ Style: **Night Glass**, the approved styleguide.
 | Climate | Temperature × fan quadrant. Press and drag moves the marker: up/down temperature, left/right fan, set on release | The seat with airflow that follows temperature and fan, temperature and fan sliders set on release, and buttons that follow the car's state: climate on/off, automatic mode, zone sync, air recirculation and A/C. While the zones are split, the passenger temperature takes the top of the passenger-side slider column |
 | Car mode | Battery-mode glyph and regen bars. Press and drag: up/down battery mode, left/right regen | Two buttons that show the state as a symbol and step to the next on tap: battery mode (marker with bolt = Initial, light bulb = Smart, charging battery = Forced) and regeneration (a brake disc whose rim lights one, two or three arcs for Low, Medium, High); hold-target slider for Forced |
 | Autonomy | Battery ring (outer) and fuel ring (inner), electric km | Electric and fuel range, km and %, total |
-| Navigation | Next manoeuvre and distance; with no route, a tap starts a voice destination search | Nav app (tap to open it), next turn, street, ETA, voice destination. With **Navigation on the cluster** on (settings), a route starting in the nav app in front moves it to the instrument cluster, once per route |
+| Navigation | Next manoeuvre and distance; with no route, a tap starts a voice destination search | Nav app (tap to open it), next turn, street, ETA, voice destination. With **Navigation on the cluster** on (settings), a route starting in the nav app in front moves it to the instrument cluster, once per route. With **Next turn on the head-up display** on (off by default), the patched Waze's next turn, distances and street go to the head-up display (CarInfo HUD item 200, through jconfig-carbus `HudGuidance`; not yet confirmed on the car) |
 | Cluster (open drawer's header) | | Moves the app in front to the instrument cluster and switches the cluster to its navigation view, or brings it back (only on a car with a cluster display; needs the foreground-app grant below). The patched Waze (`com.carlosrpg.waze`) stays on the centre screen, for searching and reports, and a second Waze window shows its map on the cluster; bringing it back closes that window. With **Waze on both screens** on (settings, needs tap pass-through), that happens each time Waze comes to the front, and when Waze closes the cluster gets its own view back |
 | Assist | Emergency braking, auto hold, lane departure prevention (status) | Same, with On/Off, plus forward collision warning (a tap cycles Off, Near, Standard, Far; Off only below 10 km/h); tap a row to switch it. The car's own rules apply: ignition on, emergency braking only below 10 km/h, and a second tap to turn emergency braking or lane prevention off |
 

@@ -304,7 +304,7 @@ fun DrawerRoot(
     ) {
         when (mode) {
             DrawerMode.SEMI -> SemiDrawer(config, car, media, nav, actions, maxSemiHeight)
-            DrawerMode.OPEN -> OpenDrawer(config, car, media, nav, actions, listening, portrait, fromTop)
+            DrawerMode.OPEN -> OpenDrawer(config, car, media, nav, actions, listening, portrait, fromTop, shown)
         }
     }
 }
@@ -679,29 +679,32 @@ fun packRows(items: List<WidgetType>, columns: Int): List<List<WidgetType>> {
 
 /**
  * In the cards' place: the car's page as a QR code (a paired phone opens it, a new one pairs on it), over the
- * internet when a relay is set, else on the car's Wi-Fi. A tap goes back.
+ * internet while the car is connected to the relay, else on the car's Wi-Fi. A tap goes back.
  */
 @Composable
 private fun ColumnScope.PhoneQr(config: QsConfig, onClose: () -> Unit) {
     val online by PhoneLink.relayConnected.collectAsState()
+    val serverUp by PhoneLink.running.collectAsState()
     val carId = LocalContext.current.app.phones.carId
     val lan = remember { PhoneLink.lanAddresses().firstOrNull()?.let { "http://$it:${PhoneApi.PORT}/" } }
-    val page = if (PhoneLink.relayConfigured) PhoneLink.relayPage(carId) else lan
+    // Only an address that answers: the relay serves the page from the car, so only while the car is connected to it.
+    val page = if (online) PhoneLink.relayPage(carId) else lan?.takeIf { serverUp }
     Column(
         Modifier.weight(1f).fillMaxWidth().clickable(onClick = onClose),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         when {
-            page == null -> QsText(stringResource(R.string.phones_no_network), 16.sp, Qs.Warm)
-            PhoneLink.relayConfigured -> {
+            page == null -> QsText(stringResource(if (serverUp) R.string.phones_no_network else R.string.phones_port_busy), 16.sp, Qs.Warm)
+            online -> {
                 QrImage(page)
                 QsText(stringResource(R.string.phones_internet_address, page), 16.sp, Qs.TextSoft)
-                QsText(stringResource(if (online) R.string.phones_internet_on else R.string.phones_internet_off), 14.sp, if (online) Qs.TextSoft else Qs.Warm)
+                QsText(stringResource(R.string.phones_internet_on), 14.sp, Qs.TextSoft)
             }
             else -> {
                 QrImage(page)
                 QsText(stringResource(R.string.phones_address, page), 16.sp, Qs.TextSoft)
-                QsText(stringResource(R.string.phones_relay_missing), 14.sp, Qs.Muted)
+                if (PhoneLink.relayConfigured) QsText(stringResource(R.string.phones_internet_off), 14.sp, Qs.Warm)
+                else QsText(stringResource(R.string.phones_relay_missing), 14.sp, Qs.Muted)
             }
         }
     }
@@ -717,6 +720,7 @@ private fun OpenDrawer(
     listening: Boolean,
     portrait: Boolean,
     fromTop: Boolean,
+    shown: Int,
 ) {
     val shape = RoundedCornerShape(Qs.DrawerRadius)
     val columns = if (portrait) 2 else 4
@@ -731,7 +735,8 @@ private fun OpenDrawer(
     // driver's side (read from the head unit, see driverOnRight), volume on the other.
     val context = LocalContext.current
     val driverRight = remember(LocalConfiguration.current) { driverOnRight(context) }
-    var showQr by remember { mutableStateOf(false) }
+    // This window stays composed while hidden: each opening starts on the cards, not on a QR left showing.
+    var showQr by remember(shown) { mutableStateOf(false) }
     val serverUp by PhoneLink.running.collectAsState()
     val phoneReady = config.phoneControl && (PhoneLink.relayConfigured || serverUp)
     val qr = showQr && phoneReady
@@ -804,9 +809,9 @@ private fun OpenDrawer(
                         val wide = !portrait
                         when (type) {
                             WidgetType.MEDIA -> MediaCard(media, actions, listening && actions.voiceFor == WidgetType.MEDIA, m, wide)
-                            WidgetType.NAVIGATION -> NavCard(nav, actions, listening && actions.voiceFor == WidgetType.NAVIGATION, config.navApp, m, wide)
+                            WidgetType.NAVIGATION -> NavCard(nav, actions, listening && actions.voiceFor == WidgetType.NAVIGATION, config.navApp, shown, m, wide)
                             WidgetType.ASSIST -> AssistCard(car, actions, m, wide)
-                            WidgetType.CLIMATE -> ClimateCard(car, actions, m, wide)
+                            WidgetType.CLIMATE -> ClimateCard(car, actions, m, wide, animate = shown != 0)
                             WidgetType.CAR_MODE -> DriveEnergyCard(car, actions, m, wide)
                             WidgetType.AUTONOMY -> RangeCard(car, m)
                             WidgetType.WEATHER -> WeatherCard(actions.weather, m)

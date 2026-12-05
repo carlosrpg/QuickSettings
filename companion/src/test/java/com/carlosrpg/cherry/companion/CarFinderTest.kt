@@ -16,6 +16,14 @@ class CarFinderTest {
     }
 
     @Test
+    fun `given the relay's ping, then the car counts only while it is connected to the relay`() {
+        val online = """{"carId":"abc12345","online":true,"lastSeenMs":1,"path":"relay"}"""
+        val offline = """{"carId":"abc12345","online":false,"lastSeenMs":0,"path":"relay"}"""
+        assertThat(CarFinder.parsePing(online, "abc12345")).isEqualTo("abc12345")
+        assertThat(CarFinder.parsePing(offline, "abc12345")).isNull()
+    }
+
+    @Test
     fun `given the phone's address, then the scan covers the rest of its slash 24`() {
         val hosts = CarFinder.neighbours(byteArrayOf(192.toByte(), 168.toByte(), 43, 7))
         assertThat(hosts).hasSize(253)

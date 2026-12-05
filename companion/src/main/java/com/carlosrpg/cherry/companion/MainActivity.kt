@@ -11,7 +11,9 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Html
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.util.concurrent.Executors
@@ -63,6 +65,15 @@ class MainActivity : Activity() {
                     if (current != null && url.startsWith(current)) return false
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     return true
+                }
+
+                // A page that didn't load (the relay lost the car, no network) is not kept: the next check loads it again.
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                    if (request.isForMainFrame) main.post(::showSearching)
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) main.post(::showSearching)
                 }
             }
         }

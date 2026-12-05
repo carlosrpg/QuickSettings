@@ -1,5 +1,6 @@
 package com.carlosrpg.cherry.quicksettings.overlay
 
+import app.jconfig.carbus.carinfo.HudGuidance
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -56,6 +57,7 @@ import com.carlosrpg.cherry.quicksettings.ui.Ltr
 import com.carlosrpg.cherry.quicksettings.ui.TopBar
 import com.carlosrpg.cherry.quicksettings.media.EventRing
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
+import com.carlosrpg.cherry.quicksettings.nav.HudFeed
 import com.carlosrpg.cherry.quicksettings.phone.PhoneLink
 import com.carlosrpg.cherry.quicksettings.voice.VoiceInput
 import kotlinx.coroutines.CancellationException
@@ -65,11 +67,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
@@ -126,6 +130,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var fullScreenApp by mutableStateOf(false)
     /** A full-screen app has hidden the status bar and the bar stays: it draws on its own glass. */
     private var glassBar by mutableStateOf(false)
+    /** CarPlay has the centre screen: no top bar and no top strip, so none of its touches are held and passed on. */
+    private var carPlayFront = false
     private var mode by mutableStateOf<DrawerMode?>(null)
     private var closing by mutableStateOf(false)
     private var config by mutableStateOf(QsConfig())
@@ -219,6 +225,24 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 }
                 Log.i(TAG_CLUSTER, "route in $pkg: $result")
             }
+        }
+        lifecycleScope.launch {
+            // "Next turn on the head-up display" (setting): the patched Waze's turn data, as the display's frames.
+            val feed = HudFeed()
+            var stopAgain: Job? = null
+            combine(NavStore.state, app.settings.config) { nav, config -> nav?.turn?.takeIf { config.hudGuidance } }
+                .distinctUntilChanged()
+                .collect { turn ->
+                    val frames = feed.frames(turn)
+                    if (frames.isEmpty()) return@collect
+                    stopAgain?.cancel()
+                    app.car.sendHud(frames)
+                    // The stop frame goes twice, as a missed one would leave the last turn up.
+                    if (!feed.active) stopAgain = launch {
+                        delay(HudFeed.STOP_REPEAT_MS)
+                        if (!feed.active) app.car.sendHud(listOf(HudGuidance.STOP))
+                    }
+                }
         }
         lifecycleScope.launch {
             // "Waze on both screens" (setting): each time the patched Waze comes to the front on this screen, it gets
@@ -500,6 +524,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                             drawnMedia = media
                         }
                     } }
+                    visibility = if (fullScreenApp) View.INVISIBLE else View.VISIBLE
                 }.also { wm.addView(it, topBarParams()) }
                 kick.trySend(Unit)
             }
@@ -575,10 +600,15 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     private fun applyFullScreen(full: Boolean, foreground: String?) {
-        val hide = foreground in config.topBarHiddenApps || (full && !config.topBarOverFullScreen)
+        // Without usage access the app in front is unknown: the last screen the tap relay saw stands in.
+        val carPlay = (foreground ?: TapRelayService.lastCentreScreen?.substringBefore('/')) == CARPLAY
+        val hide = carPlay || foreground in config.topBarHiddenApps || (full && !config.topBarOverFullScreen)
         glassBar = full && !hide
-        if (hide != fullScreenApp) {
+        if (hide != fullScreenApp || carPlay != carPlayFront) {
             fullScreenApp = hide
+            carPlayFront = carPlay
+            // Nothing is drawn then, but an empty window is still a layer composited over the app's video every frame.
+            topBarView?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
             updateTopZone()
         }
     }
@@ -607,14 +637,15 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     /**
      * The swipe-down zone under the top bar: up whenever the bar is on and the drawer is closed.
      * It stays for full-screen apps too, where the bar itself steps aside, so the drawer can still
-     * be pulled down over Android Auto or a video.
+     * be pulled down over Android Auto or a video. Not over CarPlay, whose touches it would hold and pass on.
      */
     private fun updateTopZone() {
         // Without the tap relay a tap in the strip would be lost, so it waits for the relay.
-        val wanted = config.topPull && topBarView != null && mode == null && TapRelayService.bound.value
+        val wanted = config.topPull && topBarView != null && mode == null && TapRelayService.bound.value && !carPlayFront
         zoneState("top", when {
             !config.topPull -> "off (setting off)"
             topBarView == null -> "off (top bar off)"
+            carPlayFront -> "off (CarPlay in front)"
             mode != null -> "hidden (drawer ${mode?.name?.lowercase()})"
             !TapRelayService.bound.value -> "off (tap relay not bound)"
             relayPending -> "up, untouchable while a touch is passed on"
@@ -893,6 +924,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
 
     companion object {
         private const val CHANNEL_ID = "overlay"
+        private const val CARPLAY = "com.desaysv.vehicle.carplayapp"
         private const val NOTIFICATION_ID = 1
         private const val EDGE_WIDTH_DP = 36
         private const val EDGE_HEIGHT_FRACTION = 0.5f

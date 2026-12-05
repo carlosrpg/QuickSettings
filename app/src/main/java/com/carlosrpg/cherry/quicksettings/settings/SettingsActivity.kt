@@ -633,6 +633,9 @@ class SettingsActivity : ComponentActivity() {
         SwitchRow(R.string.cluster_dual_nav, R.string.cluster_dual_nav_hint, config.clusterDualNav) {
             app.settings.update { it.copy(clusterDualNav = !it.clusterDualNav) }
         }
+        SwitchRow(R.string.hud_guidance, R.string.hud_guidance_hint, config.hudGuidance) {
+            app.settings.update { it.copy(hudGuidance = !it.hudGuidance) }
+        }
     }
 
     /**
@@ -798,13 +801,14 @@ class SettingsActivity : ComponentActivity() {
 
     @Composable
     private fun WidgetsPanel(config: QsConfig) {
-        var chosen by remember { mutableIntStateOf(0) }
+        // The open drawer's order first: it is the one everybody sees.
+        var chosen by remember { mutableIntStateOf(1) }
         // Semi-open is reached only from the side handle: without it, only the open order matters.
         val semiReachable = handleShown(config)
         val tab = if (semiReachable) chosen else 1
         val tabs: (@Composable () -> Unit)? = if (!semiReachable) null else ({
             Segmented(
-                listOf(0, 1), tab, { stringResource(if (it == 0) R.string.state_semi else R.string.state_open) },
+                listOf(1, 0), tab, { stringResource(if (it == 0) R.string.state_semi else R.string.state_open) },
                 Qs.Text, { chosen = it }, Modifier.width(340.dp),
             )
         })

@@ -51,6 +51,8 @@ function sameDigest(a, b) {
   return a.length === b.length && crypto.subtle.timingSafeEqual(enc.encode(a), enc.encode(b));
 }
 
+const opened = ws => (ws.deserializeAttachment() || {}).connectedAt || 0;
+
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
@@ -72,7 +74,9 @@ export class Car extends DurableObject {
       const owner = await this.ctx.storage.get("secret");
       if (!owner) await this.ctx.storage.put("secret", digest);
       else if (!sameDigest(owner, digest)) return new Response("forbidden", { status: 403 });
-      for (const old of this.ctx.getWebSockets()) old.close(1012, "replaced");
+      for (const old of this.ctx.getWebSockets()) {
+        try { old.close(1012, "replaced"); } catch (e) { /* already closing: replaced before */ }
+      }
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment({ connectedAt: Date.now(), carId: url.searchParams.get("id") });
@@ -109,12 +113,16 @@ export class Car extends DurableObject {
     return new Response(r.status === 204 ? null : bytes, { status: r.status || 502, headers });
   }
 
-  /** The car's socket, if it is connected and pinged recently. */
+  /**
+   * The car's socket, if it is connected and pinged recently. The newest one: a socket it replaced can stay listed
+   * until its close completes, which takes long when the car dropped off the network without closing it.
+   */
   car() {
-    const ws = this.ctx.getWebSockets()[0];
+    let ws = null;
+    for (const s of this.ctx.getWebSockets()) if (!ws || opened(s) > opened(ws)) ws = s;
     if (!ws) return null;
     if (Date.now() - this.seen(ws) > ONLINE_MS) {
-      ws.close(1001, "silent");
+      try { ws.close(1001, "silent"); } catch (e) { /* already closing */ }
       return null;
     }
     return ws;
@@ -122,7 +130,7 @@ export class Car extends DurableObject {
 
   seen(ws) {
     const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws);
-    return Math.max(ping ? ping.getTime() : 0, (ws.deserializeAttachment() || {}).connectedAt || 0);
+    return Math.max(ping ? ping.getTime() : 0, opened(ws));
   }
 
   async webSocketMessage(ws, message) {

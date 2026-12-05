@@ -258,11 +258,19 @@ move one target.
   taps Allow. The relay waits 70 s for a pairing answer (15 s for anything else).
 - **Installable page.** The page carries a web app manifest and icons: Add to Home Screen on iOS
   opens it as an app. iOS gives that app its own storage, so pair inside it with the PIN.
-  Settings → Phones shows the page's internet address with a QR code.
+  Settings → Phones shows the page's internet address with a QR code. The drawer's phone button
+  shows that QR code only while the car is connected to the relay (the relay has no page of its
+  own), and the car's Wi-Fi address otherwise.
 - **Discovery** is the last address, then a scan of the phone's Wi-Fi and hotspot /24 networks
-  (`GET /api/ping`, 64 at a time), then the relay. No mDNS.
-- **Releases built by CI are LAN-only**: they carry no relay address or key. The phone app ships
-  with every release and on the Pages site (`latest/QSCompanion.apk`).
+  (`GET /api/ping`, 64 at a time), then the relay, only while its ping says the car is online. A
+  page that fails to load is dropped and loaded again at the next check (10 s). No mDNS.
+- **Releases built by CI carry the relay address** (repository variable `RELAY_URL`) in both apps
+  from v0.1.25; no key. A phone app built without it never tries the relay, so a phone that
+  installed QS Companion before v0.1.25 works only on the Wi-Fi until it is updated (its pairing
+  and car id stay). The phone app ships with every release and on the Pages site
+  (`latest/QSCompanion.apk`).
+- **The relay takes the newest car socket.** One the car replaced can stay listed until its close
+  completes, which takes long when the car dropped off the network without closing it.
 - **Page language** follows the phone; `?lang=en`, `?lang=pt`, `?lang=es` or `?lang=fr` overrides it.
 - **The app keeps the token** (`window.QsApp.getToken/setToken`) since the page's origin changes
   between the LAN address and the relay; a browser keeps it in `localStorage`.
