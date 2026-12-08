@@ -63,28 +63,6 @@ object Gemini {
 
     fun generate(key: String, model: String, body: JSONObject): JSONObject = call(key, "/${model.trim()}:generateContent", body)
 
-    /**
-     * An answer looked up on the web: one request with Google's own search tool (or, with [near], its maps tool
-     * around that latitude and longitude) and nothing else, so it works whatever the assistant's model can combine
-     * with its functions. Returns the answer's text. Throws [GeminiException] when the key's plan or the model
-     * does not offer the tool.
-     */
-    fun lookUp(key: String, model: String, question: String, near: Pair<Double, Double>? = null): String {
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", LOOK_UP))))
-            .put("contents", JSONArray().put(userText(question)))
-            .put("tools", JSONArray().put(JSONObject().put(if (near != null) "googleMaps" else "googleSearch", JSONObject())))
-        if (near != null) {
-            body.put("toolConfig", JSONObject().put("retrievalConfig", JSONObject().put("latLng", JSONObject().put("latitude", near.first).put("longitude", near.second))))
-        }
-        return text(content(call(key, "/${model.trim()}:generateContent", body, LOOK_UP_TIMEOUT_MS)))
-    }
-
-    private const val LOOK_UP_TIMEOUT_MS = 25_000
-    private const val LOOK_UP = "You look things up for a car's voice assistant, which will read your answer and tell the driver. " +
-        "Plain text, no markdown, as short as the facts allow. For places: up to six, one per line, each with its name, " +
-        "full address, distance from the user when you know it, rating, and whether it is open now. For anything else: the facts in at most five short lines."
-
     /** The models [key] may use for requests like the assistant's, newest names first. */
     fun models(key: String): List<String> = modelNames(call(key, "?pageSize=1000", null))
 

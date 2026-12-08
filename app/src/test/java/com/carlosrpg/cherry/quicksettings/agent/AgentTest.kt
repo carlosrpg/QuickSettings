@@ -168,6 +168,29 @@ class AgentTest {
     }
 
     @Test
+    fun `an MCP answer is found in plain JSON and in an event stream, and an error is thrown with its message`() {
+        assertThat(McpClient.answer("""{"jsonrpc":"2.0","id":3,"result":{"a":1}}""", 3).getInt("a")).isEqualTo(1)
+        val stream = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\n"
+        assertThat(McpClient.toolText(McpClient.answer(stream, 4))).isEqualTo("hello")
+        assertThat(runCatching { McpClient.answer("""{"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"unknown tool"}}""", 5) }.exceptionOrNull()).hasMessageThat().contains("unknown tool")
+        assertThat(runCatching { McpClient.answer(stream, 9) }.exceptionOrNull()).hasMessageThat().contains("no answer")
+        assertThat(runCatching { McpClient.toolText(JSONObject("""{"isError":true,"content":[{"type":"text","text":"rate limited"}]}""")) }.exceptionOrNull()).hasMessageThat().contains("rate limited")
+    }
+
+    @Test
+    fun `search answers are cut down to what a spoken reply needs`() {
+        val found = """{"id":"places.search","content":"{\"results\":[{\"name\":\"Kiichi\",\"address\":\"Av. Paulista, 2064\",\"distance_km\":0.47,\"rating\":\"excellent\",\"open_now\":true,\"opening_hours\":{\"monday\":[],\"tuesday\":[{\"opens\":\"12:00\",\"closes\":\"22:00\"}]}}]}"}"""
+        val place = places(found, "tuesday").getJSONObject(0)
+        assertThat(place.getString("name")).isEqualTo("Kiichi")
+        assertThat(place.getDouble("distanceKm")).isEqualTo(0.47)
+        assertThat(place.getString("hoursToday")).isEqualTo("12:00-22:00")
+        assertThat(places(found, "monday").getJSONObject(0).getString("hoursToday")).isEqualTo("closed")
+        assertThat(places("not json", "monday").getString(0)).isEqualTo("not json")
+        val pages = webPages("""{"results":[{"url":"https://a.example","title":"A","publish_date":null,"excerpts":["one","two"]}]}""")
+        assertThat(pages.getJSONObject(0).getString("text")).isEqualTo("one ... two")
+    }
+
+    @Test
     fun `the car's sound blocks are read as samples whatever their size`() {
         // Little-endian samples 1, 2, 3, 4, -2 in blocks of two, six and two bytes; then the recorder goes quiet.
         val blocks = ArrayDeque(listOf(byteArrayOf(1, 0), byteArrayOf(2, 0, 3, 0, 4, 0), byteArrayOf(-2, -1)))

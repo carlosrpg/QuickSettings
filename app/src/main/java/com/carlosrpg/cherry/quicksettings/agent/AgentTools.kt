@@ -107,14 +107,32 @@ class AgentTools(
         .put(tool("location", "Where the car is now: latitude, longitude, town, how old the fix is, and the speed."))
         .put(
             tool(
-                "search",
-                "Looks something up on the internet and returns the facts: places around the car or anywhere (restaurants, fuel, chargers, shops, with address, rating and opening hours), " +
-                    "news, weather elsewhere, prices, general knowledge. This is the way to find or compare things; the navigation app is only for driving to a place already chosen.",
+                "web_search",
+                "Searches the internet and returns the best pages with the passages that matter: news, sports results, prices, facts, reviews, anything you do not know or that may have changed.",
                 listOf(
-                    Param("query", "string", "What to look up, in plain words. Name the town or area when the driver named one."),
-                    Param("nearby", "boolean", "True when it is about places around the car: its position is added for you."),
+                    Param("question", "string", "What you want to find out, as one plain sentence."),
+                    Param("keywords", "string", "One to three short keyword searches (3 to 6 words each), separated by commas, in the language the answer is likely written in."),
+                ),
+                listOf("question", "keywords"),
+            )
+        )
+        .put(
+            tool(
+                "find_places",
+                "Finds places (restaurants, fuel, chargers, pharmacies, shops, hotels, a business by name) around the car, or in an area the driver named. Each comes with its address, distance, rating, phone and whether it is open now. " +
+                    "This is the way to look for places; the navigation app is only for driving to one already chosen.",
+                listOf(
+                    Param("query", "string", "What to find: a kind of place or a name, e.g. sushi, 24 hour pharmacy, fast charger."),
+                    Param("area", "string", "Only when the driver named somewhere else: a town, neighbourhood or address. Leave out to search around the car."),
+                    Param("open_now", "boolean", "Only places open right now."),
                 ),
                 listOf("query"),
+            )
+        )
+        .put(
+            tool(
+                "read_page", "Reads a web page and returns the parts of it that answer a question.",
+                listOf(Param("url", "string", "The page's address."), Param("question", "string", "What you want from the page.")), listOf("url"),
             )
         )
         .put(
@@ -202,7 +220,20 @@ class AgentTools(
                 .put("town", context.app.weather.townAt(fix.latitude, fix.longitude) ?: JSONObject.NULL)
                 .put("fixAgeSeconds", (System.currentTimeMillis() - fix.time) / 1000).put("speedKmh", if (fix.hasSpeed()) (fix.speed * 3.6f).toInt() else JSONObject.NULL)
         }
-        "search" -> search(a.optString("query").trim(), a.optBoolean("nearby"))
+        "web_search" -> {
+            val question = a.optString("question").trim()
+            if (question.isEmpty()) return fail("question missing")
+            val keywords = a.optString("keywords").split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_KEYWORD_SEARCHES).ifEmpty { listOf(question) }
+            online("web_search", JSONObject().put("objective", question).put("search_queries", JSONArray(keywords))) { JSONObject().put("ok", true).put("pages", webPages(it)) }
+        }
+        "find_places" -> findPlaces(a)
+        "read_page" -> {
+            val url = a.optString("url").trim()
+            if (!url.startsWith("http")) return fail("url missing")
+            val args = JSONObject().put("urls", JSONArray().put(url))
+            a.optString("question").trim().takeIf { it.isNotEmpty() }?.let { args.put("objective", it.take(MAX_OBJECTIVE)) }
+            online("web_fetch", args) { JSONObject().put("ok", true).put("text", it.take(MAX_PAGE_CHARS)) }
+        }
         "show_options" -> {
             val html = a.optString("html")
             if (html.isBlank()) return fail("html missing")
@@ -273,34 +304,28 @@ class AgentTools(
             .put("note", "nothing new is playing in this app yet (nowPlaying may still be the earlier track): if the screen lists results, press the first fitting one; if the screen already shows what was asked, say so; otherwise say what happened")
     }
 
-    /**
-     * A look-up with Google's search (or, around the car, its maps) through Gemini; around the car, plain search with
-     * the position in words is the second try. Gemini's free plan has neither tool (every model answers "quota
-     * exceeded", checked 2026-12): the key's project needs billing switched on, and the driver is told so.
-     */
-    private suspend fun search(query: String, nearby: Boolean): JSONObject {
+    private suspend fun findPlaces(a: JSONObject): JSONObject {
+        val query = a.optString("query").trim()
         if (query.isEmpty()) return fail("query missing")
-        val fix = if (nearby) context.app.weather.position() else null
-        if (nearby && fix == null) return fail("the car's position is not known: ask the driver for the town or area, then search again with it in the query and nearby false")
-        val near = fix?.let { it.latitude to it.longitude }
-        val town = near?.let { context.app.weather.townAt(it.first, it.second) }
-        return withContext(Dispatchers.IO) {
-            val key = store.apiKey
-            val models = modelsToTry(store.config.value).take(LOOK_UP_MODELS)
-            var refused: Exception? = null
-            for (maps in if (near != null) listOf(true, false) else listOf(false)) {
-                val question = if (near == null || maps) query else "$query. Near latitude ${near.first}, longitude ${near.second}${town?.let { " ($it)" }.orEmpty()}."
-                for (model in models) {
-                    try {
-                        return@withContext JSONObject().put("ok", true).put("answer", Gemini.lookUp(key, model, question, near.takeIf { maps }))
-                            .put("source", if (maps) "Google Maps" else "Google Search")
-                    } catch (e: java.io.IOException) {
-                        android.util.Log.i("QsAgent", "look-up refused by $model (${if (maps) "maps" else "search"}): ${(e as? GeminiException)?.status ?: ""} ${e.message?.take(MAX_ERROR)}")
-                        refused = e
-                    }
-                }
-            }
-            fail("search did not work (${refused?.message?.take(MAX_ERROR)}): tell the driver that looking things up needs a Gemini key with billing switched on, and offer to look in the navigation app instead; use it only on their yes")
+        val args = JSONObject().put("query", query).put("mode", "fast")
+        val area = a.optString("area").trim()
+        if (area.isNotEmpty()) args.put("location", area) else {
+            val fix = context.app.weather.position()
+                ?: return fail("the car's position is not known: ask the driver for the town or area, then search again with it as area")
+            args.put("latitude", fix.latitude).put("longitude", fix.longitude)
+        }
+        if (a.optBoolean("open_now")) args.put("open_now", true)
+        return online("search_vertical", JSONObject().put("id", "places.search").put("arguments", args)) {
+            JSONObject().put("ok", true).put("places", places(it, java.time.LocalDate.now().dayOfWeek.name.lowercase()))
+        }
+    }
+
+    /** One call of the search server ([SEARCH_SERVER]); its text goes through [shape]. A failure is told to the model as it is. */
+    private suspend fun online(tool: String, args: JSONObject, shape: (String) -> JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        try {
+            shape(searchServer.call(tool, args))
+        } catch (e: java.io.IOException) {
+            fail("the search service did not answer (${e.message?.take(MAX_ERROR)}): say that looking it up failed just now; do not make an answer up")
         }
     }
 
@@ -372,7 +397,9 @@ class AgentTools(
         const val PLAY_CHECK_MS = 1_500L
         const val PLAY_CHECKS = 8
         const val ITEM_SETTLE_MS = 700L
-        const val LOOK_UP_MODELS = 2
+        const val MAX_KEYWORD_SEARCHES = 3
+        const val MAX_OBJECTIVE = 200
+        const val MAX_PAGE_CHARS = 6_000
         const val MAX_ERROR = 160
         const val NO_SCREEN = "screen access is off: the driver must switch on the accessibility service \"QuickSettings tap pass-through\""
 
@@ -393,4 +420,44 @@ internal fun matchApp(name: String, apps: List<Pair<String, String>>): String? {
     return apps.firstOrNull { it.second == name.trim() }?.second
         ?: apps.firstOrNull { plain(it.first) == wanted }?.second
         ?: apps.firstOrNull { plain(it.first).contains(wanted) }?.second
+}
+
+/** Web search and place search for every session: Parallel's public MCP server, which needs no key for personal use. */
+private const val SEARCH_SERVER = "https://mcp.parallel.ai/mcp"
+private val searchServer = McpClient(SEARCH_SERVER)
+
+private const val MAX_PAGES = 4
+private const val MAX_PAGE_EXCERPT = 1_200
+private const val MAX_PLACES = 8
+private const val MAX_RAW = 4_000
+
+/** A web search's answer cut down to what a spoken reply needs: the first pages, each with its title, address, date and the start of its passages. */
+internal fun webPages(answer: String): JSONArray {
+    val results = runCatching { JSONObject(answer).optJSONArray("results") }.getOrNull() ?: return JSONArray().put(answer.take(MAX_RAW))
+    return JSONArray((0 until minOf(results.length(), MAX_PAGES)).mapNotNull(results::optJSONObject).map { page ->
+        val excerpts = page.optJSONArray("excerpts")
+        JSONObject().put("title", page.optString("title")).put("url", page.optString("url")).put("date", page.opt("publish_date") ?: JSONObject.NULL)
+            .put("text", (0 until (excerpts?.length() ?: 0)).joinToString(" ... ") { excerpts!!.optString(it) }.take(MAX_PAGE_EXCERPT))
+    })
+}
+
+/**
+ * A place search's answer cut down likewise: the nearest places with what the driver may ask about, and of the
+ * week's opening hours only [today]'s (the weekday in English, lower case).
+ */
+internal fun places(answer: String, today: String): JSONArray {
+    val results = runCatching {
+        val outer = JSONObject(answer)
+        // The server wraps the search's own JSON as a string under "content".
+        (outer.optString("content").takeIf { it.startsWith("{") }?.let(::JSONObject) ?: outer).optJSONArray("results")
+    }.getOrNull() ?: return JSONArray().put(answer.take(MAX_RAW))
+    val nearest = (0 until results.length()).mapNotNull(results::optJSONObject).sortedBy { it.optDouble("distance_km", Double.MAX_VALUE) }.take(MAX_PLACES)
+    return JSONArray(nearest.map { place ->
+        val hours = place.optJSONObject("opening_hours")?.optJSONArray(today)
+        JSONObject().put("name", place.optString("name")).put("address", place.optString("address"))
+            .put("distanceKm", place.opt("distance_km") ?: JSONObject.NULL).put("rating", place.opt("rating") ?: JSONObject.NULL)
+            .put("openNow", place.opt("open_now") ?: JSONObject.NULL).put("phone", place.opt("phone") ?: JSONObject.NULL)
+            .put("hoursToday", hours?.let { h -> (0 until h.length()).mapNotNull(h::optJSONObject).joinToString(", ") { "${it.optString("opens")}-${it.optString("closes")}" }.ifEmpty { "closed" } } ?: JSONObject.NULL)
+            .put("latitude", place.opt("latitude") ?: JSONObject.NULL).put("longitude", place.opt("longitude") ?: JSONObject.NULL)
+    })
 }
