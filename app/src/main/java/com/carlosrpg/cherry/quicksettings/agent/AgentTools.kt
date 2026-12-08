@@ -104,6 +104,19 @@ class AgentTools(
             )
         )
         .put(tool("press_key", "Presses back or home. Returns the new screen.", listOf(Param("key", "string", "back or home.")), listOf("key")))
+        .put(tool("location", "Where the car is now: latitude, longitude, town, how old the fix is, and the speed."))
+        .put(
+            tool(
+                "search",
+                "Looks something up on the internet and returns the facts: places around the car or anywhere (restaurants, fuel, chargers, shops, with address, rating and opening hours), " +
+                    "news, weather elsewhere, prices, general knowledge. This is the way to find or compare things; the navigation app is only for driving to a place already chosen.",
+                listOf(
+                    Param("query", "string", "What to look up, in plain words. Name the town or area when the driver named one."),
+                    Param("nearby", "boolean", "True when it is about places around the car: its position is added for you."),
+                ),
+                listOf("query"),
+            )
+        )
         .put(
             tool(
                 "show_options",
@@ -183,6 +196,13 @@ class AgentTools(
                 else -> false
             }
         }
+        "location" -> {
+            val fix = context.app.weather.position() ?: return fail("the car's position is not known: no location permission, or no fix yet")
+            JSONObject().put("ok", true).put("latitude", fix.latitude).put("longitude", fix.longitude)
+                .put("town", context.app.weather.townAt(fix.latitude, fix.longitude) ?: JSONObject.NULL)
+                .put("fixAgeSeconds", (System.currentTimeMillis() - fix.time) / 1000).put("speedKmh", if (fix.hasSpeed()) (fix.speed * 3.6f).toInt() else JSONObject.NULL)
+        }
+        "search" -> search(a.optString("query").trim(), a.optBoolean("nearby"))
         "show_options" -> {
             val html = a.optString("html")
             if (html.isBlank()) return fail("html missing")
@@ -253,6 +273,37 @@ class AgentTools(
             .put("note", "nothing new is playing in this app yet (nowPlaying may still be the earlier track): if the screen lists results, press the first fitting one; if the screen already shows what was asked, say so; otherwise say what happened")
     }
 
+    /**
+     * A look-up with Google's search (or, around the car, its maps) through Gemini; around the car, plain search with
+     * the position in words is the second try. Gemini's free plan has neither tool (every model answers "quota
+     * exceeded", checked 2026-12): the key's project needs billing switched on, and the driver is told so.
+     */
+    private suspend fun search(query: String, nearby: Boolean): JSONObject {
+        if (query.isEmpty()) return fail("query missing")
+        val fix = if (nearby) context.app.weather.position() else null
+        if (nearby && fix == null) return fail("the car's position is not known: ask the driver for the town or area, then search again with it in the query and nearby false")
+        val near = fix?.let { it.latitude to it.longitude }
+        val town = near?.let { context.app.weather.townAt(it.first, it.second) }
+        return withContext(Dispatchers.IO) {
+            val key = store.apiKey
+            val models = modelsToTry(store.config.value).take(LOOK_UP_MODELS)
+            var refused: Exception? = null
+            for (maps in if (near != null) listOf(true, false) else listOf(false)) {
+                val question = if (near == null || maps) query else "$query. Near latitude ${near.first}, longitude ${near.second}${town?.let { " ($it)" }.orEmpty()}."
+                for (model in models) {
+                    try {
+                        return@withContext JSONObject().put("ok", true).put("answer", Gemini.lookUp(key, model, question, near.takeIf { maps }))
+                            .put("source", if (maps) "Google Maps" else "Google Search")
+                    } catch (e: java.io.IOException) {
+                        android.util.Log.i("QsAgent", "look-up refused by $model (${if (maps) "maps" else "search"}): ${(e as? GeminiException)?.status ?: ""} ${e.message?.take(MAX_ERROR)}")
+                        refused = e
+                    }
+                }
+            }
+            fail("search did not work (${refused?.message?.take(MAX_ERROR)}): tell the driver that looking things up needs a Gemini key with billing switched on, and offer to look in the navigation app instead; use it only on their yes")
+        }
+    }
+
     private fun moduleOf(a: JSONObject): Int? = CarItemCatalog.modules[a.optString("module").trim().uppercase().removePrefix("MODULE_")]
 
     private suspend fun itemWrite(a: JSONObject): JSONObject {
@@ -321,6 +372,8 @@ class AgentTools(
         const val PLAY_CHECK_MS = 1_500L
         const val PLAY_CHECKS = 8
         const val ITEM_SETTLE_MS = 700L
+        const val LOOK_UP_MODELS = 2
+        const val MAX_ERROR = 160
         const val NO_SCREEN = "screen access is off: the driver must switch on the accessibility service \"QuickSettings tap pass-through\""
 
         /** The one argument each command takes, by the name the command table knows it. */
