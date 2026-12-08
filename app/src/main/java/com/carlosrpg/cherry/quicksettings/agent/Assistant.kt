@@ -118,7 +118,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 if (!micGranted()) throw SecurityException("microphone not granted")
                 val model = WakeWord.model(context)
                 val phrases = WakeWord.phrases(model, store.config.value.wakePhrase, defaults)
-                return WakeWord.hear(model to phrases, store.config.value.pauseMs) {
+                return WakeWord.hear(context, model to phrases, store.config.value.pauseMs) {
                     // Heard: from here on it behaves as any assistant does, the music gives way and the bar shows it listening.
                     focus = takeFocus(AudioAttributes.USAGE_ASSISTANT, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                     _state.value = AgentState(AgentPhase.LISTENING)
@@ -212,7 +212,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         _state.value = AgentState(AgentPhase.LISTENING)
         val focus = takeFocus(AudioAttributes.USAGE_ASSISTANT, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         return try {
-            WakeWord.hear(null, store.config.value.pauseMs)?.let(::spoken)
+            WakeWord.hear(context, null, store.config.value.pauseMs)?.let(::spoken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

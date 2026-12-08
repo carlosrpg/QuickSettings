@@ -136,20 +136,34 @@ object WakeWord {
      * same breath: the request may follow the phrase with no pause. The recognizer often notices the phrase only once
      * the whole sentence is over, so what is returned reaches back to where that sentence began, phrase included. The request ends at a pause of [pauseMs]. Holds the microphone
      * until then; cancel to let go of it. Throws when the microphone or the recognizer cannot be used.
+     *
+     * The sound comes from the car's own recorder where there is one ([CarMic]), so the microphone stays free for
+     * every other app; only without it is the microphone opened here. On a car that has the recorder but gets no
+     * sound from it, waiting for the wake phrase fails (and is tried again later) instead of holding the microphone
+     * for hours; a single request, a few seconds long, does open it.
      */
     @SuppressLint("MissingPermission") // the caller checks the microphone grant
-    suspend fun hear(wake: Pair<File, List<String>>?, pauseMs: Int, onWake: () -> Unit = {}): ShortArray? = withContext(Dispatchers.IO) {
+    suspend fun hear(context: Context, wake: Pair<File, List<String>>?, pauseMs: Int, onWake: () -> Unit = {}): ShortArray? = withContext(Dispatchers.IO) {
         val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val car = try {
+            CarMic.open(context)
+        } catch (e: IOException) {
+            if (wake != null) throw e
+            Log.i(TAG, "${e.message}: opening the microphone for this request")
+            null
+        }
         val detector = wake?.let { Detector(model(it.first), it.second) }
-        val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
+        val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
         try {
-            if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
-            record.startRecording()
+            if (record != null) {
+                if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
+                record.startRecording()
+            }
             var peak = 0
             var chunks = 0
             listen(detector, pauseMs, onWake) { buffer ->
                 ensureActive()
-                val n = record.read(buffer, 0, buffer.size)
+                val n = car?.read(buffer) ?: record!!.read(buffer, 0, buffer.size)
                 if (n < 0) throw IOException("the microphone stopped (error $n)")
                 // Every few seconds, how loud the microphone was: silence here means the system is withholding it.
                 for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
@@ -160,7 +174,8 @@ object WakeWord {
                 n
             }
         } finally {
-            record.release()
+            car?.close()
+            record?.release()
             detector?.close()
         }
     }

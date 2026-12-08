@@ -168,6 +168,20 @@ class AgentTest {
     }
 
     @Test
+    fun `the car's sound blocks are read as samples whatever their size`() {
+        // Little-endian samples 1, 2, 3, 4, -2 in blocks of two, six and two bytes; then the recorder goes quiet.
+        val blocks = ArrayDeque(listOf(byteArrayOf(1, 0), byteArrayOf(2, 0, 3, 0, 4, 0), byteArrayOf(-2, -1)))
+        val samples = CarMic.Samples { blocks.removeFirstOrNull() }
+        val two = ShortArray(2)
+        samples.read(two)
+        assertThat(two.toList()).containsExactly(1.toShort(), 2.toShort()).inOrder()
+        val three = ShortArray(3)
+        samples.read(three)
+        assertThat(three.toList()).containsExactly(3.toShort(), 4.toShort(), (-2).toShort()).inOrder()
+        assertThat(runCatching { samples.read(two) }.exceptionOrNull()).hasMessageThat().contains("quiet")
+    }
+
+    @Test
     fun `an answer reaches the car's voice without its control marks`() {
         assertThat(CarVoice.speakable("Pronto [p500] 22 graus.\n  Algo mais?")).isEqualTo("Pronto (p500) 22 graus. Algo mais?")
     }
