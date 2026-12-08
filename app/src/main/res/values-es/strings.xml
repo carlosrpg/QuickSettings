@@ -338,6 +338,8 @@
     <string name="top_bar_panel">Barra de información</string>
     <string name="top_bar_full_screen">Mostrar sobre apps en pantalla completa</string>
     <string name="top_bar_full_screen_hint">Mantiene la barra de información, sobre una franja de vidrio, cuando una app en pantalla completa oculta la barra del auto, en lugar de apartarse. Las apps de abajo nunca la muestran.</string>
+    <string name="hide_voice_avatar">Ocultar el avatar de voz</string>
+    <string name="hide_voice_avatar_hint">Quita la figura del asistente de voz del auto de la esquina superior izquierda. Vuelve con cada comando de voz y se oculta otra vez. La barra de estado sigue recibiendo los toques ahí. Sin ella, puedes reducir el margen izquierdo.</string>
     <string name="top_bar_hidden_apps">Ocultar siempre en estas apps</string>
     <string name="top_bar_hidden_none">Ninguna app</string>
     <string name="top_bar_hidden_choose">Elegir apps</string>

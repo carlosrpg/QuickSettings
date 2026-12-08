@@ -47,6 +47,8 @@ enum class Side { LEFT, RIGHT }
  * @property batteryKwh usable battery capacity: the car reports only the state of charge in %,
  *   so energy is that share of this. The firmware exposes no capacity an app can read.
  * @property tankLitres fuel tank size: the car reports the fuel level in % only.
+ * @property hideVoiceAvatar keep the car's voice avatar, the figure in the top-left corner, off the screen. It comes
+ *   back with each voice session, so it is hidden again whenever it shows. Off by default.
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
  */
 data class QsConfig(
@@ -76,6 +78,7 @@ data class QsConfig(
     val navApp: String? = null,
     val topBarStartDp: Int = DEFAULT_TOP_BAR_START_DP,
     val topBarEndDp: Int = DEFAULT_TOP_BAR_END_DP,
+    val hideVoiceAvatar: Boolean = false,
 )
 
 /** Clear of the J7's own status icons on the left and its clock and icons on the right. */
@@ -149,6 +152,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_NAV_APP, next.navApp)
             .putInt(KEY_TOP_BAR_START, next.topBarStartDp)
             .putInt(KEY_TOP_BAR_END, next.topBarEndDp)
+            .putBoolean(KEY_HIDE_VOICE_AVATAR, next.hideVoiceAvatar)
             .apply()
     }
 
@@ -187,6 +191,7 @@ class SettingsStore(context: Context) {
             navApp = prefs.getString(KEY_NAV_APP, null),
             topBarStartDp = prefs.getInt(KEY_TOP_BAR_START, DEFAULT_TOP_BAR_START_DP),
             topBarEndDp = prefs.getInt(KEY_TOP_BAR_END, DEFAULT_TOP_BAR_END_DP),
+            hideVoiceAvatar = prefs.getBoolean(KEY_HIDE_VOICE_AVATAR, false),
         )
     }
 
@@ -217,6 +222,7 @@ class SettingsStore(context: Context) {
         private const val KEY_NAV_APP = "nav_app"
         private const val KEY_TOP_BAR_START = "top_bar_start_dp"
         private const val KEY_TOP_BAR_END = "top_bar_end_dp"
+        private const val KEY_HIDE_VOICE_AVATAR = "hide_voice_avatar"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }
 

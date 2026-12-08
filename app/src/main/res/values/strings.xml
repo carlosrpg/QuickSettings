@@ -339,6 +339,8 @@
     <string name="top_bar_panel">Info bar</string>
     <string name="top_bar_full_screen">Show over full-screen apps</string>
     <string name="top_bar_full_screen_hint">Keep the info bar, on a glass strip, when a full-screen app hides the car\'s bar, instead of stepping aside. The apps below never show it.</string>
+    <string name="hide_voice_avatar">Hide the voice avatar</string>
+    <string name="hide_voice_avatar_hint">Keeps the car’s voice figure out of the top-left corner. It comes back after each voice command and is hidden again. The status bar still takes touches there. Once it is gone, you can lower the left margin.</string>
     <string name="top_bar_hidden_apps">Always hide in these apps</string>
     <string name="top_bar_hidden_none">No apps</string>
     <string name="top_bar_hidden_choose">Choose apps</string>

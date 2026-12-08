@@ -543,6 +543,9 @@ class SettingsActivity : ComponentActivity() {
         SwitchRow(R.string.top_bar_full_screen, R.string.top_bar_full_screen_hint, config.topBarOverFullScreen) {
             app.settings.update { it.copy(topBarOverFullScreen = !it.topBarOverFullScreen) }
         }
+        SwitchRow(R.string.hide_voice_avatar, R.string.hide_voice_avatar_hint, config.hideVoiceAvatar) {
+            app.settings.update { it.copy(hideVoiceAvatar = !it.hideVoiceAvatar) }
+        }
         QsText(stringResource(R.string.top_bar_hidden_apps), 16.sp, weight = FontWeight.SemiBold)
         val names = config.topBarHiddenApps.map { AppInfo.label(this@SettingsActivity, it) ?: it }.sortedBy { it.lowercase() }
         Text(names.ifEmpty { listOf(stringResource(R.string.top_bar_hidden_none)) }.joinToString(", "), color = Qs.Muted, fontSize = 13.sp)

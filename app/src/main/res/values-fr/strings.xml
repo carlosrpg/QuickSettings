@@ -338,6 +338,8 @@
     <string name="top_bar_panel">Barre d’infos</string>
     <string name="top_bar_full_screen">Afficher par-dessus les applications en plein écran</string>
     <string name="top_bar_full_screen_hint">Garde la barre d’infos, sur une bande de verre, quand une application en plein écran masque la barre de la voiture, au lieu de s’effacer. Les applications ci-dessous ne l’affichent jamais.</string>
+    <string name="hide_voice_avatar">Masquer l’avatar vocal</string>
+    <string name="hide_voice_avatar_hint">Retire la figurine de l’assistant vocal de la voiture du coin supérieur gauche. Elle revient à chaque commande vocale et est de nouveau masquée. La barre d’état reçoit toujours les touchers à cet endroit. Sans elle, vous pouvez réduire la marge gauche.</string>
     <string name="top_bar_hidden_apps">Toujours masquer dans ces applications</string>
     <string name="top_bar_hidden_none">Aucune application</string>
     <string name="top_bar_hidden_choose">Choisir des applications</string>

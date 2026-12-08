@@ -25,6 +25,7 @@ import com.carlosrpg.cherry.quicksettings.cluster.DualNavTrigger
 import com.carlosrpg.cherry.quicksettings.cluster.RouteStarts
 import android.provider.Settings
 import android.util.Log
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -296,6 +297,18 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                     app.cluster.clusterWindowGone(pkg)
                     Log.i(TAG_CLUSTER, "$pkg left the cluster: its view is given back")
                 }
+            }
+        }
+        lifecycleScope.launch {
+            // "Hide the voice avatar" (setting): the car's voice app puts its figure back after each voice session, so
+            // every window change (and beat, as a backup) checks for it and hides it again.
+            val keeper = AvatarKeeper()
+            merge(TapRelayService.windowEvents, ticks.map { }, app.settings.config.map { }).collect {
+                val on = app.settings.config.value.hideVoiceAvatar
+                val shown = if (on) TapRelayService.instance?.hasWindowOf(VoiceAvatar.PACKAGE, Display.DEFAULT_DISPLAY) else false
+                val send = keeper.check(on, shown, SystemClock.elapsedRealtime()) ?: return@collect
+                val sent = withContext(app.workerDispatcher) { VoiceAvatar.send(this@OverlayService, send == AvatarKeeper.Send.SHOW) }
+                Log.i("QsVoiceAvatar", "${send.name.lowercase()} ${if (sent) "sent" else "refused"}")
             }
         }
         // Full screen follows window changes as they happen; the heartbeat only backs this up.
