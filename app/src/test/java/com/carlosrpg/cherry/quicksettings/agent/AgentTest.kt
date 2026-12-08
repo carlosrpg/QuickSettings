@@ -166,4 +166,9 @@ class AgentTest {
         assertThat(part.getString("mimeType")).isEqualTo("audio/wav")
         assertThat(java.util.Base64.getDecoder().decode(part.getString("data"))).isEqualTo(wav)
     }
+
+    @Test
+    fun `an answer reaches the car's voice without its control marks`() {
+        assertThat(CarVoice.speakable("Pronto [p500] 22 graus.\n  Algo mais?")).isEqualTo("Pronto (p500) 22 graus. Algo mais?")
+    }
 }

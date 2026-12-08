@@ -61,6 +61,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private val audio = context.getSystemService(AudioManager::class.java)
     private val panel = OptionsPanel(context)
     private var job: Job? = null
+    private val carVoice = CarVoice(context)
     private var tts: TextToSpeech? = null
     private val ttsReady = CompletableDeferred<Boolean>()
 
@@ -89,6 +90,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         panel.hide()
         _state.value = AgentState()
         tts?.shutdown()
+        carVoice.release()
     }
 
     private fun restart(startNow: Boolean, first: JSONObject? = null) {
@@ -301,6 +303,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private suspend fun say(text: String) {
         _state.value = AgentState(AgentPhase.SPEAKING, text)
         val usage = VOICE_USAGE[store.config.value.voice] ?: AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+        // The car's own voice first: this head unit has no Android text-to-speech engine. It takes audio focus itself.
+        if (carVoice.say(text, usage)) return
         val engine = voice(usage) ?: return delay((text.length * READ_MS_PER_CHAR).coerceAtLeast(MIN_READ_MS))
         // Asked for as a navigation app asks before a turn instruction: the car lowers the music and lets the voice's channel through.
         val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
