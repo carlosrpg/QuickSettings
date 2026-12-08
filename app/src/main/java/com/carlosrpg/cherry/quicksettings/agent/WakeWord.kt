@@ -1,0 +1,400 @@
+package com.carlosrpg.cherry.quicksettings.agent
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vosk.LibVosk
+import org.vosk.LogLevel
+import org.vosk.Model
+import org.vosk.Recognizer
+
+/**
+ * The wake phrase's speech model, for the settings panel: being fetched ([progress] 0..1), failed, or ready.
+ * [unknownWords]: words of the driver's own phrase the model does not know; a phrase with one can never be heard.
+ */
+data class WakeStatus(val progress: Float? = null, val error: String? = null, val ready: Boolean = false, val unknownWords: List<String> = emptyList())
+
+/**
+ * Hears the wake phrase on the car itself. The microphone is read directly, which takes no audio focus (music
+ * keeps playing, nothing beeps), and an offline recognizer that knows only the wake phrases says when one was
+ * spoken. Nothing leaves the car while it listens. The recognizer's model for the system language (30 to 45 MB)
+ * is downloaded once, the first time the wake phrase is switched on.
+ */
+object WakeWord {
+    private const val TAG = "QsWake"
+    private const val RATE = 16_000
+    /** 100 ms of sound per read: the phrase is noticed within a moment of being said. */
+    private const val CHUNK = RATE / 10
+    private const val CHUNK_MS = 100
+    /** Chunks the recognizer's running text trails the sound by, at most. */
+    private const val PARTIAL_LAG = 8
+    private const val SITE = "https://alphacephei.com/vosk/models/"
+    private const val UNKNOWN = "[unk]"
+    private const val LEVEL_EVERY = 50
+    private const val WAV_HEADER = 44
+    /** Speech is brought up to about a quarter of full scale, by at most [MAX_GAIN]. */
+    private const val TARGET_LEVEL = 8_000f
+    private const val MAX_GAIN = 30f
+    /** Per 100 ms chunk: the level falls to a third in about a second of quiet. */
+    private const val LEVEL_DECAY = 0.9f
+    /** Chunks (100 ms each) a phrase must stand in the running result before it counts without the utterance having ended. */
+    private const val HOLD_CHUNKS = 4
+    /** Real phrases scored 0.86 and up on the test recordings; a forced fit of other speech scores far lower. */
+    private const val MIN_CONFIDENCE = 0.6
+
+    /** The small models, by language; English for every other system language. */
+    private val MODELS = mapOf(
+        "en" to "vosk-model-small-en-us-0.15", "pt" to "vosk-model-small-pt-0.3",
+        "es" to "vosk-model-small-es-0.42", "fr" to "vosk-model-small-fr-0.22",
+    )
+
+    private val _status = MutableStateFlow(WakeStatus())
+    val status: StateFlow<WakeStatus> = _status.asStateFlow()
+
+    private var loaded: Pair<String, Model>? = null
+
+    fun failed(e: Throwable) {
+        Log.w(TAG, "wake phrase unavailable", e)
+        _status.value = WakeStatus(error = e.message ?: e.javaClass.simpleName)
+    }
+
+    /** The unpacked model for the system language; downloaded first when it is not on the car yet. */
+    suspend fun model(context: Context): File = withContext(Dispatchers.IO) {
+        val name = MODELS[Locale.getDefault().language] ?: MODELS.getValue("en")
+        val root = File(context.filesDir, "vosk")
+        val dir = File(root, name)
+        if (!dir.isDirectory) {
+            val staging = File(root, "$name.part").apply { deleteRecursively(); mkdirs() }
+            download(name, staging) { _status.value = WakeStatus(progress = it) }
+            if (!staging.renameTo(dir)) throw IOException("could not store the voice model")
+            // An older language's model is of no more use.
+            root.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
+        }
+        _status.value = WakeStatus(ready = true)
+        dir
+    }
+
+    /** Unpacks `<name>.zip` from the model site into [into], without the archive's top folder. */
+    private suspend fun download(name: String, into: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        val connection = URL("$SITE$name.zip").openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            if (connection.responseCode != 200) throw IOException("voice model download: HTTP ${connection.responseCode}")
+            val total = connection.contentLengthLong.coerceAtLeast(1)
+            var read = 0L
+            val counted = object : java.io.FilterInputStream(connection.inputStream) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also {
+                    if (it > 0) { read += it; onProgress((read.toFloat() / total).coerceAtMost(1f)) }
+                }
+            }
+            ZipInputStream(counted.buffered()).use { zip ->
+                val base = into.canonicalPath + File.separator
+                while (true) {
+                    ensureActive()
+                    val entry = zip.nextEntry ?: break
+                    val target = File(into, entry.name.substringAfter('/'))
+                    // An entry must not climb out of the model's folder.
+                    if (!(target.canonicalPath + File.separator).startsWith(base)) throw IOException("bad entry in the voice model: ${entry.name}")
+                    if (entry.isDirectory) target.mkdirs() else {
+                        target.parentFile?.mkdirs()
+                        target.outputStream().use { zip.copyTo(it) }
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun model(modelDir: File): Model = loaded?.takeIf { it.first == modelDir.path }?.second ?: run {
+        LibVosk.setLogLevel(LogLevel.WARNINGS)
+        loaded?.second?.close()
+        Model(modelDir.path).also { loaded = modelDir.path to it }
+    }
+
+    /**
+     * One spoken request, as 16 kHz mono samples; null when nobody spoke. With [wake] (the model and its phrases)
+     * it first waits, for as long as it takes, until a phrase is said, calls [onWake], and goes on recording in the
+     * same breath: the request may follow the phrase with no pause. The recognizer often notices the phrase only once
+     * the whole sentence is over, so what is returned reaches back to where that sentence began, phrase included. The request ends at a pause of [pauseMs]. Holds the microphone
+     * until then; cancel to let go of it. Throws when the microphone or the recognizer cannot be used.
+     */
+    @SuppressLint("MissingPermission") // the caller checks the microphone grant
+    suspend fun hear(wake: Pair<File, List<String>>?, pauseMs: Int, onWake: () -> Unit = {}): ShortArray? = withContext(Dispatchers.IO) {
+        val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val detector = wake?.let { Detector(model(it.first), it.second) }
+        val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
+        try {
+            if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
+            record.startRecording()
+            var peak = 0
+            var chunks = 0
+            listen(detector, pauseMs, onWake) { buffer ->
+                ensureActive()
+                val n = record.read(buffer, 0, buffer.size)
+                if (n < 0) throw IOException("the microphone stopped (error $n)")
+                // Every few seconds, how loud the microphone was: silence here means the system is withholding it.
+                for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
+                if (++chunks % LEVEL_EVERY == 0) {
+                    Log.d(TAG, "listening, loudest sample $peak of 32767")
+                    peak = 0
+                }
+                n
+            }
+        } finally {
+            record.release()
+            detector?.close()
+        }
+    }
+
+    /**
+     * Runs a 16 kHz mono 16-bit WAV file through [hear] as if it were the microphone (quiet follows its end) and
+     * returns what would have been sent on. For testing with recordings, away from speakers and rooms.
+     */
+    suspend fun hearIn(wake: Pair<File, List<String>>?, pauseMs: Int, wav: File): ShortArray? = withContext(Dispatchers.IO) {
+        val bytes = wav.readBytes().drop(WAV_HEADER).toByteArray()
+        val samples = ShortArray(bytes.size / 2) { ((bytes[2 * it + 1].toInt() shl 8) or (bytes[2 * it].toInt() and 0xFF)).toShort() }
+        var at = 0
+        val detector = wake?.let { Detector(model(it.first), it.second) }
+        try {
+            listen(detector, pauseMs, {}) { buffer ->
+                // Past the file's end: a minute of quiet, then nothing more to wait for.
+                if (at > samples.size + RATE * 60) throw IOException("the phrase is not in the recording")
+                for (i in buffer.indices) buffer[i] = samples.getOrElse(at + i) { 0 }
+                at += buffer.size
+                buffer.size
+            }
+        } finally {
+            detector?.close()
+        }
+    }
+
+    /** The loop behind [hear]: [read] fills a chunk and says how many samples it gave. */
+    private fun listen(detector: Detector?, pauseMs: Int, onWake: () -> Unit, read: (ShortArray) -> Int): ShortArray? {
+        val ear = Ear(pauseMs / CHUNK_MS)
+        var waiting = detector != null
+        if (!waiting) ear.begin()
+        val buffer = ShortArray(CHUNK)
+        while (true) {
+            val n = read(buffer)
+            if (n == 0) continue
+            val done = ear.feed(buffer.copyOf(n))
+            if (waiting) {
+                // The detector turns the sound up in place, which is why the ear got its own copy first.
+                if (detector!!.feed(buffer, n)) {
+                    waiting = false
+                    ear.begin(detector.utterance + PARTIAL_LAG, spoken = detector.trailing, complete = detector.trailing && detector.ended)
+                    onWake()
+                }
+            } else if (done != null) return if (done) ear.audio() else null
+        }
+    }
+
+    /** [samples] as a WAV file's bytes. */
+    fun wav(samples: ShortArray): ByteArray {
+        val out = java.nio.ByteBuffer.allocate(WAV_HEADER + samples.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        out.put("RIFF".toByteArray()).putInt(36 + samples.size * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+            .putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(samples.size * 2)
+        samples.forEach { out.putShort(it) }
+        return out.array()
+    }
+
+    /**
+     * Decides where a spoken request ends. It is fed every 100 ms chunk from the moment the microphone opens, so
+     * it knows how loud the cabin is on its own (the quietest recent chunk, creeping up slowly); a chunk well above
+     * that is speech. From [begin] on the sound is kept, with as many of the chunks before it as asked (the sentence
+     * the wake phrase came in), and [feed] answers:
+     * true once speech was followed by [pauseChunks] of quiet (or the request ran to [MAX_CHUNKS]), false when
+     * nobody spoke for [NO_SPEECH_CHUNKS], null to go on.
+     */
+    internal class Ear(private val pauseChunks: Int) {
+        private val recent = ArrayDeque<ShortArray>()
+        private val taken = ArrayList<ShortArray>()
+        private var capturing = false
+        private var floor = -1f
+        private var spoken = false
+        private var quiet = 0
+        private var fresh = 0
+        private var grace = 0
+
+        /**
+         * Starts keeping the sound, with the last [keep] chunks already heard. [spoken]: the request has begun in
+         * those (words followed the wake phrase); [complete]: and its sentence is over, so only more speech right
+         * now keeps the microphone open. After a wake phrase with nothing behind it, music was playing until now and
+         * takes a moment to stop, so the first chunks do not count as speech.
+         */
+        fun begin(keep: Int = 0, spoken: Boolean = false, complete: Boolean = false) {
+            capturing = true
+            taken += recent.takeLast(keep)
+            recent.clear()
+            this.spoken = spoken
+            if (complete) quiet = pauseChunks
+            grace = if (keep > 0 && !spoken) GRACE_CHUNKS else 0
+        }
+
+        fun feed(chunk: ShortArray): Boolean? {
+            var sum = 0.0
+            for (v in chunk) sum += v.toDouble() * v
+            val rms = kotlin.math.sqrt(sum / chunk.size).toFloat()
+            floor = if (floor < 0 || rms < floor) rms else floor * FLOOR_RISE
+            if (!capturing) {
+                recent.addLast(chunk)
+                if (recent.size > PRE_ROLL) recent.removeFirst()
+                return null
+            }
+            taken += chunk
+            fresh++
+            if (fresh > grace && rms > maxOf(floor * SPEECH_RATIO, MIN_SPEECH)) {
+                spoken = true
+                quiet = 0
+            } else quiet++
+            return when {
+                spoken && quiet >= pauseChunks -> true
+                fresh >= MAX_CHUNKS -> spoken
+                !spoken && fresh >= NO_SPEECH_CHUNKS -> false
+                else -> null
+            }
+        }
+
+        fun audio(): ShortArray {
+            val out = ShortArray(taken.sumOf { it.size })
+            var at = 0
+            taken.forEach { it.copyInto(out, at); at += it.size }
+            return out
+        }
+
+        private companion object {
+            /** Eight seconds: longer than a wake phrase with its request. */
+            const val PRE_ROLL = 80
+            const val GRACE_CHUNKS = 4
+            const val MAX_CHUNKS = 150
+            const val NO_SPEECH_CHUNKS = 60
+            /** Speech stands at least this far above the cabin's own noise, and above near-silence. */
+            const val SPEECH_RATIO = 2.5f
+            const val MIN_SPEECH = 60f
+            /** Per chunk: the noise estimate doubles in about fifteen seconds of unbroken sound, and drops at once in a gap. */
+            const val FLOOR_RISE = 1.005f
+        }
+    }
+
+    /**
+     * Sound in, "the phrase was said" out. A recognizer that knows only a handful of words listens: the wake
+     * phrases, each of their words on its own, and "anything else". The lone words are decoys: with only the
+     * whole phrase to choose from, it bends similar speech onto it ("comprei um carro" became "olá carro"); with
+     * "carro" alone on offer it takes that instead. A phrase counts once the recognizer has finished the
+     * utterance (or held the phrase for [HOLD_CHUNKS] with more speech following) and is confident enough of
+     * each of its words. Quiet speech is turned up first, since the microphone's level differs a lot between
+     * cars and seats.
+     */
+    internal class Detector(model: Model, phrases: List<String>) : AutoCloseable {
+        private val wanted = phrases.map(::plain)
+        private val spotter = Recognizer(model, RATE.toFloat(), JSONArray((phrases.map { it.lowercase() } + phrases.flatMap { it.lowercase().split(' ') }).distinct() + UNKNOWN).toString())
+            .apply { setWords(true); setPartialWords(true) }
+        private var level = 0f
+        private var held = 0
+
+        /** Chunks since the sentence now being heard began. */
+        var utterance = 0
+            private set
+
+        /** At the last hit: the sentence had ended, and words followed the phrase in it. */
+        var ended = false
+            private set
+        var trailing = false
+            private set
+
+        fun feed(samples: ShortArray, n: Int): Boolean {
+            // The loudest recent sample, fading over about a second, sets how much the sound is turned up.
+            var peak = 0
+            for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(samples[i].toInt()))
+            level = maxOf(peak.toFloat(), level * LEVEL_DECAY)
+            val gain = (TARGET_LEVEL / level.coerceAtLeast(1f)).coerceIn(1f, MAX_GAIN)
+            for (i in 0 until n) samples[i] = (samples[i] * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            val ended = spotter.acceptWaveForm(samples, n)
+            val json = JSONObject(if (ended) spotter.result else spotter.partialResult)
+            val text = json.optString(if (ended) "text" else "partial")
+            if (text.isEmpty()) utterance = 0 else utterance++
+            if (!heardIn(text, wanted)) {
+                held = 0
+                return false
+            }
+            // Mid-utterance the last word may still be growing: wait for the end, or for the phrase to have stood a while.
+            if (!ended && ++held < HOLD_CHUNKS) return false
+            val words = json.optJSONArray(if (ended) "result" else "partial_result")
+            val confidence = confidenceOf(words, wanted)
+            Log.i(TAG, "\"$text\" ${if (ended) "ended" else "held"}, confidence $confidence")
+            this.ended = ended
+            trailing = (" " + plain(text) + " ").let { said -> wanted.any { said.substringAfter(" $it ", "").isNotBlank() } }
+            // Start afresh either way: a hit left in the recognizer would fire again on the next sound.
+            spotter.reset()
+            held = 0
+            return confidence >= MIN_CONFIDENCE
+        }
+
+        /** The least sure word of the phrase in [words] (the recognizer's word list, each with its `conf`); 1 when it gives none. */
+        private fun confidenceOf(words: org.json.JSONArray?, wanted: List<String>): Double {
+            words ?: return 1.0
+            val list = (0 until words.length()).map { words.getJSONObject(it) }
+            val names = list.map { plain(it.optString("word")) }
+            for (phrase in wanted) {
+                val parts = phrase.split(' ')
+                for (at in 0..names.size - parts.size) {
+                    if (names.subList(at, at + parts.size) == parts) return (at until at + parts.size).minOf { list[it].optDouble("conf", 1.0) }
+                }
+            }
+            return 1.0
+        }
+
+        override fun close() = spotter.close()
+    }
+
+    /**
+     * The phrases to listen for: the driver's own ([custom], comma separated) as far as the model knows their
+     * words, else [defaults]. The words it does not know go to [status]. The model keeps its vocabulary inside
+     * its grammar file, each word as a length-prefixed string, so that file is searched for them.
+     */
+    suspend fun phrases(modelDir: File, custom: String, defaults: List<String>): List<String> = withContext(Dispatchers.IO) {
+        val own = custom.split(',').map { it.trim().lowercase().replace(Regex("\\s+"), " ") }.filter { it.isNotEmpty() }
+        if (own.isEmpty()) return@withContext defaults
+        val vocabulary = runCatching { File(modelDir, "Gr.fst").readBytes() }.getOrNull() ?: return@withContext own
+        val unknown = own.flatMap { it.split(' ') }.distinct().filterNot { knows(vocabulary, it) }
+        _status.value = _status.value.copy(unknownWords = unknown)
+        own.filter { phrase -> phrase.split(' ').none { it in unknown } }.ifEmpty { defaults }
+    }
+
+    /** Whether [vocabulary] (the model's grammar file) lists [word]: its length as four little-endian bytes, then its letters. */
+    internal fun knows(vocabulary: ByteArray, word: String): Boolean {
+        val letters = word.toByteArray()
+        val key = byteArrayOf(letters.size.toByte(), 0, 0, 0) + letters
+        outer@ for (i in 0..vocabulary.size - key.size) {
+            for (j in key.indices) if (vocabulary[i + j] != key[j]) continue@outer
+            return true
+        }
+        return false
+    }
+
+    /** Whether the recognizer's [text] has one of the [wanted] phrases (already [plain]) as consecutive words. */
+    internal fun heardIn(text: String, wanted: List<String>): Boolean {
+        // "[unk]" stays in as a word, so a phrase split by other speech does not count.
+        val heard = " " + plain(text) + " "
+        return wanted.any { it.isNotEmpty() && heard.contains(" $it ") }
+    }
+}

@@ -44,6 +44,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.agent.Assistant
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
 import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
@@ -93,6 +94,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private lateinit var voice: VoiceInput
     private lateinit var actions: DrawerActions
     private lateinit var phones: PhoneLink
+    private lateinit var assistant: Assistant
     private val handler = Handler(Looper.getMainLooper())
     /** The edge and top touch zones' windows live on this thread: they take touches even while the main thread is busy. */
     private val gestureThread = HandlerThread("qs-gestures", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
@@ -161,8 +163,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
             foregroundApp = { foregroundPackage() },
+            assistant = { assistant.toggle() },
         )
         phones = PhoneLink(this, actions) { kick.trySend(Unit) }
+        assistant = Assistant(this, phones.backend, closeDrawer = ::close)
         config = app.settings.config.value
         portrait = isPortrait()
         fullScreen = FullScreenDetector(this)
@@ -321,6 +325,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         contentResolver.unregisterContentObserver(navStateObserver)
         AutomationStore.prefs(this).unregisterOnSharedPreferenceChangeListener(automationChanged)
         phones.setEnabled(false)
+        assistant.destroy()
         voice.cancel()
         removeSemi()
         openView?.let(wm::removeView)
@@ -518,7 +523,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val media by app.media.state.collectAsState()
                         val nav by NavStore.state.collectAsState()
                         val pending by AppUpdater.pending.collectAsState()
-                        if (!fullScreenApp) TopBar(car, media, nav, TOP_BAR_START_DP.dp, TOP_BAR_END_DP.dp, glassBar, pending.any)
+                        val agent by Assistant.state.collectAsState()
+                        if (!fullScreenApp) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar, pending.any, agent)
                         SideEffect {
                             drawnCar = car
                             drawnMedia = media
@@ -932,8 +938,6 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val EDGE_TAP_HEIGHT_DP = 144
         private const val DRAWER_MARGIN_DP = 16
         // Clear of the car's voice avatar (left) and of its clock and status icons (right).
-        private const val TOP_BAR_START_DP = 230
-        private const val TOP_BAR_END_DP = 340
         private const val TOP_BAR_FALLBACK_DP = 100
         /** Heartbeat while the drawer is out: its controls follow changes made elsewhere. */
         private const val OPEN_POLL_MS = 2_000L

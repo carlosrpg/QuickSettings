@@ -113,6 +113,8 @@ import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import android.content.pm.PackageInstaller
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,9 +135,73 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         OverlayService.start(this)
+        // Debug builds: `am start -n <this activity> --es ask "..."` sends the assistant a typed request.
+        // Debug builds: `--ez mic true` records four seconds and logs the loudest sample, to check the microphone works at all.
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("mic", false) == true) {
+            intent.removeExtra("mic")
+            Thread {
+                val rate = 16_000
+                val size = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                @android.annotation.SuppressLint("MissingPermission")
+                val record = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, size * 2)
+                val buffer = ShortArray(size)
+                var peak = 0
+                var nonZero = 0
+                record.startRecording()
+                val until = System.currentTimeMillis() + 4_000
+                while (System.currentTimeMillis() < until) {
+                    val n = record.read(buffer, 0, buffer.size)
+                    for (i in 0 until n) { val v = kotlin.math.abs(buffer[i].toInt()); if (v > peak) peak = v; if (v != 0) nonZero++ }
+                }
+                record.release()
+                android.util.Log.i("QsAgent", "mic check: state=${record.state} peak=$peak of 32767, non-zero samples=$nonZero")
+            }.start()
+        }
+        // Debug builds: `--es wake on|off` switches the wake phrase.
+        if (BuildConfig.DEBUG) intent?.getStringExtra("wake")?.let { w -> intent.removeExtra("wake"); app.agent.update { it.copy(wake = w == "on") } }
+        // Debug builds: `--es wav <name>` plays files/<name> (16 kHz mono WAV) to the assistant as if the microphone heard it: wake
+        // phrase first, then the request in it. `--ez nowake true` skips the phrase. Several names, comma separated, are only logged.
+        if (BuildConfig.DEBUG) intent?.getStringExtra("wav")?.let { name ->
+            val needsWake = !intent.getBooleanExtra("nowake", false)
+            intent.removeExtra("wav")
+            app.scope.launch {
+                val wake = com.carlosrpg.cherry.quicksettings.agent.WakeWord
+                val files = name.split(',')
+                val heard = runCatching {
+                    val model = wake.model(this@SettingsActivity)
+                    val phrases = wake.phrases(model, app.agent.config.value.wakePhrase, getString(R.string.agent_wake_phrases).split('|'))
+                    files.map { file -> runCatching { wake.hearIn(if (needsWake) model to phrases else null, app.agent.config.value.pauseMs, java.io.File(filesDir, file)) }.getOrNull() }
+                }.getOrElse { android.util.Log.w("QsWake", "wav test failed", it); emptyList() }
+                android.util.Log.i("QsWake", "wav test: " + files.zip(heard).joinToString { (f, h) -> "$f=" + (h?.let { "${it.size / 16} ms" } ?: "nothing") })
+                heard.singleOrNull()?.let { com.carlosrpg.cherry.quicksettings.agent.Assistant.instance?.ask(it) }
+            }
+        }
+        // Debug builds: `--ez models true` logs the models the saved key can use.
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("models", false) == true) {
+            intent.removeExtra("models")
+            app.scope.launch {
+                val gemini = com.carlosrpg.cherry.quicksettings.agent.Gemini
+                val result = runCatching { withContext(Dispatchers.IO) { gemini.models(app.agent.apiKey) } }
+                android.util.Log.i("QsAgent", "models: ${result.map { "${it.size}: ${it.joinToString()}" }.getOrElse { it.toString() }}")
+                // One at a time, to tell a model that is refused on its own from one refused only in a burst.
+                result.getOrNull()?.forEach { name ->
+                    val ms = withContext(Dispatchers.IO) { gemini.answersIn(app.agent.apiKey, name) }
+                    android.util.Log.i("QsAgent", "model $name alone: ${ms?.let { "$it ms" } ?: "refused"}")
+                }
+            }
+        }
+        if (BuildConfig.DEBUG) intent?.getStringExtra("ask")?.let { text ->
+            intent.removeExtra("ask")
+            window.decorView.postDelayed({ com.carlosrpg.cherry.quicksettings.agent.Assistant.instance?.ask(text) }, 1_500)
+        }
     }
 
     @Composable
@@ -196,6 +262,7 @@ class SettingsActivity : ComponentActivity() {
                     Column(Modifier.weight(1f), verticalArrangement = gap) {
                         WidgetsPanel(config)
                         PhonesPanel(config)
+                        AssistantPanel()
                         AutomationPanels(refresh)
                         key(refresh) { Status() }
                     }
@@ -207,6 +274,7 @@ class SettingsActivity : ComponentActivity() {
                 ConsumptionPanel(config)
                 ClusterPanel(config)
                 PhonesPanel(config)
+                AssistantPanel()
                 AutomationPanels(refresh)
                 UpdatePanel()
                 key(refresh) { Status() }
@@ -437,7 +505,7 @@ class SettingsActivity : ComponentActivity() {
         ) { v -> store.update { it.copy(tankLitres = v.roundToInt()) } }
     }
 
-    /** A titled slider that saves when the finger lifts; [format] shows the value beside the title. */
+    /** A titled slider that saves when the finger lifts, or with [live] at every step; [format] shows the value beside the title. */
     @Composable
     private fun ValueSlider(
         @StringRes title: Int,
@@ -446,6 +514,7 @@ class SettingsActivity : ComponentActivity() {
         range: ClosedFloatingPointRange<Float>,
         step: Float,
         format: @Composable (Float) -> String,
+        live: Boolean = false,
         onSave: (Float) -> Unit,
     ) {
         var value by remember(saved) { mutableFloatStateOf(saved) }
@@ -455,7 +524,7 @@ class SettingsActivity : ComponentActivity() {
             QsText(format(value), 14.sp, Qs.Muted)
         }
         Text(stringResource(hint), color = Qs.Muted, fontSize = 13.sp)
-        QsSlider(value, range, label, { value = it }, { onSave(value) }, step = step)
+        QsSlider(value, range, label, { value = it; if (live) onSave(it) }, { onSave(value) }, step = step)
     }
 
     /**
@@ -464,6 +533,13 @@ class SettingsActivity : ComponentActivity() {
      */
     @Composable
     private fun TopBarPanel(config: QsConfig) = Panel(R.string.top_bar_panel) {
+        // Saved while dragging: the bar at the top of the screen moves with the slider.
+        ValueSlider(R.string.top_bar_margin_left, R.string.top_bar_margin_hint, config.topBarStartDp.toFloat(), 0f..MAX_BAR_MARGIN, 10f, { "${it.roundToInt()} dp" }, live = true) { v ->
+            app.settings.update { it.copy(topBarStartDp = v.roundToInt()) }
+        }
+        ValueSlider(R.string.top_bar_margin_right, R.string.top_bar_margin_hint, config.topBarEndDp.toFloat(), 0f..MAX_BAR_MARGIN, 10f, { "${it.roundToInt()} dp" }, live = true) { v ->
+            app.settings.update { it.copy(topBarEndDp = v.roundToInt()) }
+        }
         SwitchRow(R.string.top_bar_full_screen, R.string.top_bar_full_screen_hint, config.topBarOverFullScreen) {
             app.settings.update { it.copy(topBarOverFullScreen = !it.topBarOverFullScreen) }
         }
@@ -604,6 +680,145 @@ class SettingsActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * The voice assistant: on or off, the wake phrase, the Gemini key and model, and what it remembers.
+     * The key is never shown again once typed: the field only replaces (or, emptied, removes) it.
+     */
+    @Composable
+    private fun AssistantPanel() = Panel(R.string.agent_panel, experimental = true) {
+        val store = app.agent
+        val agent by store.config.collectAsState()
+        SwitchRow(R.string.agent_enable, R.string.agent_enable_hint, agent.enabled) {
+            if (!agent.enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            store.update { it.copy(enabled = !it.enabled) }
+        }
+        if (!agent.enabled) return@Panel
+        SwitchRow(R.string.agent_wake, R.string.agent_wake_hint, agent.wake) { store.update { it.copy(wake = !it.wake) } }
+        if (agent.wake) {
+            QsText(stringResource(R.string.agent_wake_custom), 16.sp, weight = FontWeight.SemiBold)
+            var phrase by remember { mutableStateOf(agent.wakePhrase) }
+            // Empty shows the phrase in use: the language's default.
+            AgentField(phrase, password = false, ascii = false, placeholder = stringResource(R.string.agent_wake_phrases).replace("|", ", ")) { phrase = it; store.update { c -> c.copy(wakePhrase = it) } }
+            Text(stringResource(R.string.agent_wake_custom_hint), color = Qs.Muted, fontSize = 13.sp)
+            val wake by com.carlosrpg.cherry.quicksettings.agent.WakeWord.status.collectAsState()
+            when {
+                wake.unknownWords.isNotEmpty() -> Text(stringResource(R.string.agent_wake_unknown, wake.unknownWords.joinToString()), color = Qs.Warm, fontSize = 13.sp)
+                wake.error != null -> Text(stringResource(R.string.agent_wake_failed, wake.error!!), color = Qs.Warm, fontSize = 13.sp)
+                wake.progress != null -> Text(stringResource(R.string.agent_wake_downloading, (wake.progress!! * 100).toInt()), color = Qs.TextSoft, fontSize = 13.sp)
+                wake.ready -> Text(stringResource(R.string.agent_wake_ready), color = Qs.Energy, fontSize = 13.sp)
+            }
+        }
+        // How long a silence ends the request: shorter answers sooner, longer forgives a pause for thought.
+        ValueSlider(R.string.agent_pause, R.string.agent_pause_hint, agent.pauseMs / 1000f, 0.4f..2f, 0.1f, { stringResource(R.string.agent_pause_value, it) }) { v ->
+            store.update { it.copy(pauseMs = (v * 10).roundToInt() * 100) }
+        }
+        QsText(stringResource(R.string.agent_voice), 16.sp, weight = FontWeight.SemiBold)
+        Text(stringResource(R.string.agent_voice_hint), color = Qs.Muted, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.carlosrpg.cherry.quicksettings.agent.Assistant.VOICE_CHANNELS.zip(listOf(R.string.agent_voice_navigation, R.string.agent_voice_assistant, R.string.agent_voice_media)).forEach { (channel, name) ->
+                val on = channel == agent.voice
+                val label = stringResource(name)
+                GlassButton(null, label, { store.update { it.copy(voice = channel) } }, Modifier.weight(1f), label = label,
+                    tint = if (on) Qs.Route else Qs.Text, background = if (on) Qs.Route.copy(alpha = 0.16f) else Qs.Button)
+            }
+        }
+        val screen by TapRelayService.bound.collectAsState()
+        if (!screen) Text(stringResource(R.string.agent_needs_screen), color = Qs.Warm, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        QsText(stringResource(R.string.agent_key), 16.sp, weight = FontWeight.SemiBold)
+        var key by remember { mutableStateOf("") }
+        // A saved key is never shown again: dots stand in for it until another is typed.
+        AgentField(key, password = true, placeholder = if (agent.hasKey) "\u2022".repeat(24) else null) { key = it; store.apiKey = it }
+        Text(stringResource(if (agent.hasKey) R.string.agent_key_set else R.string.agent_key_hint), color = if (agent.hasKey) Qs.Muted else Qs.Warm, fontSize = 13.sp)
+        QsText(stringResource(R.string.agent_model), 16.sp, weight = FontWeight.SemiBold)
+        // The models that answer right now: opening the list asks Gemini which models the key has, sends each a
+        // one-word request, and shows those that replied, fastest first. A busy or over-quota model is left out, so
+        // the list is tested afresh on every opening. The typed field is the way in when nothing can be listed.
+        var models by remember { mutableStateOf<List<Pair<String, Long>>?>(null) }
+        var tested by remember { mutableStateOf(0 to 0) }
+        var modelsError by remember { mutableStateOf<String?>(null) }
+        var choosing by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val gemini = com.carlosrpg.cherry.quicksettings.agent.Gemini
+        GlassButton(if (choosing) Icons.ChevronUp else Icons.ChevronDown, stringResource(R.string.agent_model), {
+            choosing = !choosing
+            if (choosing) scope.launch {
+                models = null
+                modelsError = null
+                tested = 0 to 0
+                try {
+                    val key = withContext(Dispatchers.IO) { store.apiKey }
+                    val names = withContext(Dispatchers.IO) { gemini.models(key) }
+                    tested = 0 to names.size
+                    val answers = names.map { name ->
+                        async(Dispatchers.IO) { (name to gemini.answersIn(key, name)).also { tested = tested.first + 1 to names.size } }
+                    }.awaitAll()
+                    models = answers.mapNotNull { (name, ms) -> ms?.let { name to it } }.sortedBy { it.second }
+                    // Kept: a request falls back on these, in this order, when the chosen model is busy.
+                    store.update { c -> c.copy(answering = models.orEmpty().map { it.first }) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    modelsError = e.message ?: e.javaClass.simpleName
+                }
+            }
+        }, Modifier.fillMaxWidth(), label = agent.model)
+        if (choosing) {
+            val list = models
+            when {
+                modelsError != null -> {
+                    Text(stringResource(R.string.agent_models_failed, modelsError!!), color = Qs.Warm, fontSize = 13.sp)
+                    var typed by remember { mutableStateOf(agent.model) }
+                    AgentField(typed, password = false) { typed = it; store.update { c -> c.copy(model = it) } }
+                }
+                list == null -> Text(
+                    if (tested.second == 0) stringResource(R.string.agent_models_loading) else stringResource(R.string.agent_models_testing, tested.first, tested.second),
+                    color = Qs.TextSoft, fontSize = 13.sp,
+                )
+                list.isEmpty() -> Text(stringResource(R.string.agent_models_none), color = Qs.Warm, fontSize = 13.sp)
+                else -> {
+                    Text(stringResource(R.string.agent_models_answered, list.size, tested.second), color = Qs.Muted, fontSize = 13.sp)
+                    Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        list.forEach { (name, ms) ->
+                            val on = name == agent.model
+                            val label = stringResource(R.string.agent_model_time, name, ms / 1000f)
+                            GlassButton(null, label, { store.update { c -> c.copy(model = name) }; choosing = false }, Modifier.fillMaxWidth(), label = label,
+                                tint = if (on) Qs.Route else Qs.Text, background = if (on) Qs.Route.copy(alpha = 0.16f) else Qs.Button)
+                        }
+                    }
+                }
+            }
+        }
+        QsText(stringResource(R.string.agent_memories), 16.sp, weight = FontWeight.SemiBold)
+        if (agent.memories.isEmpty()) Text(stringResource(R.string.agent_memories_none), color = Qs.Muted, fontSize = 13.sp)
+        agent.memories.forEach { (name, value) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    QsText(name, 15.sp, weight = FontWeight.SemiBold)
+                    Text(AppInfo.label(this@SettingsActivity, value) ?: value, color = Qs.Muted, fontSize = 13.sp)
+                }
+                GlassButton(Icons.Close, stringResource(R.string.agent_forget, name), { store.remember(name, "") })
+            }
+        }
+    }
+
+    @Composable
+    private fun AgentField(value: String, password: Boolean, ascii: Boolean = true, placeholder: String? = null, onChange: (String) -> Unit) = BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else if (ascii) KeyboardType.Ascii else KeyboardType.Text),
+        textStyle = TextStyle(color = Qs.Text, fontSize = 16.sp),
+        cursorBrush = SolidColor(Qs.Route),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Qs.Button).padding(horizontal = 16.dp, vertical = 14.dp),
+        decorationBox = { field ->
+            if (value.isEmpty() && placeholder != null) Text(placeholder, color = Qs.Muted, fontSize = 16.sp, maxLines = 1)
+            field()
+        },
+    )
 
     @Composable
     private fun SwitchRow(@StringRes title: Int, @StringRes hint: Int, on: Boolean, onToggle: () -> Unit) {
@@ -1124,7 +1339,7 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** Collapsed sections, by title. Activity state, as [showDebug]: two sections are re-keyed on every tick. */
+    /** Sections by title: false = opened by a tap, anything else collapsed. Activity state, as [showDebug]: two sections are re-keyed on every tick. */
     private val collapsed = mutableStateMapOf<Int, Boolean>()
 
     /** A section: a tap on its title row collapses or expands it. [trailing] sits before the chevron while it is open. */
@@ -1136,7 +1351,8 @@ class SettingsActivity : ComponentActivity() {
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val shape = RoundedCornerShape(24.dp)
-        val open = collapsed[title] != true
+        // Every section starts collapsed: the screen opens as a short list of titles.
+        val open = collapsed[title] == false
         Column(Modifier.fillMaxWidth().clip(shape).background(Color(0x0AFFFFFF)).border(1.dp, Color(0x14FFFFFF), shape)) {
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { collapsed[title] = open }
@@ -1191,6 +1407,8 @@ private const val SETTINGS_FONT_SCALE = 1.25f
 
 /** The top of the drawer-close and Wi-Fi-wait sliders. */
 private const val MAX_SECONDS = 20f
+/** Past this a margin leaves the bar no room on the car's screen. */
+private const val MAX_BAR_MARGIN = 600f
 
 /** Lets the app switch its Wi-Fi and adb automation service on by itself. */
 const val ADB_SECURE_SETTINGS =

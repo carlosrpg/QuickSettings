@@ -41,6 +41,8 @@ enum class Side { LEFT, RIGHT }
  * @property topBarOverFullScreen keep the top bar, on a glass backdrop, over full-screen apps
  *   instead of stepping aside.
  * @property topBarHiddenApps packages whose screen never shows the top bar, full screen or not.
+ * @property topBarStartDp the top bar's left margin, in dp: the room the car's own icons take at that end. Same for
+ *   [topBarEndDp] on the right, where the car draws its clock.
  * @property consumptionDays how long the consumption log keeps its samples.
  * @property batteryKwh usable battery capacity: the car reports only the state of charge in %,
  *   so energy is that share of this. The firmware exposes no capacity an app can read.
@@ -72,7 +74,13 @@ data class QsConfig(
     val batteryKwh: Float = DEFAULT_BATTERY_KWH,
     val tankLitres: Int = DEFAULT_TANK_LITRES,
     val navApp: String? = null,
+    val topBarStartDp: Int = DEFAULT_TOP_BAR_START_DP,
+    val topBarEndDp: Int = DEFAULT_TOP_BAR_END_DP,
 )
+
+/** Clear of the J7's own status icons on the left and its clock and icons on the right. */
+const val DEFAULT_TOP_BAR_START_DP = 230
+const val DEFAULT_TOP_BAR_END_DP = 340
 
 /** About three months of consumption history. */
 const val DEFAULT_CONSUMPTION_DAYS = 90
@@ -139,6 +147,8 @@ class SettingsStore(context: Context) {
             .putFloat(KEY_BATTERY_KWH, next.batteryKwh)
             .putInt(KEY_TANK_LITRES, next.tankLitres)
             .putString(KEY_NAV_APP, next.navApp)
+            .putInt(KEY_TOP_BAR_START, next.topBarStartDp)
+            .putInt(KEY_TOP_BAR_END, next.topBarEndDp)
             .apply()
     }
 
@@ -175,6 +185,8 @@ class SettingsStore(context: Context) {
             batteryKwh = prefs.getFloat(KEY_BATTERY_KWH, DEFAULT_BATTERY_KWH),
             tankLitres = prefs.getInt(KEY_TANK_LITRES, DEFAULT_TANK_LITRES),
             navApp = prefs.getString(KEY_NAV_APP, null),
+            topBarStartDp = prefs.getInt(KEY_TOP_BAR_START, DEFAULT_TOP_BAR_START_DP),
+            topBarEndDp = prefs.getInt(KEY_TOP_BAR_END, DEFAULT_TOP_BAR_END_DP),
         )
     }
 
@@ -203,6 +215,8 @@ class SettingsStore(context: Context) {
         private const val KEY_BATTERY_KWH = "battery_kwh"
         private const val KEY_TANK_LITRES = "tank_litres"
         private const val KEY_NAV_APP = "nav_app"
+        private const val KEY_TOP_BAR_START = "top_bar_start_dp"
+        private const val KEY_TOP_BAR_END = "top_bar_end_dp"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }
 

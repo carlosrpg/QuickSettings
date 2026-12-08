@@ -5,9 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
+import android.os.Bundle
 import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,6 +25,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * Also answers whether the car's status bar is in the window list, which it leaves while a
  * full-screen app (Android Auto, video) hides it; [FullScreenDetector] reads that on each
  * window change ([windowEvents]).
+ *
+ * For the voice assistant it also lists what the apps on screen show ([readScreen]) and presses, fills
+ * and scrolls the listed items; only while the assistant is carrying out a spoken request.
  */
 class TapRelayService : AccessibilityService() {
 
@@ -97,6 +102,78 @@ class TapRelayService : AccessibilityService() {
                 bounds.width() >= screen.widthPixels && bounds.height() in 1 until screen.heightPixels / 4
         }
     }
+    // --- the assistant's eyes and hands ----------------------------------------------------
+
+    /** The items of the last [readScreen], by their number in it. */
+    @Volatile private var screenNodes: List<AccessibilityNodeInfo> = emptyList()
+
+    /**
+     * The app windows on screen as numbered lines, one per item that says something or can be acted on:
+     * `[3] Button "Play" clickable @640,410`. This app's own windows (drawer, top bar) are left out.
+     */
+    fun readScreen(): String {
+        val nodes = ArrayList<AccessibilityNodeInfo>()
+        val out = StringBuilder()
+        val bounds = Rect()
+        fun walk(node: AccessibilityNodeInfo) {
+            if (!node.isVisibleToUser || nodes.size >= MAX_SCREEN_NODES) return
+            val label = if (node.isPassword) "***" else (node.text ?: node.contentDescription)?.toString()?.trim()?.take(MAX_LABEL)
+            if (!label.isNullOrEmpty() || node.isClickable || node.isEditable || node.isScrollable) {
+                node.getBoundsInScreen(bounds)
+                out.append('[').append(nodes.size).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
+                if (!label.isNullOrEmpty()) out.append(" \"").append(label).append('"')
+                if (node.isClickable) out.append(" clickable")
+                if (node.isEditable) out.append(" editable")
+                if (node.isScrollable) out.append(" scrollable")
+                if (node.isCheckable) out.append(if (node.isChecked) " checked" else " unchecked")
+                if (node.isSelected) out.append(" selected")
+                out.append(" @").append(bounds.centerX()).append(',').append(bounds.centerY()).append('\n')
+                nodes += node
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(::walk)
+        }
+        for (window in runCatching { windows }.getOrDefault(emptyList())) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = window.root ?: continue
+            if (root.packageName?.toString() == packageName) continue
+            out.append("# window of ").append(root.packageName).append('\n')
+            walk(root)
+        }
+        screenNodes = nodes
+        return out.toString().ifEmpty { "(nothing readable on screen)" }
+    }
+
+    /** Presses item [index]: its own click or its nearest clickable parent's, else a tap on its centre. */
+    fun clickNode(index: Int): Boolean {
+        val node = screenNodes.getOrNull(index) ?: return false
+        var target: AccessibilityNodeInfo? = node
+        while (target != null && !target.isClickable) target = target.parent
+        if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+        if (!node.refresh()) return false
+        val bounds = Rect().also(node::getBoundsInScreen)
+        tap(bounds.exactCenterX(), bounds.exactCenterY()) {}
+        return true
+    }
+
+    /** Replaces the text of field [index], or of the field being typed in when [index] is no field; [submit] then presses the keyboard's enter (search, send). */
+    fun typeInto(index: Int, text: String, submit: Boolean): Boolean {
+        // A web page's field is often not listed as editable: the field that has the keyboard takes the text then.
+        val node = screenNodes.getOrNull(index)?.takeIf { it.isEditable } ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        if (submit) node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        return true
+    }
+
+    /** Scrolls item [index], or with null the first scrollable item, one page. */
+    fun scrollNode(index: Int?, forward: Boolean): Boolean {
+        val node = (if (index != null) screenNodes.getOrNull(index) else screenNodes.firstOrNull { it.isScrollable }) ?: return false
+        var target: AccessibilityNodeInfo? = node
+        while (target != null && !target.isScrollable) target = target.parent
+        return target?.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
+    }
+
     override fun onInterrupt() = Unit
 
     fun tap(x: Float, y: Float, done: () -> Unit) = replay(x, y, x, y, TAP_MS, done)
@@ -123,6 +200,8 @@ class TapRelayService : AccessibilityService() {
 
     companion object {
         private const val TAP_MS = 40L
+        private const val MAX_SCREEN_NODES = 160
+        private const val MAX_LABEL = 80
 
         @Volatile var instance: TapRelayService? = null
             private set

@@ -4,6 +4,9 @@ import app.jconfig.carbus.carinfo.AssistIds
 import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.CabinTempSpec
 import app.jconfig.carbus.carinfo.CarBus
+import app.jconfig.carbus.carinfo.CarItem
+import app.jconfig.carbus.carinfo.Gear
+import app.jconfig.carbus.carinfo.WriteCare
 import app.jconfig.carbus.carinfo.ClimatePanelSpec
 import app.jconfig.carbus.carinfo.ClimateSwitch
 import com.carlosrpg.cherry.quicksettings.nav.DebugLog
@@ -415,6 +418,43 @@ class CarRepository(
             }
             delay(WRITE_SETTLE_MS)
             refresh()
+        }
+    }
+
+    /**
+     * Any CAR_INFO item as the car sends it: its value array, or the single value when it has none.
+     * Empty when the read failed. For the assistant; a wrong id reads 0, not an error.
+     */
+    suspend fun readItem(module: Int, id: Int): IntArray = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                bus.getItemValues(module, id).takeIf { it.isNotEmpty() } ?: bus.getItemValueOrNull(module, id)?.let { intArrayOf(it) } ?: IntArray(0)
+            } catch (e: LinkageError) {
+                IntArray(0)
+            }
+        }
+    }
+
+    /**
+     * Writes a catalogued item for the assistant, on the catalogue's terms: only an item marked writable,
+     * only one of its listed values, and a P-only item (seat and mirror recall, the parking brake) only in P, read just before.
+     * The driver's confirmation for driving aids is the caller's to get. Returns why nothing was sent, or null.
+     */
+    suspend fun writeItem(item: CarItem, value: Int): String? {
+        val care = item.write ?: return "READ_ONLY"
+        if (value !in item.values) return "BAD_VALUE"
+        if (!bus.isServiceConnected()) return "NOT_CONNECTED"
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                try {
+                    if (care == WriteCare.PARKED && Gear.fromCode(bus.getItemValueOrNull(READONLY, TelemetryIds.ITEM_GEAR)) != Gear.P) return@withLock "NOT_PARKED"
+                    if (item.pair) bus.sendItemValues(item.module, item.id, intArrayOf(value, value)) else bus.sendItemValue(item.module, item.id, value)
+                    Log.i("QsCar", "item ${item.name} (${item.module}/${item.id}) = $value")
+                    null
+                } catch (e: LinkageError) {
+                    "UNAVAILABLE"
+                }
+            }
         }
     }
 

@@ -52,6 +52,8 @@ class QuickSettingsApp : Application() {
     val weather by lazy { WeatherRepository(this, scope) }
     /** Battery, fuel and odometer samples for the consumption chart. */
     lateinit var consumption: ConsumptionLog private set
+    /** The voice assistant's settings and memories. */
+    val agent by lazy { com.carlosrpg.cherry.quicksettings.agent.AgentStore(this) }
     /** The phones allowed to control the car, and the pairing in progress. */
     val phones by lazy {
         val prefs = getSharedPreferences("phones", MODE_PRIVATE)

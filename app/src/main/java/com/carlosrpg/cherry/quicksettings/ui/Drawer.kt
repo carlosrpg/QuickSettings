@@ -22,6 +22,7 @@ import com.carlosrpg.cherry.quicksettings.phone.PhoneApi
 import com.carlosrpg.cherry.quicksettings.phone.QrImage
 import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,6 +90,8 @@ import com.carlosrpg.cherry.quicksettings.settings.Side
 import com.carlosrpg.cherry.quicksettings.settings.WidgetType
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import com.carlosrpg.cherry.quicksettings.voice.VoiceInput
+import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
+import com.carlosrpg.cherry.quicksettings.agent.Assistant
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -119,6 +122,8 @@ class DrawerActions(
     val openSettings: () -> Unit,
     /** Package of the app in front (under the drawer); null when unknown (no usage access). Read off the main thread. */
     val foregroundApp: suspend () -> String?,
+    /** The voice assistant's button: starts listening, or stops it. */
+    val assistant: () -> Unit = {},
 ) {
     fun openMediaApp() {
         if (media.openApp()) close()
@@ -682,17 +687,25 @@ fun packRows(items: List<WidgetType>, columns: Int): List<List<WidgetType>> {
  * internet while the car is connected to the relay, else on the car's Wi-Fi. A tap goes back.
  */
 @Composable
-private fun ColumnScope.PhoneQr(config: QsConfig, onClose: () -> Unit) {
+private fun PhoneQr(onClose: () -> Unit) {
     val online by PhoneLink.relayConnected.collectAsState()
     val serverUp by PhoneLink.running.collectAsState()
     val carId = LocalContext.current.app.phones.carId
     val lan = remember { PhoneLink.lanAddresses().firstOrNull()?.let { "http://$it:${PhoneApi.PORT}/" } }
     // Only an address that answers: the relay serves the page from the car, so only while the car is connected to it.
     val page = if (online) PhoneLink.relayPage(carId) else lan?.takeIf { serverUp }
-    Column(
-        Modifier.weight(1f).fillMaxWidth().clickable(onClick = onClose),
-        Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    val shape = RoundedCornerShape(Qs.TileRadius)
+    // A dimmed backdrop over the whole drawer, the code on a panel in the middle: a tap anywhere puts it away.
+    Box(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(Qs.DrawerRadius)).background(Color(0xB3000000))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+        Alignment.Center,
     ) {
+      Column(
+        Modifier.clip(shape).background(Color(0xFF151C28)).border(1.dp, Qs.Hairline, shape).padding(start = 40.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+      ) {
+        GlassButton(Icons.Close, stringResource(R.string.close), onClose, Modifier.align(Alignment.End))
         when {
             page == null -> QsText(stringResource(if (serverUp) R.string.phones_no_network else R.string.phones_port_busy), 16.sp, Qs.Warm)
             online -> {
@@ -707,6 +720,7 @@ private fun ColumnScope.PhoneQr(config: QsConfig, onClose: () -> Unit) {
                 else QsText(stringResource(R.string.phones_relay_missing), 14.sp, Qs.Muted)
             }
         }
+      }
     }
 }
 
@@ -740,6 +754,7 @@ private fun OpenDrawer(
     val serverUp by PhoneLink.running.collectAsState()
     val phoneReady = config.phoneControl && (PhoneLink.relayConfigured || serverUp)
     val qr = showQr && phoneReady
+    Box(Modifier.fillMaxSize()) {
     Row(
         Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
             .clip(shape).background(Qs.GlassOpen).border(1.dp, Qs.Hairline, shape).padding(24.dp),
@@ -749,7 +764,16 @@ private fun OpenDrawer(
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The label and the buttons share the room left and right of the cluster button equally, which keeps it centred.
-                CardLabel(stringResource(R.string.quick_panel), Modifier.weight(1f))
+                Row(Modifier.weight(1f), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    // The voice assistant, left of the title, while it is switched on in the settings: a tap listens (the drawer gets out of the way), another stops it.
+                    val agent by context.app.agent.config.collectAsState()
+                    val agentBusy = Assistant.state.collectAsState().value.phase != AgentPhase.IDLE
+                    if (agent.enabled) GlassButton(
+                        Icons.Mic, stringResource(R.string.agent_button), actions.assistant,
+                        tint = Qs.Route, background = Qs.Route.copy(alpha = if (agentBusy) 0.32f else 0.16f),
+                    )
+                    CardLabel(stringResource(R.string.quick_panel))
+                }
                 val tick by actions.ticks.collectAsState()
                 // The app in front to the cluster, or back. Dimmed and inert with no cluster display
                 // (looked up on each beat, since a display can come and go).
@@ -790,7 +814,7 @@ private fun OpenDrawer(
                             }
                         }
                     }
-                    // The QR code of the car's page (over the internet with a relay), in the cards' place. Dimmed and inert without phone control.
+                    // The QR code of the car's page (over the internet with a relay), in a panel over the cards. Dimmed and inert without phone control.
                     GlassButton(
                         Icons.Phone, stringResource(R.string.phone_qr), { if (phoneReady) showQr = !showQr },
                         tint = when { qr -> Qs.Route; phoneReady -> Qs.Text; else -> Qs.Dim },
@@ -800,8 +824,7 @@ private fun OpenDrawer(
                     GlassButton(Icons.Tune, stringResource(R.string.action_settings), actions.openSettings, Modifier.width(Qs.TouchMin * 2))
                 }
             }
-            if (qr) PhoneQr(config) { showQr = false }
-            else packRows(config.open, columns).forEach { row ->
+            packRows(config.open, columns).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEach { type ->
                         val m = Modifier.weight(type.span().coerceAtMost(columns).toFloat()).fillMaxHeight()
@@ -824,5 +847,7 @@ private fun OpenDrawer(
             }
         }
         if (driverRight) ClimateSliders(car, actions) else VolumeSliders(car, actions)
+    }
+    if (qr) PhoneQr { showQr = false }
     }
 }
