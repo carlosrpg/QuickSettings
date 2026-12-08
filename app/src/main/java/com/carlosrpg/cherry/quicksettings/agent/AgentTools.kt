@@ -151,6 +151,7 @@ class AgentTools(
                 listOf("title", "html"),
             )
         )
+        .put(tool(HEARD, "The words of the driver's recorded request, as text. Call it together with your first other function call for a recording; it takes no time.", listOf(Param("text", "string", "The request, word for word.")), listOf("text")))
         .put(
             tool(
                 "remember", "Keeps a fact about the driver for every later conversation; an empty value forgets it.",
@@ -242,6 +243,7 @@ class AgentTools(
                 { fail("the panel cannot be shown on this car (${it.message}): name up to three choices aloud and ask which one") },
             )
         }
+        HEARD -> JSONObject().put("ok", true)
         "remember" -> {
             val key = a.optString("key")
             val value = a.optString("value")
@@ -390,7 +392,10 @@ class AgentTools(
 
     private inline fun <reified E : Enum<E>> names() = enumValues<E>().joinToString(", ") { it.name }
 
-    private companion object {
+    companion object {
+        /** The function the model reports a recording's words with; the assistant then drops the recording from the later steps. */
+        const val HEARD = "heard"
+
         const val LAUNCH_SETTLE_MS = 2_000L
         const val TAP_SETTLE_MS = 900L
         /** After a media search: looks at what plays every [PLAY_CHECK_MS], up to [PLAY_CHECKS] times, until a new track is on. */

@@ -47,7 +47,8 @@ class McpClient(private val url: String) {
         params?.let { body.put("params", it) }
         id?.let { body.put("id", it) }
         val c = URL(url).openConnection() as HttpURLConnection
-        try {
+        // Not disconnected afterwards: the connection is kept for the next call.
+        run {
             c.connectTimeout = 10_000
             c.readTimeout = TIMEOUT_MS
             c.requestMethod = "POST"
@@ -62,8 +63,6 @@ class McpClient(private val url: String) {
             if (status !in 200..299) throw IOException("HTTP $status ${text.take(MAX_ERROR)}")
             c.getHeaderField("Mcp-Session-Id")?.let { session = it }
             return if (id == null) JSONObject() else answer(text, id)
-        } finally {
-            c.disconnect()
         }
     }
 

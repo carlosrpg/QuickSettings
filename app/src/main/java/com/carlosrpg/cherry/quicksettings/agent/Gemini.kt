@@ -16,10 +16,25 @@ class GeminiException(val status: Int, message: String) : IOException(message) {
 
 /** The generateContent REST call, with function calling. Blocking: call off the main thread. */
 object Gemini {
-    fun requestBody(system: String, contents: JSONArray, tools: JSONArray): JSONObject = JSONObject()
+    /** [thinking]: how much the model may reason before answering ([thinkingFor]); null leaves it at the model's default. */
+    fun requestBody(system: String, contents: JSONArray, tools: JSONArray, thinking: String? = null): JSONObject = JSONObject()
         .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         .put("contents", contents)
         .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
+        .apply { if (thinking != null) put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", thinking))) }
+
+    /**
+     * The least reasoning [model] takes: the larger Flash models reason at "medium" unless told otherwise, which
+     * costs seconds on every step; a car's requests need none of it. The light models accept "minimal".
+     */
+    fun thinkingFor(model: String): String = if ("lite" in model) "minimal" else "low"
+
+    /** Opens the connection to Gemini ahead of the first request, so its handshake is done while the driver is still speaking. */
+    fun warm() {
+        runCatching { (URL(HOST).openConnection() as HttpURLConnection).apply { connectTimeout = 5_000; readTimeout = 5_000; requestMethod = "HEAD"; responseCode; inputStream.close() } }
+    }
+
+    private const val HOST = "https://generativelanguage.googleapis.com/"
 
     fun userText(text: String): JSONObject =
         JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))
@@ -61,7 +76,11 @@ object Gemini {
     fun text(content: JSONObject): String =
         parts(content).filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }.trim()
 
-    fun generate(key: String, model: String, body: JSONObject): JSONObject = call(key, "/${model.trim()}:generateContent", body)
+    /** [body]: a [requestBody], already as text, so it can be sent from another thread while the conversation goes on. */
+    fun generate(key: String, model: String, body: String): JSONObject = call(key, "/${model.trim()}:generateContent", body, GENERATE_TIMEOUT_MS)
+
+    /** A model that has not answered by now counts as busy: the next one is tried instead of the driver waiting a minute. */
+    private const val GENERATE_TIMEOUT_MS = 25_000
 
     /** The models [key] may use for requests like the assistant's, newest names first. */
     fun models(key: String): List<String> = modelNames(call(key, "?pageSize=1000", null))
@@ -72,7 +91,7 @@ object Gemini {
      */
     fun answersIn(key: String, model: String): Long? {
         val started = System.nanoTime()
-        return runCatching { call(key, "/$model:generateContent", JSONObject().put("contents", JSONArray().put(userText("Hi"))), TEST_TIMEOUT_MS) }
+        return runCatching { call(key, "/$model:generateContent", JSONObject().put("contents", JSONArray().put(userText("Hi"))).toString(), TEST_TIMEOUT_MS) }
             .onFailure { android.util.Log.d("QsAgent", "model $model does not answer: ${(it as? GeminiException)?.status ?: ""} ${it.message?.take(90)}") }
             .map { (System.nanoTime() - started) / 1_000_000 }.getOrNull()
     }
@@ -92,8 +111,9 @@ object Gemini {
     private val OTHER_JOBS = listOf("tts", "image", "transcribe", "robotics", "banana", "computer-use", "customtools", "embedding")
 
     /** One call under `/v1beta/models`: a POST of [body], or a GET when there is none. */
-    private fun call(key: String, path: String, body: JSONObject?, timeoutMs: Int = 60_000): JSONObject {
-        val c = URL("https://generativelanguage.googleapis.com/v1beta/models$path").openConnection() as HttpURLConnection
+    private fun call(key: String, path: String, body: String?, timeoutMs: Int = 60_000): JSONObject {
+        val c = URL("${HOST}v1beta/models$path").openConnection() as HttpURLConnection
+        // Not disconnected afterwards: the connection stays open for the next step, which saves a handshake each time.
         try {
             c.connectTimeout = 10_000
             c.readTimeout = timeoutMs
@@ -102,7 +122,7 @@ object Gemini {
                 c.requestMethod = "POST"
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.outputStream.use { it.write(body.toByteArray()) }
             }
             val status = c.responseCode
             val text = (if (status in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
@@ -111,8 +131,10 @@ object Gemini {
                 throw GeminiException(status, message)
             }
             return JSONObject(text)
-        } finally {
-            c.disconnect()
+        } catch (e: java.net.SocketTimeoutException) {
+            throw GeminiException(GATEWAY_TIMEOUT, "no answer within ${timeoutMs / 1000} s")
         }
     }
+
+    private const val GATEWAY_TIMEOUT = 504
 }

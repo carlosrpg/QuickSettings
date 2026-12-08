@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,6 +123,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                     // Heard: from here on it behaves as any assistant does, the music gives way and the bar shows it listening.
                     focus = takeFocus(AudioAttributes.USAGE_ASSISTANT, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                     _state.value = AgentState(AgentPhase.LISTENING)
+                    scope.launch(Dispatchers.IO) { Gemini.warm() }
                 }?.let(::spoken)
             } catch (e: CancellationException) {
                 throw e
@@ -149,7 +151,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             val tools = AgentTools(context, backend, store, gate, panel::show)
             val contents = JSONArray()
             // The model that answers is kept for the whole conversation: a busy one is passed over once, not on every step.
-            val models = modelsToTry(config).toMutableList()
+            val now = System.currentTimeMillis()
+            val models = modelsToTry(config).let { all -> all.filter { (busyUntil[it] ?: 0) < now }.ifEmpty { all } }.toMutableList()
             var query = first ?: hear() ?: return
             var askedAgain = false
             repeat(MAX_TURNS) {
@@ -210,6 +213,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private suspend fun hear(): JSONObject? {
         if (!micGranted()) return null
         _state.value = AgentState(AgentPhase.LISTENING)
+        scope.launch(Dispatchers.IO) { Gemini.warm() }
         val focus = takeFocus(AudioAttributes.USAGE_ASSISTANT, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         return try {
             WakeWord.hear(context, null, store.config.value.pauseMs)?.let(::spoken)
@@ -235,30 +239,24 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     /** One request ([query], the recording or a typed text): the model calls tools until it has an answer to say. */
     private suspend fun think(key: String, models: MutableList<String>, contents: JSONArray, tools: AgentTools, query: JSONObject): String {
+        // An earlier request's recording is not sent again: the answer it got is what the conversation goes on from.
+        for (i in 0 until contents.length()) contents.getJSONObject(i).takeIf(::isRecording)?.put("parts", textParts("(an earlier spoken request; your answer to it follows)"))
         contents.put(query)
         val system = systemPrompt()
         var done: String? = null
         repeat(MAX_STEPS) {
             _state.value = AgentState(AgentPhase.THINKING, done)
             val started = System.currentTimeMillis()
-            val content = withContext(Dispatchers.IO) {
-                val body = Gemini.requestBody(system, contents, tools.declarations)
-                // A busy model is dropped for the next one; only when all of them are busy is the driver told.
-                var response: JSONObject? = null
-                while (response == null) {
-                    try {
-                        response = Gemini.generate(key, models.first(), body)
-                    } catch (e: GeminiException) {
-                        if (!e.busy || models.size == 1) throw e
-                        Log.i(TAG, "${models.removeAt(0)} is busy (${e.status}): trying ${models.first()}")
-                    }
-                }
-                Gemini.content(response)
-            }
+            val content = Gemini.content(step(key, models) { thinking -> Gemini.requestBody(system, contents, tools.declarations, thinking).toString() })
             Log.i(TAG, "${models.first()} answered in ${System.currentTimeMillis() - started} ms")
             contents.put(content)
             val calls = Gemini.calls(content)
             if (calls.isEmpty()) return Gemini.text(content).ifEmpty { context.getString(R.string.agent_done) }
+            // The model wrote the request down: its words stand in for the recording in every later step.
+            calls.firstOrNull { it.name == AgentTools.HEARD }?.args?.optString("text")?.takeIf { it.isNotBlank() && isRecording(query) }?.let { words ->
+                Log.i(TAG, "heard: $words")
+                query.put("parts", textParts("The driver said: $words"))
+            }
             val results = calls.map { call ->
                 done = describe(call)
                 _state.value = AgentState(AgentPhase.ACTING, done)
@@ -269,6 +267,74 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
         return context.getString(R.string.agent_too_long)
     }
+
+    /**
+     * One request to the model, answered by whichever of [models] is quickest. The same model answers in one second
+     * or in twenty from one moment to the next, so a step that has no answer after [HEDGE_MS] is also sent to the
+     * next model, and the first answer is taken; the first model is asked once more when the others are used up. A busy model is
+     * passed over likewise; only when none is left is the driver told. The model that answered goes to the front of
+     * [models] for the rest of the conversation, and the ones it overtook are left out of the next few minutes'
+     * conversations. [body] writes the request for a reasoning setting (null: none).
+     */
+    private suspend fun step(key: String, models: MutableList<String>, body: (String?) -> String): JSONObject {
+        // The first model once more at the end: a fresh try often comes back quickly where the first one hung.
+        val candidates = models + models.first()
+        val answers = Channel<Pair<Int, Result<JSONObject>>>(candidates.size)
+        var next = 0
+        var waiting = 0
+        fun start() {
+            val index = next++
+            val model = candidates[index]
+            val thinking = Gemini.thinkingFor(model).takeIf { model !in plainModels }
+            // Both written here, on the conversation's own thread; the request itself runs beside it.
+            val asked = body(thinking)
+            val plain = if (thinking == null) asked else body(null)
+            waiting++
+            scope.launch(Dispatchers.IO) {
+                answers.send(
+                    index to runCatching {
+                        try {
+                            Gemini.generate(key, model, asked)
+                        } catch (e: GeminiException) {
+                            // A model that does not take the reasoning setting: asked again without it, from now on.
+                            if (e.status != BAD_REQUEST || thinking == null) throw e
+                            plainModels += model
+                            Gemini.generate(key, model, plain)
+                        }
+                    }
+                )
+            }
+        }
+        start()
+        while (true) {
+            val got = if (next < candidates.size) withTimeoutOrNull(HEDGE_MS) { answers.receive() } else answers.receive()
+            if (got == null) {
+                Log.i(TAG, "no answer after $HEDGE_MS ms: asking ${candidates[next]} as well")
+                start()
+                continue
+            }
+            waiting--
+            val model = candidates[got.first]
+            val later = System.currentTimeMillis() + BUSY_MEMORY_MS
+            val failure = got.second.exceptionOrNull()
+            if (failure != null) {
+                if (failure !is GeminiException || !failure.busy) throw failure
+                Log.i(TAG, "$model is busy (${failure.status})")
+                busyUntil[model] = later
+                if (waiting == 0) if (next < candidates.size) start() else throw failure
+                continue
+            }
+            candidates.take(got.first).filter { it != model }.forEach { busyUntil[it] = later }
+            models.remove(model)
+            models.add(0, model)
+            return got.second.getOrThrow()
+        }
+    }
+
+    private fun isRecording(content: JSONObject): Boolean =
+        content.optString("role") == "user" && content.optJSONArray("parts")?.let { p -> (0 until p.length()).any { p.optJSONObject(it)?.has("inlineData") == true } } == true
+
+    private fun textParts(text: String) = JSONArray().put(JSONObject().put("text", text))
 
     /** A function call in a few words for the top bar: "media.search nirvana", "open app Waze". */
     private fun describe(call: ToolCall): String =
@@ -284,6 +350,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         return """
             You are the automotive voice assistant of a Jaecoo 7 plug-in hybrid, running on its Android Automotive head unit. The driver speaks to you and hears your answer read aloud while driving, so be brief and fast: take the most direct action with as few function calls as you can, and never explain what you are about to do.
             - The request reaches you as a recording from the cabin microphone. It may start with the wake phrase ($wake), which is not part of the request. When the recording holds no request for you (only the wake phrase, noise, music, or people talking to each other), answer with the single word $NOTHING.
+            - With your first function call for a recording, also call ${AgentTools.HEARD} with the request's words: the later steps then go without the recording, which is faster. Not needed when you answer without calling a function.
             - Always answer in ${locale.getDisplayLanguage(Locale.ENGLISH)} (${locale.toLanguageTag()}), in one short spoken sentence, two at most. No markdown, lists, emoji or package names.
             - Act instead of explaining: use the functions to do what was asked, then say briefly what happened. Never say something was done unless the function answered ok; when it was blocked, say why in plain words.
             - The car: car_state reads it, car_command changes it. When car_command answers NEEDS_CONFIRM, ask the driver to confirm switching that safety function off, and only after their yes send the same command again.
@@ -354,6 +421,13 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private const val MIN_READ_MS = 2_500L
         private const val PANEL_WAIT_MS = 30_000L
         private const val SAMPLES_PER_MS = 16
+        private const val BAD_REQUEST = 400
+        /** A model step usually answers within two seconds; past this it is one of the slow ones. */
+        private const val HEDGE_MS = 3_500L
+        /** How long a model that was busy is passed over, so each new request does not wait on it again. */
+        private const val BUSY_MEMORY_MS = 5 * 60_000L
+        private val busyUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        private val plainModels: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
         /** The car's sound channel for each choice of [AgentConfig.voice]. Guidance is where navigation apps speak. */
         private val VOICE_USAGE = mapOf(
