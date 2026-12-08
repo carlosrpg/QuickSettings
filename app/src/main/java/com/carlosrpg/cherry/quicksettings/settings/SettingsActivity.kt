@@ -178,9 +178,9 @@ class SettingsActivity : ComponentActivity() {
                 val heard = runCatching {
                     val model = wake.model(this@SettingsActivity)
                     val phrases = wake.phrases(model, app.agent.config.value.wakePhrase, getString(R.string.agent_wake_phrases).split('|'))
-                    files.map { file -> runCatching { wake.hearIn(if (needsWake) model to phrases else null, app.agent.config.value.pauseMs, java.io.File(filesDir, file)) }.getOrNull() }
+                    files.map { file -> runCatching { wake.hearIn(model, if (needsWake) phrases else null, app.agent.config.value.pauseMs, java.io.File(filesDir, file)) }.getOrNull() }
                 }.getOrElse { android.util.Log.w("QsWake", "wav test failed", it); emptyList() }
-                android.util.Log.i("QsWake", "wav test: " + files.zip(heard).joinToString { (f, h) -> "$f=" + (h?.let { "${it.size / 16} ms" } ?: "nothing") })
+                android.util.Log.i("QsWake", "wav test: " + files.zip(heard).joinToString { (f, h) -> "$f=" + (h?.let { "${it.audio.size / 16} ms \"${it.text}\" %.2f".format(it.confidence) } ?: "nothing") })
                 heard.singleOrNull()?.let { com.carlosrpg.cherry.quicksettings.agent.Assistant.instance?.ask(it) }
             }
         }

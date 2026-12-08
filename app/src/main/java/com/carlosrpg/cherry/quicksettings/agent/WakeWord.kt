@@ -29,6 +29,12 @@ import org.vosk.Recognizer
  * The wake phrase's speech model, for the settings panel: being fetched ([progress] 0..1), failed, or ready.
  * [unknownWords]: words of the driver's own phrase the model does not know; a phrase with one can never be heard.
  */
+/**
+ * A spoken request: its sound, 16 kHz mono, and the words the car's own recognizer made of it with how sure it was
+ * of the least sure word (0 to 1). [text] is null where there was no recognizer model to write it down.
+ */
+class Heard(val audio: ShortArray, val text: String?, val confidence: Double)
+
 data class WakeStatus(val progress: Float? = null, val error: String? = null, val ready: Boolean = false, val unknownWords: List<String> = emptyList())
 
 /**
@@ -91,6 +97,10 @@ object WakeWord {
         dir
     }
 
+    /** The model for the system language when it is already on the car; null rather than downloading it. */
+    fun readyModel(context: Context): File? =
+        File(File(context.filesDir, "vosk"), MODELS[Locale.getDefault().language] ?: MODELS.getValue("en")).takeIf { it.isDirectory }
+
     /** Unpacks `<name>.zip` from the model site into [into], without the archive's top folder. */
     private suspend fun download(name: String, into: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val connection = URL("$SITE$name.zip").openConnection() as HttpURLConnection
@@ -143,16 +153,17 @@ object WakeWord {
      * for hours; a single request, a few seconds long, does open it.
      */
     @SuppressLint("MissingPermission") // the caller checks the microphone grant
-    suspend fun hear(context: Context, wake: Pair<File, List<String>>?, pauseMs: Int, onWake: () -> Unit = {}): ShortArray? = withContext(Dispatchers.IO) {
+    suspend fun hear(context: Context, modelDir: File?, phrases: List<String>?, pauseMs: Int, onWake: () -> Unit = {}): Heard? = withContext(Dispatchers.IO) {
         val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val car = try {
             CarMic.open(context)
         } catch (e: IOException) {
-            if (wake != null) throw e
+            if (phrases != null) throw e
             Log.i(TAG, "${e.message}: opening the microphone for this request")
             null
         }
-        val detector = wake?.let { Detector(model(it.first), it.second) }
+        val model = modelDir?.let(::model)
+        val detector = phrases?.let { Detector(model!!, it) }
         val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
         try {
             if (record != null) {
@@ -161,7 +172,7 @@ object WakeWord {
             }
             var peak = 0
             var chunks = 0
-            listen(detector, pauseMs, onWake) { buffer ->
+            listen(model, detector, pauseMs, onWake) { buffer ->
                 ensureActive()
                 val n = car?.read(buffer) ?: record!!.read(buffer, 0, buffer.size)
                 if (n < 0) throw IOException("the microphone stopped (error $n)")
@@ -184,13 +195,14 @@ object WakeWord {
      * Runs a 16 kHz mono 16-bit WAV file through [hear] as if it were the microphone (quiet follows its end) and
      * returns what would have been sent on. For testing with recordings, away from speakers and rooms.
      */
-    suspend fun hearIn(wake: Pair<File, List<String>>?, pauseMs: Int, wav: File): ShortArray? = withContext(Dispatchers.IO) {
+    suspend fun hearIn(modelDir: File, phrases: List<String>?, pauseMs: Int, wav: File): Heard? = withContext(Dispatchers.IO) {
         val bytes = wav.readBytes().drop(WAV_HEADER).toByteArray()
         val samples = ShortArray(bytes.size / 2) { ((bytes[2 * it + 1].toInt() shl 8) or (bytes[2 * it].toInt() and 0xFF)).toShort() }
         var at = 0
-        val detector = wake?.let { Detector(model(it.first), it.second) }
+        val model = model(modelDir)
+        val detector = phrases?.let { Detector(model, it) }
         try {
-            listen(detector, pauseMs, {}) { buffer ->
+            listen(model, detector, pauseMs, {}) { buffer ->
                 // Past the file's end: a minute of quiet, then nothing more to wait for.
                 if (at > samples.size + RATE * 60) throw IOException("the phrase is not in the recording")
                 for (i in buffer.indices) buffer[i] = samples.getOrElse(at + i) { 0 }
@@ -202,24 +214,89 @@ object WakeWord {
         }
     }
 
-    /** The loop behind [hear]: [read] fills a chunk and says how many samples it gave. */
-    private fun listen(detector: Detector?, pauseMs: Int, onWake: () -> Unit, read: (ShortArray) -> Int): ShortArray? {
+    /**
+     * The loop behind [hear]: [read] fills a chunk and says how many samples it gave. From the moment the request
+     * starts, [model] (when there is one) writes it down as it is spoken, so its words are ready when the pause ends.
+     */
+    private fun listen(model: Model?, detector: Detector?, pauseMs: Int, onWake: () -> Unit, read: (ShortArray) -> Int): Heard? {
         val ear = Ear(pauseMs / CHUNK_MS)
-        var waiting = detector != null
-        if (!waiting) ear.begin()
-        val buffer = ShortArray(CHUNK)
-        while (true) {
-            val n = read(buffer)
-            if (n == 0) continue
-            val done = ear.feed(buffer.copyOf(n))
-            if (waiting) {
-                // The detector turns the sound up in place, which is why the ear got its own copy first.
-                if (detector!!.feed(buffer, n)) {
-                    waiting = false
-                    ear.begin(detector.utterance + PARTIAL_LAG, spoken = detector.trailing, complete = detector.trailing && detector.ended)
-                    onWake()
+        var writer: Transcriber? = null
+        try {
+            fun begin() {
+                writer = model?.let(::Transcriber)?.apply { feed(ear.audio()) }
+            }
+            var waiting = detector != null
+            if (!waiting) {
+                ear.begin()
+                begin()
+            }
+            val buffer = ShortArray(CHUNK)
+            while (true) {
+                val n = read(buffer)
+                if (n == 0) continue
+                val chunk = buffer.copyOf(n)
+                val done = ear.feed(chunk)
+                if (waiting) {
+                    // The detector turns the sound up in place, which is why the ear got its own copy first.
+                    if (detector!!.feed(buffer, n)) {
+                        waiting = false
+                        ear.begin(detector.utterance + PARTIAL_LAG, spoken = detector.trailing, complete = detector.trailing && detector.ended)
+                        begin()
+                        onWake()
+                    }
+                    continue
                 }
-            } else if (done != null) return if (done) ear.audio() else null
+                writer?.feed(chunk)
+                if (done == false) return null
+                if (done == true) {
+                    val words = writer?.words()
+                    return Heard(ear.audio(), words?.first, words?.second ?: 0.0)
+                }
+            }
+        } finally {
+            writer?.close()
+        }
+    }
+
+    /**
+     * Writes down free speech in the system language, sound fed as it comes. Quiet speech is turned up first, as
+     * for the wake phrase. [words] gives the text and the recognizer's confidence in its least sure word.
+     */
+    internal class Transcriber(model: Model) : AutoCloseable {
+        private val recognizer = Recognizer(model, RATE.toFloat()).apply { setWords(true) }
+        private val gain = Gain()
+        private val heard = mutableListOf<Pair<String, Double>>()
+
+        fun feed(samples: ShortArray) {
+            if (samples.isEmpty()) return
+            val loud = samples.copyOf()
+            gain.apply(loud, loud.size)
+            if (recognizer.acceptWaveForm(loud, loud.size)) keep(recognizer.result)
+        }
+
+        fun words(): Pair<String, Double> {
+            keep(recognizer.finalResult)
+            return heard.joinToString(" ") { it.first } to (heard.minOfOrNull { it.second } ?: 0.0)
+        }
+
+        private fun keep(json: String) {
+            val list = JSONObject(json).optJSONArray("result") ?: return
+            for (i in 0 until list.length()) list.optJSONObject(i)?.let { heard += it.optString("word") to it.optDouble("conf", 0.0) }
+        }
+
+        override fun close() = recognizer.close()
+    }
+
+    /** Turns quiet sound up: the loudest recent sample, fading over about a second, is brought to [TARGET_LEVEL], by at most [MAX_GAIN]. */
+    internal class Gain {
+        private var level = 0f
+
+        fun apply(samples: ShortArray, n: Int) {
+            var peak = 0
+            for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(samples[i].toInt()))
+            level = maxOf(peak.toFloat(), level * LEVEL_DECAY)
+            val gain = (TARGET_LEVEL / level.coerceAtLeast(1f)).coerceIn(1f, MAX_GAIN)
+            for (i in 0 until n) samples[i] = (samples[i] * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
     }
 
@@ -323,7 +400,7 @@ object WakeWord {
         private val wanted = phrases.map(::plain)
         private val spotter = Recognizer(model, RATE.toFloat(), JSONArray((phrases.map { it.lowercase() } + phrases.flatMap { it.lowercase().split(' ') }).distinct() + UNKNOWN).toString())
             .apply { setWords(true); setPartialWords(true) }
-        private var level = 0f
+        private val gain = Gain()
         private var held = 0
 
         /** Chunks since the sentence now being heard began. */
@@ -337,12 +414,7 @@ object WakeWord {
             private set
 
         fun feed(samples: ShortArray, n: Int): Boolean {
-            // The loudest recent sample, fading over about a second, sets how much the sound is turned up.
-            var peak = 0
-            for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(samples[i].toInt()))
-            level = maxOf(peak.toFloat(), level * LEVEL_DECAY)
-            val gain = (TARGET_LEVEL / level.coerceAtLeast(1f)).coerceIn(1f, MAX_GAIN)
-            for (i in 0 until n) samples[i] = (samples[i] * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            gain.apply(samples, n)
             val ended = spotter.acceptWaveForm(samples, n)
             val json = JSONObject(if (ended) spotter.result else spotter.partialResult)
             val text = json.optString(if (ended) "text" else "partial")

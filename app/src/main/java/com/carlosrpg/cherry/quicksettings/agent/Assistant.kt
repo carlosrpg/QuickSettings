@@ -84,7 +84,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     fun ask(text: String) = restart(startNow = true, first = Gemini.userText(text))
 
     /** A recorded request, as if the microphone had just heard it; for testing with recordings. */
-    fun ask(samples: ShortArray) = restart(startNow = true, first = spoken(samples))
+    fun ask(heard: Heard) = restart(startNow = true, first = spoken(heard))
 
     fun destroy() {
         scope.cancel()
@@ -119,7 +119,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 if (!micGranted()) throw SecurityException("microphone not granted")
                 val model = WakeWord.model(context)
                 val phrases = WakeWord.phrases(model, store.config.value.wakePhrase, defaults)
-                return WakeWord.hear(context, model to phrases, store.config.value.pauseMs) {
+                return WakeWord.hear(context, model, phrases, store.config.value.pauseMs) {
                     // Heard: from here on it behaves as any assistant does, the music gives way and the bar shows it listening.
                     focus = takeFocus(AudioAttributes.USAGE_ASSISTANT, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                     _state.value = AgentState(AgentPhase.LISTENING)
@@ -216,7 +216,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         scope.launch(Dispatchers.IO) { Gemini.warm() }
         val focus = takeFocus(AudioAttributes.USAGE_ASSISTANT, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         return try {
-            WakeWord.hear(context, null, store.config.value.pauseMs)?.let(::spoken)
+            WakeWord.hear(context, WakeWord.readyModel(context), null, store.config.value.pauseMs)?.let(::spoken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -227,9 +227,15 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
-    private fun spoken(samples: ShortArray): JSONObject {
-        Log.i(TAG, "heard ${samples.size / SAMPLES_PER_MS} ms of sound")
-        return Gemini.userAudio(WakeWord.wav(samples))
+    /**
+     * A spoken request as the model gets it: the words the car wrote down when it was sure of every one (a text
+     * step is answered seconds sooner), else the recording itself, which the model hears better than the car's
+     * small recognizer does names and unusual words.
+     */
+    private fun spoken(heard: Heard): JSONObject {
+        val sure = !heard.text.isNullOrBlank() && heard.confidence >= MIN_TEXT_CONFIDENCE
+        Log.i(TAG, "heard ${heard.audio.size / SAMPLES_PER_MS} ms: \"${heard.text}\" (confidence ${"%.2f".format(heard.confidence)}), sending the ${if (sure) "text" else "recording"}")
+        return if (sure) Gemini.userText("$TRANSCRIBED${heard.text}") else Gemini.userAudio(WakeWord.wav(heard.audio))
     }
 
     private fun takeFocus(usage: Int, gain: Int): AudioFocusRequest =
@@ -422,6 +428,12 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private const val PANEL_WAIT_MS = 30_000L
         private const val SAMPLES_PER_MS = 16
         private const val BAD_REQUEST = 400
+        /**
+         * The least sure word of a request must reach this for the car's own transcript to be sent instead of the recording.
+         * On ten test commands (2026-12) correct transcripts scored 0.69 to 1.00 and wrong ones (names, places) 0.20 to 0.45.
+         */
+        private const val MIN_TEXT_CONFIDENCE = 0.8
+        private const val TRANSCRIBED = "(The driver's request, transcribed on the car; it may begin with the wake phrase.) "
         /** A model step usually answers within two seconds; past this it is one of the slow ones. */
         private const val HEDGE_MS = 3_500L
         /** How long a model that was busy is passed over, so each new request does not wait on it again. */
