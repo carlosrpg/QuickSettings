@@ -208,4 +208,57 @@ class AgentTest {
     fun `an answer reaches the car's voice without its control marks`() {
         assertThat(CarVoice.speakable("Pronto [p500] 22 graus.\n  Algo mais?")).isEqualTo("Pronto (p500) 22 graus. Algo mais?")
     }
+
+    @Test
+    fun `the wake listener hands the microphone to whoever else records`() {
+        var clients = emptyList<MicManners.Client>()
+        var mode = android.media.AudioManager.MODE_NORMAL
+        var now = 0L
+        val manners = MicManners({ clients }, { mode }, { now })
+        val own = MicManners.Client(1, false)
+
+        // Nobody records: taken at once, kept while alone.
+        assertThat(manners.whyWait()).isNull()
+        clients = listOf(own)
+        assertThat(manners.whyYield(1)).isNull()
+
+        // Another app starts: given up, and not taken back until it is done.
+        clients = listOf(own, MicManners.Client(7, false))
+        assertThat(manners.whyYield(1)).isEqualTo(MicManners.Reason.OTHER_APP)
+        clients = listOf(MicManners.Client(7, false))
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.OTHER_APP)
+        clients = emptyList()
+        assertThat(manners.whyWait()).isNull()
+
+        // A call: given up whoever records.
+        mode = android.media.AudioManager.MODE_IN_CALL
+        assertThat(manners.whyYield(1)).isEqualTo(MicManners.Reason.CALL)
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.CALL)
+        mode = android.media.AudioManager.MODE_NORMAL
+
+        // A recorder that never stops is shared with after a while, and its being muted already is not this listener's doing.
+        clients = listOf(MicManners.Client(9, true))
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.OTHER_APP)
+        now += MicManners.LASTING_MS
+        assertThat(manners.whyWait()).isNull()
+        clients = listOf(own, MicManners.Client(9, true))
+        assertThat(manners.whyYield(1)).isNull()
+    }
+
+    @Test
+    fun `the wake listener backs off when it gets another recorder muted`() {
+        var clients = listOf(MicManners.Client(9, false))
+        var now = 0L
+        val manners = MicManners({ clients }, { android.media.AudioManager.MODE_NORMAL }, { now })
+        manners.whyWait()
+        now += MicManners.LASTING_MS
+        assertThat(manners.whyWait()).isNull()
+
+        clients = listOf(MicManners.Client(1, false), MicManners.Client(9, true))
+        assertThat(manners.whyYield(1)).isEqualTo(MicManners.Reason.MUTING)
+        clients = listOf(MicManners.Client(9, false))
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.MUTING)
+        now += MicManners.FIRST_BACK_OFF_MS
+        assertThat(manners.whyWait()).isNull()
+    }
 }

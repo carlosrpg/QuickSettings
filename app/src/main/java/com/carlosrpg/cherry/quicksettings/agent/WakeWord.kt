@@ -13,6 +13,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +36,13 @@ import org.vosk.Recognizer
  */
 class Heard(val audio: ShortArray, val text: String?, val confidence: Double)
 
-data class WakeStatus(val progress: Float? = null, val error: String? = null, val ready: Boolean = false, val unknownWords: List<String> = emptyList())
+/** Where the wake listener's sound comes from: the car's own recorder, the microphone itself, or nowhere for now (another app has the microphone). */
+enum class MicUse { CAR, OWN, HANDED_OVER }
+
+data class WakeStatus(
+    val progress: Float? = null, val error: String? = null, val ready: Boolean = false, val unknownWords: List<String> = emptyList(),
+    val mic: MicUse? = null,
+)
 
 /**
  * Hears the wake phrase on the car itself. The microphone is read directly, which takes no audio focus (music
@@ -75,6 +82,15 @@ object WakeWord {
     val status: StateFlow<WakeStatus> = _status.asStateFlow()
 
     private var loaded: Pair<String, Model>? = null
+    private var manners: MicManners? = null
+    private const val MANNERS_EVERY = 3
+    private const val WAIT_STEP_MS = 500L
+    /** After the car's recorder gave no sound it is not asked again for this long (asking takes seconds), unless the microphone was handed over meanwhile. */
+    private const val CAR_QUIET_MS = 60_000L
+    private var carQuietAt = Long.MIN_VALUE
+
+    /** The wake listener gave the microphone up; it starts over once the microphone is free. */
+    private class HandOver(val reason: MicManners.Reason) : Exception()
 
     fun failed(e: Throwable) {
         Log.w(TAG, "wake phrase unavailable", e)
@@ -147,48 +163,83 @@ object WakeWord {
      * the whole sentence is over, so what is returned reaches back to where that sentence began, phrase included. The request ends at a pause of [pauseMs]. Holds the microphone
      * until then; cancel to let go of it. Throws when the microphone or the recognizer cannot be used.
      *
-     * The sound comes from the car's own recorder where there is one ([CarMic]), so the microphone stays free for
-     * every other app; only without it is the microphone opened here. On a car that has the recorder but gets no
-     * sound from it, waiting for the wake phrase fails (and is tried again later) instead of holding the microphone
-     * for hours; a single request, a few seconds long, does open it.
+     * The sound comes from the car's own recorder where it gives any ([CarMic]), so the microphone is not opened at
+     * all. Otherwise the microphone is opened here. A single request just takes it, for its few seconds. Waiting for
+     * the wake phrase takes it with [MicManners]: it is handed over whenever another app records or a call starts,
+     * and the wait starts over (car recorder first) once they are done.
      */
     @SuppressLint("MissingPermission") // the caller checks the microphone grant
     suspend fun hear(context: Context, modelDir: File?, phrases: List<String>?, pauseMs: Int, onWake: () -> Unit = {}): Heard? = withContext(Dispatchers.IO) {
         val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val car = try {
-            CarMic.open(context)
-        } catch (e: IOException) {
-            if (phrases != null) throw e
-            Log.i(TAG, "${e.message}: opening the microphone for this request")
-            null
-        }
         val model = modelDir?.let(::model)
-        val detector = phrases?.let { Detector(model!!, it) }
-        val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
-        try {
-            if (record != null) {
-                if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
-                record.startRecording()
-            }
-            var peak = 0
-            var chunks = 0
-            listen(model, detector, pauseMs, onWake) { buffer ->
-                ensureActive()
-                val n = car?.read(buffer) ?: record!!.read(buffer, 0, buffer.size)
-                if (n < 0) throw IOException("the microphone stopped (error $n)")
-                // Every few seconds, how loud the microphone was: silence here means the system is withholding it.
-                for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
-                if (++chunks % LEVEL_EVERY == 0) {
-                    Log.d(TAG, "listening, loudest sample $peak of 32767")
-                    peak = 0
-                }
-                n
-            }
-        } finally {
-            car?.close()
-            record?.release()
-            detector?.close()
+        val manners = if (phrases == null) null else manners ?: MicManners(context.getSystemService(android.media.AudioManager::class.java)).also { manners = it }
+        fun using(mic: MicUse) {
+            if (manners != null && _status.value.mic != mic) _status.value = _status.value.copy(mic = mic)
         }
+        while (true) {
+            ensureActive()
+            val car = try {
+                if (android.os.SystemClock.elapsedRealtime() - CAR_QUIET_MS < carQuietAt) null else CarMic.open(context)
+            } catch (e: IOException) {
+                Log.i(TAG, "${e.message} (${e.cause?.message}): using the microphone itself")
+                carQuietAt = android.os.SystemClock.elapsedRealtime()
+                null
+            }
+            if (car == null && manners != null) {
+                var told: MicManners.Reason? = null
+                while (true) {
+                    val why = manners.whyWait() ?: break
+                    if (why != told) Log.i(TAG, "leaving the microphone alone: $why")
+                    told = why
+                    using(MicUse.HANDED_OVER)
+                    delay(WAIT_STEP_MS)
+                }
+                // Whoever had the microphone may have been the car's recorder starting up: it is asked first again.
+                if (told != null) {
+                    carQuietAt = Long.MIN_VALUE
+                    continue
+                }
+            }
+            val detector = phrases?.let { Detector(model!!, it) }
+            val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
+            var woke = false
+            try {
+                if (record != null) {
+                    if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
+                    record.startRecording()
+                }
+                using(if (car != null) MicUse.CAR else MicUse.OWN)
+                var peak = 0
+                var chunks = 0
+                return@withContext listen(model, detector, pauseMs, { woke = true; onWake() }) { buffer ->
+                    ensureActive()
+                    // Until the phrase is heard the microphone is only borrowed; the request itself, a few seconds, is finished.
+                    if (!woke && record != null && manners != null && chunks % MANNERS_EVERY == 0) manners.whyYield(record.audioSessionId)?.let { throw HandOver(it) }
+                    val n = car?.read(buffer) ?: record!!.read(buffer, 0, buffer.size)
+                    if (n < 0) throw IOException("the microphone stopped (error $n)")
+                    // Every few seconds, how loud the microphone was: silence here means the system is withholding it.
+                    for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
+                    if (++chunks % LEVEL_EVERY == 0) {
+                        Log.d(TAG, "listening, loudest sample $peak of 32767")
+                        peak = 0
+                    }
+                    n
+                }
+            } catch (e: HandOver) {
+                Log.i(TAG, "microphone handed over: ${e.reason}")
+                carQuietAt = Long.MIN_VALUE
+            } catch (e: IOException) {
+                // The car's recorder stopped while the phrase was waited for (its assistant was switched off, a call began): on with the microphone itself.
+                if (car == null || woke || manners == null) throw e
+                Log.i(TAG, "${e.message}: the wait goes on")
+            } finally {
+                car?.close()
+                record?.release()
+                detector?.close()
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        null
     }
 
     /**

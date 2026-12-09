@@ -718,6 +718,10 @@ class SettingsActivity : ComponentActivity() {
                 wake.unknownWords.isNotEmpty() -> Text(stringResource(R.string.agent_wake_unknown, wake.unknownWords.joinToString()), color = Qs.Warm, fontSize = 13.sp)
                 wake.error != null -> Text(stringResource(R.string.agent_wake_failed, wake.error!!), color = Qs.Warm, fontSize = 13.sp)
                 wake.progress != null -> Text(stringResource(R.string.agent_wake_downloading, (wake.progress!! * 100).toInt()), color = Qs.TextSoft, fontSize = 13.sp)
+                // Where the sound comes from: the car's own recorder, the microphone itself, or nowhere while another app has it.
+                wake.mic == com.carlosrpg.cherry.quicksettings.agent.MicUse.HANDED_OVER -> Text(stringResource(R.string.agent_wake_handed_over), color = Qs.TextSoft, fontSize = 13.sp)
+                wake.mic == com.carlosrpg.cherry.quicksettings.agent.MicUse.CAR -> Text(stringResource(R.string.agent_wake_ready_car), color = Qs.Energy, fontSize = 13.sp)
+                wake.mic == com.carlosrpg.cherry.quicksettings.agent.MicUse.OWN -> Text(stringResource(R.string.agent_wake_ready_own), color = Qs.Energy, fontSize = 13.sp)
                 wake.ready -> Text(stringResource(R.string.agent_wake_ready), color = Qs.Energy, fontSize = 13.sp)
             }
         }

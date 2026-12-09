@@ -370,6 +370,9 @@
     <string name="agent_wake_downloading">Downloading the voice model… %1$d%%</string>
     <string name="agent_wake_failed">The wake phrase is not working: %1$s</string>
     <string name="agent_wake_ready">Listening for the wake phrase.</string>
+    <string name="agent_wake_ready_car">Listening for the wake phrase through the car’s own recorder; the microphone stays free.</string>
+    <string name="agent_wake_ready_own">Listening for the wake phrase. The microphone is handed over whenever another app records or a call starts.</string>
+    <string name="agent_wake_handed_over">Another app is using the microphone. Listening for the wake phrase resumes when it is done.</string>
     <string name="agent_key">Gemini API key</string>
     <string name="agent_key_hint">Needed. Create one at aistudio.google.com; it is stored encrypted on the car.</string>
     <string name="agent_key_set">A key is saved. Type another to replace it.</string>

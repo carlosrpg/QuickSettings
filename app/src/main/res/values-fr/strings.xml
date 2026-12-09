@@ -369,6 +369,9 @@
     <string name="agent_wake_downloading">Téléchargement du modèle vocal… %1$d%%</string>
     <string name="agent_wake_failed">La phrase d’activation ne fonctionne pas : %1$s</string>
     <string name="agent_wake_ready">À l’écoute de la phrase d’activation.</string>
+    <string name="agent_wake_ready_car">À l’écoute de la phrase d’activation par l’enregistreur de la voiture ; le micro reste libre.</string>
+    <string name="agent_wake_ready_own">À l’écoute de la phrase d’activation. Le micro est cédé dès qu’une autre appli enregistre ou qu’un appel commence.</string>
+    <string name="agent_wake_handed_over">Une autre appli utilise le micro. L’écoute de la phrase d’activation reprend quand elle a fini.</string>
     <string name="agent_key">Clé d’API Gemini</string>
     <string name="agent_key_hint">Nécessaire. Créez-en une sur aistudio.google.com ; elle est stockée chiffrée dans la voiture.</string>
     <string name="agent_key_set">Une clé est enregistrée. Saisissez-en une autre pour la remplacer.</string>
