@@ -169,15 +169,17 @@ class SettingsActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) intent?.getStringExtra("wake")?.let { w -> intent.removeExtra("wake"); app.agent.update { it.copy(wake = w == "on") } }
         // Debug builds: `--es wav <name>` plays files/<name> (16 kHz mono WAV) to the assistant as if the microphone heard it: wake
         // phrase first, then the request in it. `--ez nowake true` skips the phrase. Several names, comma separated, are only logged.
+        // `--es phrases "a|b"` listens for those instead of the wake phrases (the cancel phrases, say).
         if (BuildConfig.DEBUG) intent?.getStringExtra("wav")?.let { name ->
             val needsWake = !intent.getBooleanExtra("nowake", false)
+            val only = intent.getStringExtra("phrases")?.split('|')
             intent.removeExtra("wav")
             app.scope.launch {
                 val wake = com.carlosrpg.cherry.quicksettings.agent.WakeWord
                 val files = name.split(',')
                 val heard = runCatching {
                     val model = wake.model(this@SettingsActivity)
-                    val phrases = wake.phrases(model, app.agent.config.value.wakePhrase, getString(R.string.agent_wake_phrases).split('|'))
+                    val phrases = only ?: wake.phrases(model, app.agent.config.value.wakePhrase, getString(R.string.agent_wake_phrases).split('|'))
                     files.map { file -> runCatching { wake.hearIn(model, if (needsWake) phrases else null, app.agent.config.value.pauseMs, java.io.File(filesDir, file)) }.getOrNull() }
                 }.getOrElse { android.util.Log.w("QsWake", "wav test failed", it); emptyList() }
                 android.util.Log.i("QsWake", "wav test: " + files.zip(heard).joinToString { (f, h) -> "$f=" + (h?.let { "${it.audio.size / 16} ms \"${it.text}\" %.2f".format(it.confidence) } ?: "nothing") })
@@ -201,6 +203,11 @@ class SettingsActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) intent?.getStringExtra("ask")?.let { text ->
             intent.removeExtra("ask")
             window.decorView.postDelayed({ com.carlosrpg.cherry.quicksettings.agent.Assistant.instance?.ask(text) }, 1_500)
+        }
+        // Debug builds: `--ez toggle true` presses the drawer's assistant button (listen, or cancel while busy).
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("toggle", false) == true) {
+            intent.removeExtra("toggle")
+            com.carlosrpg.cherry.quicksettings.agent.Assistant.instance?.toggle()
         }
     }
 

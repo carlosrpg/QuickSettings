@@ -77,8 +77,14 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
-    /** The drawer's button: starts listening, or stops whatever the assistant is doing. */
-    fun toggle() = restart(startNow = state.value.phase == AgentPhase.IDLE)
+    /** The drawer's button: starts listening, or cancels whatever the assistant is doing. */
+    fun toggle() = if (state.value.phase == AgentPhase.IDLE) restart(startNow = true) else cancel()
+
+    /** Drops the request under way (the drawer's button, or the wake phrase followed by a cancel word) and goes back to waiting. */
+    fun cancel() {
+        Log.i(TAG, "cancelled")
+        restart(startNow = false)
+    }
 
     /** A typed request, as if it had been spoken; for testing without a microphone. */
     fun ask(text: String) = restart(startNow = true, first = Gemini.userText(text))
@@ -95,10 +101,14 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     }
 
     private fun restart(startNow: Boolean, first: JSONObject? = null) {
-        job?.cancel()
+        val previous = job
+        previous?.cancel()
         _state.value = AgentState()
         if (!store.config.value.enabled) return
         job = scope.launch {
+            // The one before lets go of the microphone and clears the bar first: overlapping, it took the
+            // microphone from this one (which then heard nothing) and set the bar idle under it.
+            previous?.join()
             if (startNow) session(first)
             while (store.config.value.wake) awaitRequest()?.let { session(it) }
         }
@@ -141,6 +151,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     private suspend fun session(first: JSONObject?) {
         try {
+            // Busy from the first moment, so the drawer's button already cancels.
+            _state.value = AgentState(if (first == null) AgentPhase.LISTENING else AgentPhase.THINKING)
             val config = store.config.value
             val key = withContext(Dispatchers.IO) { store.apiKey }
             if (key.isEmpty()) return say(context.getString(R.string.agent_no_key))
@@ -155,10 +167,11 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             val models = modelsToTry(config).let { all -> all.filter { (busyUntil[it] ?: 0) < now }.ifEmpty { all } }.toMutableList()
             var query = first ?: hear() ?: return
             var askedAgain = false
+            val stop = cancelPhrases()
             repeat(MAX_TURNS) {
                 gate.onUtterance()
                 val reply = try {
-                    think(key, models, contents, tools, query)
+                    stoppable(stop) { think(key, models, contents, tools, query) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -180,7 +193,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                     query = hear() ?: return
                     return@repeat
                 }
-                say(reply)
+                stoppable(stop) { say(reply) }
                 if (!reply.trimEnd().endsWith("?") && !panel.shown) return
                 query = answer() ?: return
             }
@@ -204,6 +217,37 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         } finally {
             touched.cancel()
             heard.cancel()
+        }
+    }
+
+    /** Each wake phrase followed by each cancel word ("olá carro cancelar"); null when they cannot be listened for. */
+    private suspend fun cancelPhrases(): List<String>? {
+        val model = WakeWord.readyModel(context) ?: return null
+        if (!micGranted()) return null
+        val wake = WakeWord.phrases(model, store.config.value.wakePhrase, context.getString(R.string.agent_wake_phrases).split('|'))
+        val words = context.getString(R.string.agent_cancel_words).split('|')
+        return wake.flatMap { phrase -> words.map { "$phrase $it" } }
+    }
+
+    /** Runs [block] (thinking, acting or speaking) while listening for [phrases], which cancel it. */
+    private suspend fun <T> stoppable(phrases: List<String>?, block: suspend () -> T): T = coroutineScope {
+        val watch = phrases?.let {
+            launch {
+                try {
+                    WakeWord.hear(context, WakeWord.readyModel(context), it, store.config.value.pauseMs) { scope.launch { cancel() } }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.i(TAG, "cannot listen for cancel: $e")
+                } catch (e: LinkageError) {
+                    Log.i(TAG, "cannot listen for cancel: $e")
+                }
+            }
+        }
+        try {
+            block()
+        } finally {
+            watch?.cancel()
         }
     }
 

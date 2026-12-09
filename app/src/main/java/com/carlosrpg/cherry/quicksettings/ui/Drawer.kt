@@ -765,13 +765,14 @@ private fun OpenDrawer(
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The label and the buttons share the room left and right of the cluster button equally, which keeps it centred.
                 Row(Modifier.weight(1f), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    // The voice assistant, left of the title, while it is switched on in the settings: a tap listens (the drawer gets out of the way), another stops it.
+                    // The voice assistant, left of the title, while it is switched on in the settings: a tap listens (the drawer
+                    // gets out of the way); while a request is under way it is the cancel button.
                     val agent by context.app.agent.config.collectAsState()
                     val agentBusy = Assistant.state.collectAsState().value.phase != AgentPhase.IDLE
-                    if (agent.enabled) GlassButton(
-                        Icons.Mic, stringResource(R.string.agent_button), actions.assistant,
-                        tint = Qs.Route, background = Qs.Route.copy(alpha = if (agentBusy) 0.32f else 0.16f),
-                    )
+                    if (agent.enabled) {
+                        if (agentBusy) GlassButton(Icons.Close, stringResource(R.string.agent_cancel), actions.assistant, tint = Qs.Warm, background = Qs.Warm.copy(alpha = 0.24f))
+                        else GlassButton(Icons.Mic, stringResource(R.string.agent_button), actions.assistant, tint = Qs.Route, background = Qs.Route.copy(alpha = 0.16f))
+                    }
                     CardLabel(stringResource(R.string.quick_panel))
                 }
                 val tick by actions.ticks.collectAsState()

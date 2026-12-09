@@ -383,6 +383,9 @@
     <string name="agent_forget">Oublier %1$s</string>
     <string name="agent_needs_screen">Activez le service d’accessibilité « Relais des appuis QuickSettings » (Autorisations, ci-dessus) pour qu’il puisse lire l’écran et utiliser les applications.</string>
     <string name="agent_button">Assistant vocal</string>
+    <string name="agent_cancel">Annuler</string>
+    <!-- Said right after the wake phrase while a request is being handled, they drop it. -->
+    <string name="agent_cancel_words" translatable="false">annuler|annule|stop</string>
     <string name="agent_listening">Écoute…</string>
     <string name="agent_thinking">Réflexion…</string>
     <string name="agent_speaking">Réponse</string>

@@ -385,6 +385,9 @@
     <string name="agent_forget">Forget %1$s</string>
     <string name="agent_needs_screen">Switch on the “QuickSettings tap pass-through” accessibility service (Permissions, above) so it can read the screen and use apps.</string>
     <string name="agent_button">Voice assistant</string>
+    <string name="agent_cancel">Cancel</string>
+    <!-- Said right after the wake phrase while a request is being handled, they drop it. -->
+    <string name="agent_cancel_words" translatable="false">cancel|stop</string>
     <string name="agent_listening">Listening…</string>
     <string name="agent_thinking">Thinking…</string>
     <string name="agent_speaking">Answer</string>

@@ -383,6 +383,9 @@
     <string name="agent_forget">Olvidar %1$s</string>
     <string name="agent_needs_screen">Activa el servicio de accesibilidad “Paso de toques de QuickSettings” (Permisos, arriba) para que pueda leer la pantalla y usar las apps.</string>
     <string name="agent_button">Asistente de voz</string>
+    <string name="agent_cancel">Cancelar</string>
+    <!-- Said right after the wake phrase while a request is being handled, they drop it. -->
+    <string name="agent_cancel_words" translatable="false">cancelar|cancela|para</string>
     <string name="agent_listening">Escuchando…</string>
     <string name="agent_thinking">Pensando…</string>
     <string name="agent_speaking">Respuesta</string>
