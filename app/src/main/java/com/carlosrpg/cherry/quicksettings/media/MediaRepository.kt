@@ -1,5 +1,7 @@
 package com.carlosrpg.cherry.quicksettings.media
 
+import android.provider.MediaStore
+import android.app.SearchManager
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.async
@@ -456,12 +458,15 @@ class MediaRepository(
     private var playBrowser: MediaBrowser? = null
 
     /** Plays [component]'s session through its media browser, which reaches it even while the session is inactive. */
-    private fun playThroughBrowser(component: ComponentName) {
+    private fun playThroughBrowser(component: ComponentName) = throughBrowser(component) { it.play() }
+
+    /** Runs [action] on [component]'s session once its media browser has connected. */
+    private fun throughBrowser(component: ComponentName, action: (MediaController.TransportControls) -> Unit) {
         playBrowser?.disconnect()
         lateinit var browser: MediaBrowser
         browser = MediaBrowser(context, component, object : MediaBrowser.ConnectionCallback() {
             override fun onConnected() {
-                runCatching { MediaController(context, browser.sessionToken).transportControls.play() }
+                runCatching { action(MediaController(context, browser.sessionToken).transportControls) }
                     .onFailure { Log.w(TAG, "play through $component failed", it) }
             }
 
@@ -621,6 +626,51 @@ class MediaRepository(
             .onFailure { Log.w(TAG, "voice search: could not bring $pkg up", it) }.getOrDefault(false)
         Log.i(TAG, "voice search: playFromSearch in $pkg, brought up: $shown")
         return true
+    }
+
+    /** The installed apps that play media: those offering a media browser, as package to label. */
+    fun mediaApps(): Map<String, String> =
+        context.packageManager.queryIntentServices(Intent(MediaBrowserService.SERVICE_INTERFACE), 0)
+            .map { it.serviceInfo.packageName }.distinct().filter(::isMediaApp)
+            .mapNotNull { pkg -> AppInfo.label(context, pkg)?.let { pkg to it } }.toMap()
+
+    /**
+     * [query] searched or played in [pkg], whether or not it is the app playing now (the assistant's "play X
+     * in Y"). The first way that applies: a YouTube app gets its search page; an app with a session now is told
+     * to play from the search, as the media card does; an app that takes the standard "play from search"
+     * request gets that (it needs no session, so it works on a cold start); any other app is brought up and its
+     * session, once there, or its media browser is told. Returns how the search was sent, or null when the
+     * app could not be opened or took no search. Sent is not played: the caller checks what plays afterwards.
+     */
+    suspend fun searchIn(pkg: String, query: String): String? = withContext(dispatcher) {
+        youtubeSearchUrl(pkg, query)?.let { url ->
+            val link = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (link.resolveActivity(context.packageManager) != null && runCatching { context.startActivity(link) }.isSuccess) return@withContext "search page"
+        }
+        fun session() = runCatching { sessions.getActiveSessions(listener) }.getOrNull()?.firstOrNull { it.packageName == pkg }
+        session()?.let {
+            it.transportControls.playFromSearch(query, Bundle())
+            bringUp(pkg)
+            return@withContext "session"
+        }
+        val request = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg)
+            .putExtra(SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (request.resolveActivity(context.packageManager) != null && runCatching { context.startActivity(request) }.isSuccess) return@withContext "play request"
+        if (!bringUp(pkg)) return@withContext null
+        val sent = kotlinx.coroutines.CompletableDeferred<String>()
+        browserService(pkg)?.let { component ->
+            throughBrowser(component) { it.playFromSearch(query, Bundle()); sent.complete("media browser") }
+        }
+        repeat((PLAY_WAIT_MS / PLAY_RETRY_MS).toInt()) {
+            if (sent.isCompleted) return@withContext sent.await()
+            session()?.let {
+                it.transportControls.playFromSearch(query, Bundle())
+                return@withContext "session"
+            }
+            delay(PLAY_RETRY_MS)
+        }
+        Log.i(TAG, "$pkg published no media session: opened, search not sent")
+        null
     }
 
     /**

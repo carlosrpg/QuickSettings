@@ -143,6 +143,16 @@ class WeatherRepository(private val context: Context, private val scope: Corouti
     private fun remembered(): Pair<Double, Double>? =
         if (prefs.contains(KEY_LAT)) prefs.getFloat(KEY_LAT, 0f).toDouble() to prefs.getFloat(KEY_LON, 0f).toDouble() else null
 
+    /** Where the car is: the newest fix any app got, else a fresh one; null without the location grant or a fix. */
+    suspend fun position(): Location? {
+        val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            .any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        return if (granted) location() else null
+    }
+
+    /** The town at a position, from the platform's reverse geocoder; null where it has no backend. */
+    suspend fun townAt(lat: Double, lon: Double): String? = withContext(Dispatchers.IO) { placeName(lat, lon) }
+
     // The caller checks for a location grant first.
     @SuppressLint("MissingPermission")
     private suspend fun location(): Location? {

@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +52,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.R
+import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
+import com.carlosrpg.cherry.quicksettings.agent.AgentState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import com.carlosrpg.cherry.quicksettings.car.CarState
 import com.carlosrpg.cherry.quicksettings.media.MediaState
 import com.carlosrpg.cherry.quicksettings.nav.NavState
@@ -56,24 +70,43 @@ import com.carlosrpg.cherry.quicksettings.nav.NavState
  * [endInset]. Display only: the car's status bar, a higher layer, takes the touches here.
  * No background of its own: it sits on the car's bar, or with [glass] on a frosted strip of its
  * own, for a full-screen app that has hidden the car's bar. While a route is active the next turn
- * joins it, and range, regeneration and climate shrink to make room.
+ * joins it, and range, regeneration and climate shrink to make room. They shrink the same way while the
+ * assistant is at work, so what it is doing and saying has the room to be read.
  */
 @Composable
-fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false) {
+fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState()) {
     val frame = Modifier.fillMaxSize().padding(start = startInset, end = endInset)
     BoxWithConstraints(if (glass) frame.padding(vertical = 4.dp).frostedGlass().padding(horizontal = 14.dp) else frame) {
-        if (nav == null) FullBar(car, media, update) else NavBar(car, media, nav, maxWidth, maxHeight, update)
+        // While the assistant listens, thinks or answers, it has the song's place.
+        val playing: @Composable (Modifier) -> Unit = { m -> if (agent.phase == AgentPhase.IDLE) NowPlaying(media, m) else AgentStatus(agent, m) }
+        val barHeight = maxHeight
+        when {
+            nav != null -> NavBar(car, playing, nav, maxWidth, maxHeight, update)
+            agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update)
+            else -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (update) UpdateMark()
+                playing(Modifier.weight(1f))
+                SmallStats(car, barHeight)
+            }
+        }
     }
 }
 
 @Composable
-private fun NavBar(car: CarState, media: MediaState, nav: NavState, width: Dp, height: Dp, update: Boolean) {
+private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: NavState, width: Dp, height: Dp, update: Boolean) {
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // The next turn takes only the room its fields need (up to half), media gets the rest. With lanes it may take
         // all but the stats on the right (about 190 dp; Row measures it before them), so media shrinks first.
         if (update) UpdateMark()
-        NowPlaying(media, Modifier.weight(1f))
+        playing(Modifier.weight(1f))
         NextTurn(nav, Modifier.widthIn(max = if (nav.lanes != null) width - 190.dp else width / 2), height)
+        SmallStats(car, height)
+    }
+}
+
+/** Range, regeneration and climate at their smallest: what the bar keeps while the next turn or the assistant has the room. */
+@Composable
+private fun SmallStats(car: CarState, height: Dp) {
         // Range: the drawer's two half rings, with the electric % over the fuel % inside.
         MirrorRing(car.batterySoc?.div(100f), car.fuelPercent?.div(100f), Qs.chargeColor(car.batterySoc), height * 0.7f, 4.dp) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -94,7 +127,6 @@ private fun NavBar(car: CarState, media: MediaState, nav: NavState, width: Dp, h
                 Shadowed { QsText(car.fanLevel?.toString() ?: "–", 16.sp, Qs.Text, FontWeight.SemiBold) }
             }
         }
-    }
 }
 
 /**
@@ -184,7 +216,7 @@ private data class LaneFit(val arrow: Boolean, val street: Boolean, val eta: Boo
 private val LaneTile = Color(0xE01A2230)
 
 @Composable
-private fun FullBar(car: CarState, media: MediaState, update: Boolean) {
+private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean) {
     // The strip is narrow (about 550 dp). The stats are kept tight (24 dp icons, 8 dp gaps) so the
     // song keeps about 100 dp of text beside them; looser spacing left it none.
     Row(
@@ -193,7 +225,7 @@ private fun FullBar(car: CarState, media: MediaState, update: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (update) UpdateMark()
-        NowPlaying(media, Modifier.weight(1f))
+        playing(Modifier.weight(1f))
         Stat(Icons.BatteryBolt, Qs.Energy, car.batterySoc?.let { "$it%" }, car.electricRangeKm?.let { "$it km" })
         Stat(Icons.Fuel, Qs.Fuel, car.fuelPercent?.let { "$it%" }, car.fuelRangeKm?.let { "$it km" })
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -261,6 +293,79 @@ private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp = 48.dp) {
                 listOfNotNull(media.artist, media.appLabel).firstOrNull()?.let { QsText(it, 15.sp, BarSoft) }
             }
         }
+    }
+}
+
+/**
+ * The assistant in the song's place. Each phase has its own colour and icon, so a glance tells them apart: blue
+ * and breathing with a microphone while it hears the driver, amber and breathing while it waits for the model,
+ * violet and steady with a play mark while it carries out an action (named beside it), green while it answers.
+ * The phase is a small coloured caption; the action or the answer under it gets two lines.
+ */
+/**
+ * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): a square button that ends
+ * the conversation, then the assistant's state as the top bar shows it, on a dark card that reads over any screen.
+ */
+private val CloseRed = Color(0xFFE5484D)
+
+@Composable
+fun AgentPanel(agent: AgentState, onClose: () -> Unit, tile: Dp = 56.dp) {
+    Row(
+        Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val close = stringResource(R.string.agent_overlay_close)
+        Box(
+            Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(CloseRed).clickable(onClickLabel = close, onClick = onClose),
+            Alignment.Center,
+        ) {
+            QsIcon(Icons.Close, Color.White, 30.dp, strokeWidth = 2.6f)
+        }
+        Spacer(Modifier.width(12.dp))
+        AgentStatus(agent, Modifier.padding(end = 8.dp))
+    }
+}
+
+@Composable
+private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp) {
+    val (color, icon, label) = when (agent.phase) {
+        AgentPhase.LISTENING -> Triple(Qs.Route, Icons.Mic, R.string.agent_listening)
+        AgentPhase.THINKING -> Triple(Qs.Warm, Icons.Voice, R.string.agent_thinking)
+        AgentPhase.ACTING -> Triple(Qs.Mid, Icons.Play, R.string.agent_acting)
+        else -> Triple(Qs.Energy, Icons.Volume, R.string.agent_speaking)
+    }
+    val pulse by rememberInfiniteTransition(label = "agent").animateFloat(
+        0.45f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "agent",
+    )
+    val breathing = agent.phase == AgentPhase.LISTENING || agent.phase == AgentPhase.THINKING
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (breathing) pulse else 1f)), Alignment.Center) {
+            QsIcon(icon, Color.White, 28.dp, strokeWidth = 2.4f, filled = agent.phase == AgentPhase.ACTING)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Shadowed {
+                val text = agent.text
+                Text(stringResource(label), color = if (text == null) Qs.Text else color, fontSize = if (text == null) 20.sp else 13.sp, lineHeight = if (text == null) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (text != null) ScrollingLines(text)
+            }
+        }
+    }
+}
+
+/**
+ * A long answer or transcript, two lines at a time: it is written as it arrives and rolls up a line whenever a
+ * new one starts, so the newest words are always the ones on show.
+ */
+@Composable
+private fun ScrollingLines(text: String, lines: Int = 2) {
+    val lineHeight = 18.sp
+    val scroll = rememberScrollState()
+    // Each new piece of text brings its last line into view.
+    LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
+    val height = with(LocalDensity.current) { (lineHeight * lines).toDp() }
+    Box(Modifier.heightIn(max = height).verticalScroll(scroll, enabled = false)) {
+        Text(text, color = Qs.Text, fontSize = 16.sp, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -4,12 +4,13 @@
     <string name="overlay_channel">Drawer</string>
     <string name="overlay_running">Quick drawer is ready</string>
     <string name="tap_relay_label">QuickSettings tap pass-through</string>
-    <string name="tap_relay_description">Replays taps that land in the drawer\'s edge swipe zone onto the app behind it. It does not read screen content.</string>
+    <string name="tap_relay_description">Replays taps that land in the drawer\'s edge swipe zone onto the app behind it. While the voice assistant carries out a request, it also reads the screen and presses, fills and scrolls what is on it.</string>
 
     <!-- Drawer -->
     <string name="quick_panel">Quick panel</string>
     <string name="action_open_fully">Open drawer fully</string>
     <string name="action_settings">Settings</string>
+    <string name="close">Close</string>
     <string name="action_close">Close drawer</string>
     <string name="action_back_semi">Back to semi-open</string>
 
@@ -135,7 +136,7 @@
     <string name="perm_notif">Notification access</string>
     <string name="perm_notif_why">Media sessions and navigation directions.</string>
     <string name="perm_mic">Microphone</string>
-    <string name="perm_mic_why">Voice search for media and destinations.</string>
+    <string name="perm_mic_why">Voice search for media and destinations, and the voice assistant.</string>
     <string name="perm_usage">Foreground app (optional)</string>
     <string name="perm_usage_why">Helps the top bar notice full-screen apps such as Android Auto and step aside.</string>
     <string name="perm_tap">Tap pass-through (optional)</string>
@@ -332,9 +333,14 @@
     <string name="auto_wifi_delay">Wait before opening</string>
     <string name="auto_wifi_delay_hint">Time for the phone and the car to settle after a trigger before Wi-Fi is opened.</string>
     <string name="immediately">Immediately</string>
+    <string name="top_bar_margin_left">Left margin</string>
+    <string name="top_bar_margin_right">Right margin</string>
+    <string name="top_bar_margin_hint">Room left for the car’s own icons at that end. The bar at the top moves as you drag.</string>
     <string name="top_bar_panel">Info bar</string>
     <string name="top_bar_full_screen">Show over full-screen apps</string>
     <string name="top_bar_full_screen_hint">Keep the info bar, on a glass strip, when a full-screen app hides the car\'s bar, instead of stepping aside. The apps below never show it.</string>
+    <string name="hide_voice_avatar">Hide the voice avatar</string>
+    <string name="hide_voice_avatar_hint">Keeps the car’s voice figure out of the top-left corner. It comes back after each voice command and is hidden again. The status bar still takes touches there. Once it is gone, you can lower the left margin.</string>
     <string name="top_bar_hidden_apps">Always hide in these apps</string>
     <string name="top_bar_hidden_none">No apps</string>
     <string name="top_bar_hidden_choose">Choose apps</string>
@@ -352,6 +358,66 @@
     <string name="battery_capacity_hint">The car reports the charge only as a percentage; this turns it into kWh.</string>
     <string name="tank_size">Fuel tank</string>
     <string name="tank_size_hint">The car reports the fuel level only as a percentage; this turns it into litres.</string>
+    <string name="agent_panel">Voice assistant</string>
+    <string name="agent_enable">Assistant</string>
+    <string name="agent_enable_hint">A button in the open drawer starts it. It answers aloud, controls the car and can use any app on the screen for you. What you say and what is on screen go to Google\'s Gemini.</string>
+    <string name="agent_overlay">Conversation panel</string>
+    <string name="agent_overlay_hint">While you talk to the assistant, a panel at the top left shows what it heard and is doing, with a button that ends the conversation.</string>
+    <string name="agent_overlay_close">End the conversation</string>
+    <string name="agent_wake">Wake phrase</string>
+    <string name="agent_wake_hint">Say “Hi Car” and what you want in one breath, no pause needed. The phrase is detected on the car itself and nothing is sent anywhere until it is heard; music keeps playing until then. A voice model (about 40 MB) is downloaded once.</string>
+    <string name="agent_wake_phrases" translatable="false">hi car|hey car|hello car</string>
+    <string name="agent_wake_custom">Your own wake phrase</string>
+    <string name="agent_wake_custom_hint">Empty = “Hi Car”. Use everyday words of the system language (a made-up name cannot be recognized); two words or more work best. Several phrases: separate them with commas.</string>
+    <string name="agent_wake_unknown">Not in the voice model: %1$s. Use everyday words; until then the usual phrase is used.</string>
+    <string name="agent_wake_downloading">Downloading the voice model… %1$d%%</string>
+    <string name="agent_wake_failed">The wake phrase is not working: %1$s</string>
+    <string name="agent_wake_ready">Listening for the wake phrase.</string>
+    <string name="agent_wake_ready_car">Listening for the wake phrase through the car’s own recorder; the microphone stays free.</string>
+    <string name="agent_wake_ready_own">Listening for the wake phrase. The microphone is handed over whenever another app records or a call starts.</string>
+    <string name="agent_wake_handed_over">Another app is using the microphone. Listening for the wake phrase resumes when it is done.</string>
+    <string name="agent_key_get">Get a key</string>
+    <string name="agent_key_get_title">Get a Gemini key</string>
+    <string name="agent_key_get_text">Scan the code with your phone and sign in with your Google account, then tap “Create API key” and copy it. A key is free. Or open the page here on the car.</string>
+    <string name="agent_key_open_here">Open on the car</string>
+    <string name="agent_key_close">Close</string>
+    <string name="agent_key_no_browser">No browser on the car opens the page: use the QR code.</string>
+    <string name="agent_key">Gemini API key</string>
+    <string name="agent_key_hint">Needed. Create one at aistudio.google.com; it is stored encrypted on the car.</string>
+    <string name="agent_key_set">A key is saved. Type another to replace it.</string>
+    <string name="agent_model">Gemini model</string>
+    <string name="agent_models_loading">Loading the models this key can use…</string>
+    <string name="agent_models_testing">Testing the models: %1$d of %2$d…</string>
+    <string name="agent_models_none">No model answered just now. Close and open the list to test again.</string>
+    <string name="agent_models_answered">%1$d of %2$d models answered just now, fastest first. When the chosen one is busy, the assistant uses the next of these. Open the list again to retest.</string>
+    <string name="agent_model_time" translatable="false">%1$s · %2$.1f s</string>
+    <string name="agent_models_failed">Could not load the model list (%1$s). Type the model id instead:</string>
+    <string name="agent_memories">What it remembers</string>
+    <string name="agent_memories_none">Nothing yet. Tell it, for example, “use Spotify for music”.</string>
+    <string name="agent_forget">Forget %1$s</string>
+    <string name="agent_needs_screen">Switch on the “QuickSettings tap pass-through” accessibility service (Permissions, above) so it can read the screen and use apps.</string>
+    <string name="agent_button">Voice assistant</string>
+    <string name="agent_cancel">Cancel</string>
+    <!-- Said right after the wake phrase while a request is being handled, they drop it. -->
+    <string name="agent_cancel_words" translatable="false">cancel|stop</string>
+    <string name="agent_listening">Listening…</string>
+    <string name="agent_thinking">Thinking…</string>
+    <string name="agent_speaking">Answer</string>
+    <string name="agent_acting">Doing</string>
+    <string name="agent_pause">Pause that ends a request</string>
+    <string name="agent_pause_hint">How long you must be quiet before it starts working. Shorter is quicker; longer forgives a pause for thought.</string>
+    <string name="agent_pause_value" translatable="false">%1$.1f s</string>
+    <string name="agent_voice">Voice channel</string>
+    <string name="agent_voice_hint">The car’s sound channel the answers are spoken on. If you cannot hear the answers, try another.</string>
+    <string name="agent_voice_navigation">Navigation</string>
+    <string name="agent_voice_assistant">Assistant</string>
+    <string name="agent_voice_media">Media</string>
+    <string name="agent_no_key">Set the Gemini API key in the QuickSettings settings first.</string>
+    <string name="agent_error_key">Gemini refused the request. Check the API key and the model in the settings.</string>
+    <string name="agent_error_busy">Gemini says this model is busy or over its quota right now. Try again in a moment, or choose another model in the settings.</string>
+    <string name="agent_error_network">I could not reach Gemini. Check the car\'s internet connection.</string>
+    <string name="agent_done">Done.</string>
+    <string name="agent_too_long">That took too many steps, so I stopped.</string>
     <plurals name="days">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>

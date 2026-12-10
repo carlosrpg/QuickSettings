@@ -3,12 +3,13 @@
     <string name="overlay_channel">Volet</string>
     <string name="overlay_running">Le volet rapide est prêt</string>
     <string name="tap_relay_label">Relais des appuis QuickSettings</string>
-    <string name="tap_relay_description">Renvoie à l’application située derrière les appuis qui tombent dans la zone de balayage du bord du volet. Il ne lit pas le contenu de l’écran.</string>
+    <string name="tap_relay_description">Renvoie à l’application située derrière les appuis qui tombent dans la zone de balayage du bord du volet. Pendant que l’assistant vocal exécute une demande, il lit aussi l’écran et appuie, saisit et fait défiler ce qui s’y trouve.</string>
 
     <!-- Volet -->
     <string name="quick_panel">Volet rapide</string>
     <string name="action_open_fully">Ouvrir entièrement le volet</string>
     <string name="action_settings">Paramètres</string>
+    <string name="close">Fermer</string>
     <string name="action_close">Fermer le volet</string>
     <string name="action_back_semi">Revenir au volet réduit</string>
 
@@ -134,7 +135,7 @@
     <string name="perm_notif">Accès aux notifications</string>
     <string name="perm_notif_why">Sessions multimédias et indications de navigation.</string>
     <string name="perm_mic">Microphone</string>
-    <string name="perm_mic_why">Recherche vocale pour la musique et les destinations.</string>
+    <string name="perm_mic_why">Recherche vocale pour la musique et les destinations, et l’assistant vocal.</string>
     <string name="perm_usage">Application au premier plan (facultatif)</string>
     <string name="perm_usage_why">Aide la barre du haut à repérer les applications en plein écran comme Android Auto et à s’effacer.</string>
     <string name="perm_tap">Relais des appuis (facultatif)</string>
@@ -331,9 +332,14 @@
     <string name="auto_wifi_delay">Attendre avant d’ouvrir</string>
     <string name="auto_wifi_delay_hint">Le temps que le téléphone et la voiture se stabilisent après un déclencheur, avant l’ouverture du Wi-Fi.</string>
     <string name="immediately">Immédiatement</string>
+    <string name="top_bar_margin_left">Marge gauche</string>
+    <string name="top_bar_margin_right">Marge droite</string>
+    <string name="top_bar_margin_hint">Place laissée aux icônes de la voiture de ce côté. La barre du haut bouge pendant que vous faites glisser.</string>
     <string name="top_bar_panel">Barre d’infos</string>
     <string name="top_bar_full_screen">Afficher par-dessus les applications en plein écran</string>
     <string name="top_bar_full_screen_hint">Garde la barre d’infos, sur une bande de verre, quand une application en plein écran masque la barre de la voiture, au lieu de s’effacer. Les applications ci-dessous ne l’affichent jamais.</string>
+    <string name="hide_voice_avatar">Masquer l’avatar vocal</string>
+    <string name="hide_voice_avatar_hint">Retire la figurine de l’assistant vocal de la voiture du coin supérieur gauche. Elle revient à chaque commande vocale et est de nouveau masquée. La barre d’état reçoit toujours les touchers à cet endroit. Sans elle, vous pouvez réduire la marge gauche.</string>
     <string name="top_bar_hidden_apps">Toujours masquer dans ces applications</string>
     <string name="top_bar_hidden_none">Aucune application</string>
     <string name="top_bar_hidden_choose">Choisir des applications</string>
@@ -351,6 +357,64 @@
     <string name="battery_capacity_hint">La voiture n’indique la charge qu’en pourcentage ; ceci la convertit en kWh.</string>
     <string name="tank_size">Réservoir de carburant</string>
     <string name="tank_size_hint">La voiture n’indique le niveau de carburant qu’en pourcentage ; ceci le convertit en litres.</string>
+    <string name="agent_panel">Assistant vocal</string>
+    <string name="agent_enable">Assistant</string>
+    <string name="agent_enable_hint">Un bouton dans le volet ouvert le lance. Il répond à voix haute, commande la voiture et peut utiliser pour vous n’importe quelle application à l’écran. Ce que vous dites et ce qui est à l’écran sont envoyés à Gemini, de Google.</string>
+    <string name="agent_overlay">Panneau de conversation</string>
+    <string name="agent_overlay_hint">Pendant que vous parlez à l’assistant, un panneau en haut à gauche montre ce qu’il a entendu et ce qu’il fait, avec un bouton qui met fin à la conversation.</string>
+    <string name="agent_overlay_close">Terminer la conversation</string>
+    <string name="agent_wake">Phrase d’activation</string>
+    <string name="agent_wake_hint">Dites « Salut voiture » et votre demande d’une traite, sans pause. La phrase est détectée dans la voiture et rien n’est envoyé avant qu’elle soit entendue ; la musique continue jusque-là. Un modèle vocal (environ 40 Mo) est téléchargé une fois.</string>
+    <string name="agent_wake_phrases" translatable="false">salut voiture|bonjour voiture</string>
+    <string name="agent_wake_custom">Votre propre phrase d’activation</string>
+    <string name="agent_wake_custom_hint">Vide = « Salut Voiture ». Utilisez des mots courants de la langue du système (un nom inventé ne peut pas être reconnu) ; deux mots ou plus fonctionnent mieux. Plusieurs phrases : séparez-les par des virgules.</string>
+    <string name="agent_wake_unknown">Absents du modèle vocal : %1$s. Utilisez des mots courants ; d’ici là, la phrase habituelle reste valable.</string>
+    <string name="agent_wake_downloading">Téléchargement du modèle vocal… %1$d%%</string>
+    <string name="agent_wake_failed">La phrase d’activation ne fonctionne pas : %1$s</string>
+    <string name="agent_wake_ready">À l’écoute de la phrase d’activation.</string>
+    <string name="agent_wake_ready_car">À l’écoute de la phrase d’activation par l’enregistreur de la voiture ; le micro reste libre.</string>
+    <string name="agent_wake_ready_own">À l’écoute de la phrase d’activation. Le micro est cédé dès qu’une autre appli enregistre ou qu’un appel commence.</string>
+    <string name="agent_wake_handed_over">Une autre appli utilise le micro. L’écoute de la phrase d’activation reprend quand elle a fini.</string>
+    <string name="agent_key_get">Obtenir une clé</string>
+    <string name="agent_key_get_title">Obtenir une clé Gemini</string>
+    <string name="agent_key_get_text">Scannez le code avec votre téléphone et connectez-vous avec votre compte Google, puis touchez « Create API key » et copiez la clé. Elle est gratuite. Ou ouvrez la page ici, dans la voiture.</string>
+    <string name="agent_key_open_here">Ouvrir dans la voiture</string>
+    <string name="agent_key_close">Fermer</string>
+    <string name="agent_key_no_browser">Aucun navigateur de la voiture n’ouvre la page : utilisez le code QR.</string>
+    <string name="agent_key">Clé d’API Gemini</string>
+    <string name="agent_key_hint">Nécessaire. Créez-en une sur aistudio.google.com ; elle est stockée chiffrée dans la voiture.</string>
+    <string name="agent_key_set">Une clé est enregistrée. Saisissez-en une autre pour la remplacer.</string>
+    <string name="agent_model">Modèle Gemini</string>
+    <string name="agent_models_loading">Chargement des modèles utilisables avec cette clé…</string>
+    <string name="agent_models_testing">Test des modèles : %1$d sur %2$d…</string>
+    <string name="agent_models_none">Aucun modèle n’a répondu à l’instant. Fermez puis rouvrez la liste pour tester à nouveau.</string>
+    <string name="agent_models_answered">%1$d modèles sur %2$d ont répondu à l’instant, les plus rapides d’abord. Si le modèle choisi est saturé, l’assistant utilise le suivant de cette liste. Rouvrez la liste pour tester à nouveau.</string>
+    <string name="agent_models_failed">Impossible de charger la liste des modèles (%1$s). Saisissez l’identifiant du modèle :</string>
+    <string name="agent_memories">Ce qu’il retient</string>
+    <string name="agent_memories_none">Rien pour l’instant. Dites-lui par exemple « utilise Spotify pour la musique ».</string>
+    <string name="agent_forget">Oublier %1$s</string>
+    <string name="agent_needs_screen">Activez le service d’accessibilité « Relais des appuis QuickSettings » (Autorisations, ci-dessus) pour qu’il puisse lire l’écran et utiliser les applications.</string>
+    <string name="agent_button">Assistant vocal</string>
+    <string name="agent_cancel">Annuler</string>
+    <!-- Said right after the wake phrase while a request is being handled, they drop it. -->
+    <string name="agent_cancel_words" translatable="false">annuler|annule|stop</string>
+    <string name="agent_listening">Écoute…</string>
+    <string name="agent_thinking">Réflexion…</string>
+    <string name="agent_speaking">Réponse</string>
+    <string name="agent_acting">Action</string>
+    <string name="agent_pause">Pause qui termine une demande</string>
+    <string name="agent_pause_hint">Durée de silence avant qu’il se mette au travail. Plus court est plus rapide ; plus long pardonne une pause de réflexion.</string>
+    <string name="agent_voice">Canal de la voix</string>
+    <string name="agent_voice_hint">Le canal audio de la voiture sur lequel les réponses sont dites. Si vous ne les entendez pas, essayez-en un autre.</string>
+    <string name="agent_voice_navigation">Navigation</string>
+    <string name="agent_voice_assistant">Assistant</string>
+    <string name="agent_voice_media">Média</string>
+    <string name="agent_no_key">Indiquez d’abord la clé d’API Gemini dans les réglages de QuickSettings.</string>
+    <string name="agent_error_key">Gemini a refusé la demande. Vérifiez la clé d’API et le modèle dans les réglages.</string>
+    <string name="agent_error_busy">Gemini indique que ce modèle est saturé ou a épuisé son quota. Réessayez dans un instant ou choisissez un autre modèle dans les réglages.</string>
+    <string name="agent_error_network">Impossible de joindre Gemini. Vérifiez la connexion internet de la voiture.</string>
+    <string name="agent_done">C’est fait.</string>
+    <string name="agent_too_long">Cela demandait trop d’étapes, j’ai donc arrêté.</string>
     <plurals name="days">
         <item quantity="one">%1$d jour</item>
         <item quantity="many">%1$d jours</item>

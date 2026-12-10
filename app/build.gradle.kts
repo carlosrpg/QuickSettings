@@ -50,6 +50,8 @@ android {
         versionCode = major * 1_000_000 + minor * 1_000 + patch
         versionName = appVersionName
         buildConfigField("boolean", "USE_MOCK", useMock.toString())
+        // The wake phrase recognizer is native code: the head unit (arm64) and the emulator, not its other two ABIs.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // Phone relay (relay/): its address only, from local.properties or CI's QS_RELAY_URL (an environment
         // name can't hold a dot there); no secret ships, each car proves itself with its own. None = LAN only.
         buildConfigField("String", "RELAY_URL", "\"${(signingProp("qs.relayUrl") ?: System.getenv("QS_RELAY_URL")).orEmpty().trim()}\"")
@@ -122,6 +124,7 @@ dependencies {
     implementation(libs.lifecycle.service)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.vosk)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

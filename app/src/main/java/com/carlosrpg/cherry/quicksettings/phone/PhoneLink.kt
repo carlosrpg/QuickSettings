@@ -43,7 +43,8 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         override fun bringToFront(nav: Boolean) = if (nav) NavStore.openApp(context) else app.media.openApp()
     })
 
-    private val backend = object : PhoneBackend {
+    /** The drawer's state and commands; the voice assistant uses them too. */
+    val backend = object : PhoneBackend {
         override fun consumption(): JSONObject {
             val config = app.settings.config.value
             val kwh = config.batteryKwh.toDouble()

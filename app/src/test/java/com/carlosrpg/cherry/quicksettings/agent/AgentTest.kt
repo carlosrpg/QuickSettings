@@ -1,0 +1,279 @@
+package com.carlosrpg.cherry.quicksettings.agent
+
+import com.google.common.truth.Truth.assertThat
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.jupiter.api.Test
+
+class AgentTest {
+    @Test
+    fun `the on-device recognizer's text wakes the car only on the whole phrase`() {
+        val wanted = listOf("olá carro", "oi carro").map(::plain)
+        assert(WakeWord.heardIn("[unk] olá carro", wanted))
+        assert(WakeWord.heardIn("oi carro [unk] [unk]", wanted))
+        assert(!WakeWord.heardIn("olá [unk] carro", wanted))
+        assert(!WakeWord.heardIn("[unk] carro [unk]", wanted))
+        assert(!WakeWord.heardIn("", wanted))
+    }
+
+    @Test
+    fun `a word is known when the model's file lists it with its length`() {
+        val vocabulary = byteArrayOf(9, 9) + byteArrayOf(5, 0, 0, 0) + "carro".toByteArray() + byteArrayOf(4, 0, 0, 0) + "olá".toByteArray() + byteArrayOf(7)
+        assert(WakeWord.knows(vocabulary, "carro"))
+        assert(WakeWord.knows(vocabulary, "olá"))
+        // Part of a longer word is not that word.
+        assert(!WakeWord.knows(vocabulary, "car"))
+        assert(!WakeWord.knows(vocabulary, "jarvis"))
+    }
+
+    @Test
+    fun `a safety function goes off only on the driver's next words`() {
+        val gate = ConfirmGate()
+        gate.onUtterance()
+        assertThat(gate.confirmed("assist.toggle AEB")).isFalse()
+        gate.asked("assist.toggle AEB")
+        // The model trying again in the same turn confirms nothing.
+        assertThat(gate.confirmed("assist.toggle AEB")).isFalse()
+        gate.asked("assist.toggle AEB")
+        gate.onUtterance()
+        assertThat(gate.confirmed("assist.toggle LANE")).isFalse()
+        gate.asked("assist.toggle AEB")
+        gate.onUtterance()
+        assertThat(gate.confirmed("assist.toggle AEB")).isTrue()
+        // One yes, one switch.
+        assertThat(gate.confirmed("assist.toggle AEB")).isFalse()
+    }
+
+    @Test
+    fun `a yes that comes two requests later is too late`() {
+        val gate = ConfirmGate()
+        gate.asked("assist.toggle AEB")
+        gate.onUtterance()
+        gate.onUtterance()
+        assertThat(gate.confirmed("assist.toggle AEB")).isFalse()
+    }
+
+    @Test
+    fun `an app is found by package, then label, then part of the label`() {
+        val apps = listOf("YouTube Music" to "com.google.android.apps.youtube.music", "YouTube" to "com.google.android.youtube", "Spotify" to "com.spotify.music")
+        assertThat(matchApp("com.spotify.music", apps)).isEqualTo("com.spotify.music")
+        assertThat(matchApp("youtube", apps)).isEqualTo("com.google.android.youtube")
+        assertThat(matchApp("spoti", apps)).isEqualTo("com.spotify.music")
+        assertThat(matchApp("waze", apps)).isNull()
+    }
+
+    @Test
+    fun `function calls are read from the answer and answered with their ids`() {
+        val content = JSONObject(
+            """{"role":"model","parts":[
+                {"text":"thinking aloud","thought":true},
+                {"functionCall":{"id":"a1","name":"car_command","args":{"action":"climate.setFan","value":"3"}},"thoughtSignature":"sig"},
+                {"functionCall":{"name":"car_state"}}]}"""
+        )
+        val calls = Gemini.calls(Gemini.content(JSONObject().put("candidates", JSONArray().put(JSONObject().put("content", content)))))
+        assertThat(calls.map { it.name }).containsExactly("car_command", "car_state").inOrder()
+        assertThat(calls[0].args.getString("action")).isEqualTo("climate.setFan")
+        assertThat(calls[1].id).isNull()
+        assertThat(Gemini.text(content)).isEmpty()
+
+        val parts = Gemini.toolResults(calls, listOf(JSONObject().put("ok", true), JSONObject())).getJSONArray("parts")
+        assertThat(parts.getJSONObject(0).getJSONObject("functionResponse").getString("id")).isEqualTo("a1")
+        assertThat(parts.getJSONObject(1).getJSONObject("functionResponse").has("id")).isFalse()
+    }
+
+    @Test
+    fun `the model list keeps the Gemini models that answer requests, by their bare id`() {
+        val response = JSONObject(
+            """{"models":[
+                {"name":"models/gemini-3.5-flash-lite","supportedGenerationMethods":["generateContent","countTokens"]},
+                {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
+                {"name":"models/gemini-4-hydrogen","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/gemini-3.8-flash-tts","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/gemini-3.1-flash-image","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/imagen-4","supportedGenerationMethods":["generateContent"]}]}"""
+        )
+        assertThat(Gemini.modelNames(response)).containsExactly("gemini-4-hydrogen", "gemini-3.5-flash-lite").inOrder()
+        assertThat(Gemini.modelNames(JSONObject())).isEmpty()
+    }
+
+    @Test
+    fun `live sessions go to native audio models first, stable before preview`() {
+        val response = JSONObject(
+            """{"models":[
+                {"name":"models/gemini-3.5-flash","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/gemini-live-3.0-flash","supportedGenerationMethods":["bidiGenerateContent"]},
+                {"name":"models/gemini-3.0-flash-native-audio-preview-11","supportedGenerationMethods":["bidiGenerateContent"]},
+                {"name":"models/gemini-3.0-flash-native-audio","supportedGenerationMethods":["countTokens","bidiGenerateContent"]},
+                {"name":"models/veo-live","supportedGenerationMethods":["bidiGenerateContent"]}]}"""
+        )
+        assertThat(LiveSession.liveModels(response))
+            .containsExactly("gemini-3.0-flash-native-audio", "gemini-3.0-flash-native-audio-preview-11", "gemini-live-3.0-flash").inOrder()
+        assertThat(LiveSession.liveModels(JSONObject())).isEmpty()
+    }
+
+    @Test
+    fun `a request tries the chosen model, then the ones that last answered, then the default`() {
+        val config = AgentConfig(model = "gemini-3.6-flash", answering = listOf("gemini-3.5-flash", "gemini-3.6-flash", "a", "b", "c"))
+        assertThat(modelsToTry(config)).containsExactly("gemini-3.6-flash", "gemini-3.5-flash", "a", "b").inOrder()
+        assertThat(modelsToTry(AgentConfig(model = " "))).containsExactly(DEFAULT_MODEL)
+        assertThat(modelsToTry(AgentConfig(model = "x"))).containsExactly("x", DEFAULT_MODEL).inOrder()
+    }
+
+    @Test
+    fun `an answer with no content is an error, not silence`() {
+        val blocked = JSONObject("""{"candidates":[{"finishReason":"SAFETY"}]}""")
+        assertThat(runCatching { Gemini.content(blocked) }.exceptionOrNull()).hasMessageThat().contains("SAFETY")
+    }
+
+    @Test
+    fun `memories survive a round trip and a broken store reads as empty`() {
+        assertThat(AgentStore.decodeMemories("""{"audio_app":"com.spotify.music"}""")).containsExactly("audio_app", "com.spotify.music")
+        assertThat(AgentStore.decodeMemories("not json")).isEmpty()
+        assertThat(AgentStore.decodeMemories(null)).isEmpty()
+    }
+
+    private fun chunk(level: Int) = ShortArray(1_600) { if (it % 2 == 0) level.toShort() else (-level).toShort() }
+
+    /** Feeds [levels] (one 100 ms chunk each) after [before] and returns the first verdict with the chunk it came at. */
+    private fun hear(ear: WakeWord.Ear, levels: List<Int>): Pair<Boolean?, Int> {
+        levels.forEachIndexed { i, level -> ear.feed(chunk(level))?.let { return it to i } }
+        return null to levels.size
+    }
+
+    @Test
+    fun `a request ends at the pause after speech, cabin noise or not`() {
+        // Road noise at 300, speech at 3000: half a second of speech, then quiet. The pause is 8 chunks.
+        val ear = WakeWord.Ear(pauseChunks = 8).apply { repeat(30) { feed(chunk(300)) }; begin(keep = 20) }
+        val (done, at) = hear(ear, List(4) { 300 } + List(5) { 3_000 } + List(20) { 300 })
+        assertThat(done).isTrue()
+        assertThat(at).isEqualTo(4 + 5 + 8 - 1)
+        // Kept: the sentence the wake phrase came in, and everything since.
+        assertThat(ear.audio().size).isEqualTo((20 + at + 1) * 1_600)
+    }
+
+    @Test
+    fun `a short gap between words does not end the request, and no speech at all gives up`() {
+        val ear = WakeWord.Ear(pauseChunks = 8).apply { begin() }
+        assertThat(hear(ear, List(3) { 0 } + List(5) { 3_000 } + List(5) { 0 } + List(5) { 3_000 } + List(7) { 0 }).first).isNull()
+        assertThat(ear.feed(chunk(0))).isTrue()
+        val silent = WakeWord.Ear(pauseChunks = 8).apply { begin() }
+        assertThat(hear(silent, List(100) { 20 })).isEqualTo(false to 59)
+    }
+
+    @Test
+    fun `a request said in one breath with the wake phrase is already heard when the phrase is noticed`() {
+        // The whole sentence is over: it is sent as soon as the quiet goes on, and kept open if the driver speaks on.
+        val over = WakeWord.Ear(pauseChunks = 8).apply { repeat(40) { feed(chunk(if (it in 10..30) 3_000 else 300)) }; begin(keep = 35, spoken = true, complete = true) }
+        assertThat(over.feed(chunk(300))).isTrue()
+        assertThat(over.audio().size).isEqualTo(36 * 1_600)
+        val goesOn = WakeWord.Ear(pauseChunks = 8).apply { repeat(40) { feed(chunk(300)) }; begin(keep = 35, spoken = true, complete = true) }
+        assertThat(goesOn.feed(chunk(3_000))).isNull()
+        assertThat(hear(goesOn, List(8) { 300 })).isEqualTo(true to 7)
+    }
+
+    @Test
+    fun `a recording is sent as a wav file the model can read`() {
+        val wav = WakeWord.wav(shortArrayOf(1, -2))
+        assertThat(wav.size).isEqualTo(48)
+        assertThat(String(wav, 0, 4)).isEqualTo("RIFF")
+        assertThat(wav.takeLast(4)).containsExactly(1.toByte(), 0.toByte(), (-2).toByte(), (-1).toByte()).inOrder()
+        val part = Gemini.userAudio(wav).getJSONArray("parts").getJSONObject(0).getJSONObject("inlineData")
+        assertThat(part.getString("mimeType")).isEqualTo("audio/wav")
+        assertThat(java.util.Base64.getDecoder().decode(part.getString("data"))).isEqualTo(wav)
+    }
+
+    @Test
+    fun `an MCP answer is found in plain JSON and in an event stream, and an error is thrown with its message`() {
+        assertThat(McpClient.answer("""{"jsonrpc":"2.0","id":3,"result":{"a":1}}""", 3).getInt("a")).isEqualTo(1)
+        val stream = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\n"
+        assertThat(McpClient.toolText(McpClient.answer(stream, 4))).isEqualTo("hello")
+        assertThat(runCatching { McpClient.answer("""{"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"unknown tool"}}""", 5) }.exceptionOrNull()).hasMessageThat().contains("unknown tool")
+        assertThat(runCatching { McpClient.answer(stream, 9) }.exceptionOrNull()).hasMessageThat().contains("no answer")
+        assertThat(runCatching { McpClient.toolText(JSONObject("""{"isError":true,"content":[{"type":"text","text":"rate limited"}]}""")) }.exceptionOrNull()).hasMessageThat().contains("rate limited")
+    }
+
+    @Test
+    fun `search answers are cut down to what a spoken reply needs`() {
+        val found = """{"id":"places.search","content":"{\"results\":[{\"name\":\"Kiichi\",\"address\":\"Av. Paulista, 2064\",\"distance_km\":0.47,\"rating\":\"excellent\",\"open_now\":true,\"opening_hours\":{\"monday\":[],\"tuesday\":[{\"opens\":\"12:00\",\"closes\":\"22:00\"}]}}]}"}"""
+        val place = places(found, "tuesday").getJSONObject(0)
+        assertThat(place.getString("name")).isEqualTo("Kiichi")
+        assertThat(place.getDouble("distanceKm")).isEqualTo(0.47)
+        assertThat(place.getString("hoursToday")).isEqualTo("12:00-22:00")
+        assertThat(places(found, "monday").getJSONObject(0).getString("hoursToday")).isEqualTo("closed")
+        assertThat(places("not json", "monday").getString(0)).isEqualTo("not json")
+        val pages = webPages("""{"results":[{"url":"https://a.example","title":"A","publish_date":null,"excerpts":["one","two"]}]}""")
+        assertThat(pages.getJSONObject(0).getString("text")).isEqualTo("one ... two")
+    }
+
+    @Test
+    fun `the car's sound blocks are read as samples whatever their size`() {
+        // Little-endian samples 1, 2, 3, 4, -2 in blocks of two, six and two bytes; then the recorder goes quiet.
+        val blocks = ArrayDeque(listOf(byteArrayOf(1, 0), byteArrayOf(2, 0, 3, 0, 4, 0), byteArrayOf(-2, -1)))
+        val samples = CarMic.Samples { blocks.removeFirstOrNull() }
+        val two = ShortArray(2)
+        samples.read(two)
+        assertThat(two.toList()).containsExactly(1.toShort(), 2.toShort()).inOrder()
+        val three = ShortArray(3)
+        samples.read(three)
+        assertThat(three.toList()).containsExactly(3.toShort(), 4.toShort(), (-2).toShort()).inOrder()
+        assertThat(runCatching { samples.read(two) }.exceptionOrNull()).hasMessageThat().contains("quiet")
+    }
+
+    @Test
+    fun `an answer reaches the car's voice without its control marks`() {
+        assertThat(CarVoice.speakable("Pronto [p500] 22 graus.\n  Algo mais?")).isEqualTo("Pronto (p500) 22 graus. Algo mais?")
+    }
+
+    @Test
+    fun `the wake listener hands the microphone to whoever else records`() {
+        var clients = emptyList<MicManners.Client>()
+        var mode = android.media.AudioManager.MODE_NORMAL
+        var now = 0L
+        val manners = MicManners({ clients }, { mode }, { now })
+        val own = MicManners.Client(1, false)
+
+        // Nobody records: taken at once, kept while alone.
+        assertThat(manners.whyWait()).isNull()
+        clients = listOf(own)
+        assertThat(manners.whyYield(1)).isNull()
+
+        // Another app starts: given up, and not taken back until it is done.
+        clients = listOf(own, MicManners.Client(7, false))
+        assertThat(manners.whyYield(1)).isEqualTo(MicManners.Reason.OTHER_APP)
+        clients = listOf(MicManners.Client(7, false))
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.OTHER_APP)
+        clients = emptyList()
+        assertThat(manners.whyWait()).isNull()
+
+        // A call: given up whoever records.
+        mode = android.media.AudioManager.MODE_IN_CALL
+        assertThat(manners.whyYield(1)).isEqualTo(MicManners.Reason.CALL)
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.CALL)
+        mode = android.media.AudioManager.MODE_NORMAL
+
+        // A recorder that never stops is shared with after a while, and its being muted already is not this listener's doing.
+        clients = listOf(MicManners.Client(9, true))
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.OTHER_APP)
+        now += MicManners.LASTING_MS
+        assertThat(manners.whyWait()).isNull()
+        clients = listOf(own, MicManners.Client(9, true))
+        assertThat(manners.whyYield(1)).isNull()
+    }
+
+    @Test
+    fun `the wake listener backs off when it gets another recorder muted`() {
+        var clients = listOf(MicManners.Client(9, false))
+        var now = 0L
+        val manners = MicManners({ clients }, { android.media.AudioManager.MODE_NORMAL }, { now })
+        manners.whyWait()
+        now += MicManners.LASTING_MS
+        assertThat(manners.whyWait()).isNull()
+
+        clients = listOf(MicManners.Client(1, false), MicManners.Client(9, true))
+        assertThat(manners.whyYield(1)).isEqualTo(MicManners.Reason.MUTING)
+        clients = listOf(MicManners.Client(9, false))
+        assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.MUTING)
+        now += MicManners.FIRST_BACK_OFF_MS
+        assertThat(manners.whyWait()).isNull()
+    }
+}
