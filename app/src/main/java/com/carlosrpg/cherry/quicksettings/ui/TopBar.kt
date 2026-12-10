@@ -18,7 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
@@ -342,9 +347,25 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp)
             Shadowed {
                 val text = agent.text
                 Text(stringResource(label), color = if (text == null) Qs.Text else color, fontSize = if (text == null) 20.sp else 13.sp, lineHeight = if (text == null) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                if (text != null) Text(text, color = Qs.Text, fontSize = 16.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (text != null) ScrollingLines(text)
             }
         }
+    }
+}
+
+/**
+ * A long answer or transcript, two lines at a time: it is written as it arrives and rolls up a line whenever a
+ * new one starts, so the newest words are always the ones on show.
+ */
+@Composable
+private fun ScrollingLines(text: String, lines: Int = 2) {
+    val lineHeight = 18.sp
+    val scroll = rememberScrollState()
+    // Each new piece of text brings its last line into view.
+    LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
+    val height = with(LocalDensity.current) { (lineHeight * lines).toDp() }
+    Box(Modifier.heightIn(max = height).verticalScroll(scroll, enabled = false)) {
+        Text(text, color = Qs.Text, fontSize = 16.sp, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold)
     }
 }
 

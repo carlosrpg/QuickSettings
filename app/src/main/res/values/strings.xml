@@ -376,6 +376,12 @@
     <string name="agent_wake_ready_car">Listening for the wake phrase through the car’s own recorder; the microphone stays free.</string>
     <string name="agent_wake_ready_own">Listening for the wake phrase. The microphone is handed over whenever another app records or a call starts.</string>
     <string name="agent_wake_handed_over">Another app is using the microphone. Listening for the wake phrase resumes when it is done.</string>
+    <string name="agent_key_get">Get a key</string>
+    <string name="agent_key_get_title">Get a Gemini key</string>
+    <string name="agent_key_get_text">Scan the code with your phone and sign in with your Google account, then tap “Create API key” and copy it. A key is free. Or open the page here on the car.</string>
+    <string name="agent_key_open_here">Open on the car</string>
+    <string name="agent_key_close">Close</string>
+    <string name="agent_key_no_browser">No browser on the car opens the page: use the QR code.</string>
     <string name="agent_key">Gemini API key</string>
     <string name="agent_key_hint">Needed. Create one at aistudio.google.com; it is stored encrypted on the car.</string>
     <string name="agent_key_set">A key is saved. Type another to replace it.</string>

@@ -365,6 +365,12 @@
     <string name="agent_wake_ready_car">Ouvindo a frase de ativação pelo gravador do próprio carro; o microfone fica livre.</string>
     <string name="agent_wake_ready_own">Ouvindo a frase de ativação. O microfone é cedido sempre que outro app grava ou uma chamada começa.</string>
     <string name="agent_wake_handed_over">Outro app está usando o microfone. A escuta da frase de ativação volta quando ele terminar.</string>
+    <string name="agent_key_get">Obter chave</string>
+    <string name="agent_key_get_title">Obter uma chave do Gemini</string>
+    <string name="agent_key_get_text">Escaneie o código com o celular e entre com sua conta Google, depois toque em “Create API key” e copie a chave. A chave é gratuita. Ou abra a página aqui no carro.</string>
+    <string name="agent_key_open_here">Abrir no carro</string>
+    <string name="agent_key_close">Fechar</string>
+    <string name="agent_key_no_browser">Nenhum navegador do carro abre a página: use o QR code.</string>
     <string name="agent_key">Chave de API do Gemini</string>
     <string name="agent_key_hint">Necessária. Crie uma em aistudio.google.com; ela fica criptografada no carro.</string>
     <string name="agent_key_set">Há uma chave salva. Digite outra para substituir.</string>

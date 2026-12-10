@@ -405,7 +405,8 @@ class LiveSession(
         private const val PANEL_WAIT_MS = 30_000L
         /** A model that has said and done nothing for this long while it owes an answer has hung. */
         private const val MODEL_SILENT_MS = 20_000L
-        private const val MAX_SHOWN = 240
+        /** The text kept for the bar: far more than its two lines, which roll to the end of it. */
+        private const val MAX_SHOWN = 1_200
         private const val LOG_RESULT_CHARS = 400
 
         /**

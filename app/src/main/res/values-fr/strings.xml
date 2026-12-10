@@ -375,6 +375,12 @@
     <string name="agent_wake_ready_car">À l’écoute de la phrase d’activation par l’enregistreur de la voiture ; le micro reste libre.</string>
     <string name="agent_wake_ready_own">À l’écoute de la phrase d’activation. Le micro est cédé dès qu’une autre appli enregistre ou qu’un appel commence.</string>
     <string name="agent_wake_handed_over">Une autre appli utilise le micro. L’écoute de la phrase d’activation reprend quand elle a fini.</string>
+    <string name="agent_key_get">Obtenir une clé</string>
+    <string name="agent_key_get_title">Obtenir une clé Gemini</string>
+    <string name="agent_key_get_text">Scannez le code avec votre téléphone et connectez-vous avec votre compte Google, puis touchez « Create API key » et copiez la clé. Elle est gratuite. Ou ouvrez la page ici, dans la voiture.</string>
+    <string name="agent_key_open_here">Ouvrir dans la voiture</string>
+    <string name="agent_key_close">Fermer</string>
+    <string name="agent_key_no_browser">Aucun navigateur de la voiture n’ouvre la page : utilisez le code QR.</string>
     <string name="agent_key">Clé d’API Gemini</string>
     <string name="agent_key_hint">Nécessaire. Créez-en une sur aistudio.google.com ; elle est stockée chiffrée dans la voiture.</string>
     <string name="agent_key_set">Une clé est enregistrée. Saisissez-en une autre pour la remplacer.</string>

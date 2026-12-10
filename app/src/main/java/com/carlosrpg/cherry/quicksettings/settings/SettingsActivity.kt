@@ -742,7 +742,13 @@ class SettingsActivity : ComponentActivity() {
         }
         val screen by TapRelayService.bound.collectAsState()
         if (!screen) Text(stringResource(R.string.agent_needs_screen), color = Qs.Warm, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        QsText(stringResource(R.string.agent_key), 16.sp, weight = FontWeight.SemiBold)
+        var gettingKey by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QsText(stringResource(R.string.agent_key), 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            val get = stringResource(R.string.agent_key_get)
+            GlassButton(null, get, { gettingKey = true }, label = get)
+        }
+        if (gettingKey) KeyPageDialog { gettingKey = false }
         var key by remember { mutableStateOf("") }
         // A saved key is never shown again: dots stand in for it until another is typed.
         AgentField(key, password = true, placeholder = if (agent.hasKey) "\u2022".repeat(24) else null) { key = it; store.apiKey = it }
@@ -817,6 +823,35 @@ class SettingsActivity : ComponentActivity() {
                 GlassButton(Icons.Close, stringResource(R.string.agent_forget, name), { store.remember(name, "") })
             }
         }
+    }
+
+    /**
+     * Where a Gemini key is made: a QR code for the phone (signing in to Google is easier there), or the page opened
+     * in the car's own browser.
+     */
+    @Composable
+    private fun KeyPageDialog(onDone: () -> Unit) {
+        var noBrowser by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text(stringResource(R.string.agent_key_get_title)) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.agent_key_get_text))
+                    QrImage(KEY_PAGE)
+                    Text(KEY_PAGE, color = Qs.Muted, fontSize = 13.sp)
+                    if (noBrowser) Text(stringResource(R.string.agent_key_no_browser), color = Qs.Warm, fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val open = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(KEY_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    noBrowser = runCatching { startActivity(open) }.isFailure
+                    if (!noBrowser) onDone()
+                }) { Text(stringResource(R.string.agent_key_open_here)) }
+            },
+            dismissButton = { TextButton(onDone) { Text(stringResource(R.string.agent_key_close)) } },
+        )
     }
 
     @Composable
@@ -1416,6 +1451,8 @@ fun WidgetType.subtitleRes(): Int = when (this) {
     WidgetType.CONSUMPTION -> R.string.widget_consumption_sub
 }
 
+/** Google AI Studio's page where a Gemini API key is created. */
+private const val KEY_PAGE = "https://aistudio.google.com/api-keys"
 private const val STATUS_REFRESH_MS = 1_500L
 
 private const val SETTINGS_FONT_SCALE = 1.25f
