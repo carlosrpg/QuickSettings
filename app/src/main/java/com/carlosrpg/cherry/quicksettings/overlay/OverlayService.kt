@@ -45,6 +45,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
 import com.carlosrpg.cherry.quicksettings.agent.Assistant
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
@@ -56,6 +57,7 @@ import com.carlosrpg.cherry.quicksettings.ui.DrawerActions
 import com.carlosrpg.cherry.quicksettings.ui.DrawerMode
 import com.carlosrpg.cherry.quicksettings.ui.DrawerRoot
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
+import com.carlosrpg.cherry.quicksettings.ui.AgentPanel
 import com.carlosrpg.cherry.quicksettings.ui.TopBar
 import com.carlosrpg.cherry.quicksettings.media.EventRing
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
@@ -113,6 +115,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     /** Full-screen checks, conflated: a burst of window changes costs one read, made on the worker. */
     private val fullScreenChecks = Channel<Unit>(Channel.CONFLATED)
     private var topBarView: ComposeView? = null
+    /** The conversation panel: a button that ends the conversation, and what the assistant heard or is doing. */
+    private var agentPanelView: ComposeView? = null
     private var topZoneView: TopSwipeView? = null
     private lateinit var fullScreen: FullScreenDetector
     private var polls = 0
@@ -131,6 +135,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var fromTop by mutableStateOf(false)
     /** The top bar steps aside: an app on the always-hide list, or full screen with the bar not kept over it. */
     private var fullScreenApp by mutableStateOf(false)
+    /** The assistant is listening, thinking, acting or answering: the top bar shows it whatever would hide it otherwise. */
+    private var agentActive by mutableStateOf(false)
+    private val showTopBar get() = config.topBar || agentActive
+    private val topBarHidden get() = fullScreenApp && !agentActive
     /** A full-screen app has hidden the status bar and the bar stays: it draws on its own glass. */
     private var glassBar by mutableStateOf(false)
     /** CarPlay has the centre screen: no top bar and no top strip, so none of its touches are held and passed on. */
@@ -185,6 +193,17 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 applyFullScreen(full, front)
             }
         }
+        lifecycleScope.launch {
+            Assistant.state.map { it.phase != AgentPhase.IDLE }.distinctUntilChanged().collectLatest { active ->
+                // Between the wake phrase and the conversation the assistant is idle for an instant: no flicker for that.
+                if (!active) delay(AGENT_HIDE_DELAY_MS)
+                agentActive = active
+                updateTopBar()
+                updateAgentPanel()
+            }
+        }
+        // The panel's setting, switched while a conversation is under way.
+        lifecycleScope.launch { app.agent.config.map { it.overlay }.distinctUntilChanged().collect { updateAgentPanel() } }
         lifecycleScope.launch {
             app.settings.config.collectLatest {
                 config = it
@@ -347,6 +366,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         edgeView = null
         topBarView?.let(wm::removeView)
         topBarView = null
+        agentPanelView?.let(wm::removeView)
+        agentPanelView = null
         topZoneView?.let { view -> gestures.post { wm.removeView(view) } }
         topZoneView = null
         // Runs the removals above first.
@@ -527,7 +548,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private fun updateTopBar() {
         val view = topBarView
         when {
-            config.topBar && view == null -> {
+            showTopBar && view == null -> {
                 topBarView = ComposeView(this).apply {
                     setViewTreeLifecycleOwner(this@OverlayService)
                     setViewTreeSavedStateRegistryOwner(this@OverlayService)
@@ -537,23 +558,71 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val nav by NavStore.state.collectAsState()
                         val pending by AppUpdater.pending.collectAsState()
                         val agent by Assistant.state.collectAsState()
-                        if (!fullScreenApp) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar, pending.any, agent)
+                        // Over a full-screen app only for the assistant, on glass so it reads over the video.
+                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent)
                         SideEffect {
                             drawnCar = car
                             drawnMedia = media
                         }
                     } }
-                    visibility = if (fullScreenApp) View.INVISIBLE else View.VISIBLE
+                    visibility = if (topBarHidden) View.INVISIBLE else View.VISIBLE
                 }.also { wm.addView(it, topBarParams()) }
                 kick.trySend(Unit)
             }
-            config.topBar && view != null -> wm.updateViewLayout(view, topBarParams())
-            !config.topBar && view != null -> {
+            showTopBar && view != null -> {
+                wm.updateViewLayout(view, topBarParams())
+                view.visibility = if (topBarHidden) View.INVISIBLE else View.VISIBLE
+            }
+            !showTopBar && view != null -> {
                 wm.removeView(view)
                 topBarView = null
             }
         }
         updateTopZone()
+    }
+
+    /**
+     * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): up while the assistant
+     * is in a conversation, at the top left just under the car's status bar (whose layer takes every touch above
+     * that line), with a button that ends the conversation. Only the panel itself takes touches.
+     */
+    private fun updateAgentPanel() {
+        val wanted = agentActive && app.agent.config.value.overlay && !carPlayFront
+        val view = agentPanelView
+        when {
+            wanted && view == null -> {
+                agentPanelView = ComposeView(this).apply {
+                    setViewTreeLifecycleOwner(this@OverlayService)
+                    setViewTreeSavedStateRegistryOwner(this@OverlayService)
+                    setContent { Ltr {
+                        val agent by Assistant.state.collectAsState()
+                        AgentPanel(agent, onClose = {
+                            event("conversation panel -> cancel")
+                            assistant.cancel()
+                        })
+                    } }
+                }.also { wm.addView(it, agentPanelParams()) }
+            }
+            wanted && view != null -> wm.updateViewLayout(view, agentPanelParams())
+            !wanted && view != null -> {
+                wm.removeView(view)
+                agentPanelView = null
+            }
+        }
+    }
+
+    private fun agentPanelParams() = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = px(AGENT_PANEL_MARGIN_DP)
+        y = barHeight() + px(AGENT_PANEL_MARGIN_DP)
+        title = "QuickSettings conversation panel"
     }
 
     /**
@@ -627,7 +696,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             fullScreenApp = hide
             carPlayFront = carPlay
             // Nothing is drawn then, but an empty window is still a layer composited over the app's video every frame.
-            topBarView?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+            topBarView?.visibility = if (topBarHidden) View.INVISIBLE else View.VISIBLE
+            updateAgentPanel()
             updateTopZone()
         }
     }
@@ -945,6 +1015,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val CHANNEL_ID = "overlay"
         private const val CARPLAY = "com.desaysv.vehicle.carplayapp"
         private const val NOTIFICATION_ID = 1
+        private const val AGENT_HIDE_DELAY_MS = 1_500L
+        private const val AGENT_PANEL_MARGIN_DP = 12
         private const val EDGE_WIDTH_DP = 36
         private const val EDGE_HEIGHT_FRACTION = 0.5f
         private const val EDGE_TAP_WIDTH_DP = 48

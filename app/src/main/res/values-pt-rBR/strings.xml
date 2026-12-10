@@ -350,6 +350,9 @@
     <string name="agent_panel">Assistente de voz</string>
     <string name="agent_enable">Assistente</string>
     <string name="agent_enable_hint">Um botão na gaveta aberta inicia. Ele responde em voz alta, controla o carro e pode usar qualquer app na tela por você. O que você diz e o que está na tela vão para o Gemini, do Google.</string>
+    <string name="agent_overlay">Painel da conversa</string>
+    <string name="agent_overlay_hint">Enquanto você fala com o assistente, um painel no canto superior esquerdo mostra o que ele ouviu e está fazendo, com um botão que encerra a conversa.</string>
+    <string name="agent_overlay_close">Encerrar a conversa</string>
     <string name="agent_wake">Frase de ativação</string>
     <string name="agent_wake_hint">Diga “Olá Carro” e o que você quer de uma vez, sem precisar de pausa. A frase é detectada no próprio carro e nada é enviado até ela ser ouvida; a música continua tocando até lá. Um modelo de voz (cerca de 40 MB) é baixado uma vez.</string>
     <string name="agent_wake_phrases" translatable="false">olá carro</string>

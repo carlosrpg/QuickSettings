@@ -88,6 +88,8 @@ object WakeWord {
     /** After the car's recorder gave no sound it is not asked again for this long (asking takes seconds), unless the microphone was handed over meanwhile. */
     private const val CAR_QUIET_MS = 60_000L
     private var carQuietAt = Long.MIN_VALUE
+    /** The car's recorder gave no sound once: on this car it never does, and asking again leaves the wake phrase unheard for seconds. */
+    @Volatile private var carSilent = false
 
     /** The wake listener gave the microphone up; it starts over once the microphone is free. */
     private class HandOver(val reason: MicManners.Reason) : Exception()
@@ -169,7 +171,7 @@ object WakeWord {
      * and the wait starts over (car recorder first) once they are done.
      */
     @SuppressLint("MissingPermission") // the caller checks the microphone grant
-    suspend fun hear(context: Context, modelDir: File?, phrases: List<String>?, pauseMs: Int, onWake: () -> Unit = {}): Heard? = withContext(Dispatchers.IO) {
+    suspend fun hear(context: Context, modelDir: File?, phrases: List<String>?, pauseMs: Int, atWake: Boolean = false, onWake: () -> Unit = {}): Heard? = withContext(Dispatchers.IO) {
         val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val model = modelDir?.let(::model)
         val manners = if (phrases == null) null else manners ?: MicManners(context.getSystemService(android.media.AudioManager::class.java)).also { manners = it }
@@ -179,10 +181,11 @@ object WakeWord {
         while (true) {
             ensureActive()
             val car = try {
-                if (android.os.SystemClock.elapsedRealtime() - CAR_QUIET_MS < carQuietAt) null else CarMic.open(context)
+                // A single request opens the microphone at once: asking the car's recorder first cost up to six seconds.
+                if (phrases == null || carSilent || android.os.SystemClock.elapsedRealtime() - CAR_QUIET_MS < carQuietAt) null else CarMic.open(context)
             } catch (e: IOException) {
-                Log.i(TAG, "${e.message} (${e.cause?.message}): using the microphone itself")
-                carQuietAt = android.os.SystemClock.elapsedRealtime()
+                Log.i(TAG, "${e.message} (${e.cause?.message}): using the microphone itself from now on")
+                carSilent = true
                 null
             }
             if (car == null && manners != null) {
@@ -201,7 +204,8 @@ object WakeWord {
                 }
             }
             val detector = phrases?.let { Detector(model!!, it) }
-            val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
+            // The plain microphone source, as the car's other assistants open it: speech recognition gave no sound here.
+            val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
             var woke = false
             try {
                 if (record != null) {
@@ -211,7 +215,7 @@ object WakeWord {
                 using(if (car != null) MicUse.CAR else MicUse.OWN)
                 var peak = 0
                 var chunks = 0
-                return@withContext listen(model, detector, pauseMs, { woke = true; onWake() }) { buffer ->
+                return@withContext listen(model, detector, pauseMs, atWake, { woke = true; onWake() }) { buffer ->
                     ensureActive()
                     // Until the phrase is heard the microphone is only borrowed; the request itself, a few seconds, is finished.
                     if (!woke && record != null && manners != null && chunks % MANNERS_EVERY == 0) manners.whyYield(record.audioSessionId)?.let { throw HandOver(it) }
@@ -253,7 +257,7 @@ object WakeWord {
         val model = model(modelDir)
         val detector = phrases?.let { Detector(model, it) }
         try {
-            listen(model, detector, pauseMs, {}) { buffer ->
+            listen(model, detector, pauseMs, false, {}) { buffer ->
                 // Past the file's end: a minute of quiet, then nothing more to wait for.
                 if (at > samples.size + RATE * 60) throw IOException("the phrase is not in the recording")
                 for (i in buffer.indices) buffer[i] = samples.getOrElse(at + i) { 0 }
@@ -269,7 +273,7 @@ object WakeWord {
      * The loop behind [hear]: [read] fills a chunk and says how many samples it gave. From the moment the request
      * starts, [model] (when there is one) writes it down as it is spoken, so its words are ready when the pause ends.
      */
-    private fun listen(model: Model?, detector: Detector?, pauseMs: Int, onWake: () -> Unit, read: (ShortArray) -> Int): Heard? {
+    private fun listen(model: Model?, detector: Detector?, pauseMs: Int, atWake: Boolean, onWake: () -> Unit, read: (ShortArray) -> Int): Heard? {
         val ear = Ear(pauseMs / CHUNK_MS)
         var writer: Transcriber? = null
         try {
@@ -294,6 +298,8 @@ object WakeWord {
                         ear.begin(detector.utterance + PARTIAL_LAG, spoken = detector.trailing, complete = detector.trailing && detector.ended)
                         begin()
                         onWake()
+                        // A live session takes it from here: the sentence so far, and the rest straight from the microphone.
+                        if (atWake) return Heard(ear.audio(), null, 0.0)
                     }
                     continue
                 }

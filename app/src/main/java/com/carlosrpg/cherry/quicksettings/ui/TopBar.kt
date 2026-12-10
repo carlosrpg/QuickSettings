@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -296,6 +297,30 @@ private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp = 48.dp) {
  * violet and steady with a play mark while it carries out an action (named beside it), green while it answers.
  * The phase is a small coloured caption; the action or the answer under it gets two lines.
  */
+/**
+ * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): a square button that ends
+ * the conversation, then the assistant's state as the top bar shows it, on a dark card that reads over any screen.
+ */
+private val CloseRed = Color(0xFFE5484D)
+
+@Composable
+fun AgentPanel(agent: AgentState, onClose: () -> Unit, tile: Dp = 56.dp) {
+    Row(
+        Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val close = stringResource(R.string.agent_overlay_close)
+        Box(
+            Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(CloseRed).clickable(onClickLabel = close, onClick = onClose),
+            Alignment.Center,
+        ) {
+            QsIcon(Icons.Close, Color.White, 30.dp, strokeWidth = 2.6f)
+        }
+        Spacer(Modifier.width(12.dp))
+        AgentStatus(agent, Modifier.padding(end = 8.dp))
+    }
+}
+
 @Composable
 private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp) {
     val (color, icon, label) = when (agent.phase) {

@@ -97,6 +97,21 @@ class AgentTest {
     }
 
     @Test
+    fun `live sessions go to native audio models first, stable before preview`() {
+        val response = JSONObject(
+            """{"models":[
+                {"name":"models/gemini-3.5-flash","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/gemini-live-3.0-flash","supportedGenerationMethods":["bidiGenerateContent"]},
+                {"name":"models/gemini-3.0-flash-native-audio-preview-11","supportedGenerationMethods":["bidiGenerateContent"]},
+                {"name":"models/gemini-3.0-flash-native-audio","supportedGenerationMethods":["countTokens","bidiGenerateContent"]},
+                {"name":"models/veo-live","supportedGenerationMethods":["bidiGenerateContent"]}]}"""
+        )
+        assertThat(LiveSession.liveModels(response))
+            .containsExactly("gemini-3.0-flash-native-audio", "gemini-3.0-flash-native-audio-preview-11", "gemini-live-3.0-flash").inOrder()
+        assertThat(LiveSession.liveModels(JSONObject())).isEmpty()
+    }
+
+    @Test
     fun `a request tries the chosen model, then the ones that last answered, then the default`() {
         val config = AgentConfig(model = "gemini-3.6-flash", answering = listOf("gemini-3.5-flash", "gemini-3.6-flash", "a", "b", "c"))
         assertThat(modelsToTry(config)).containsExactly("gemini-3.6-flash", "gemini-3.5-flash", "a", "b").inOrder()

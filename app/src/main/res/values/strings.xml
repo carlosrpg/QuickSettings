@@ -361,6 +361,9 @@
     <string name="agent_panel">Voice assistant</string>
     <string name="agent_enable">Assistant</string>
     <string name="agent_enable_hint">A button in the open drawer starts it. It answers aloud, controls the car and can use any app on the screen for you. What you say and what is on screen go to Google\'s Gemini.</string>
+    <string name="agent_overlay">Conversation panel</string>
+    <string name="agent_overlay_hint">While you talk to the assistant, a panel at the top left shows what it heard and is doing, with a button that ends the conversation.</string>
+    <string name="agent_overlay_close">End the conversation</string>
     <string name="agent_wake">Wake phrase</string>
     <string name="agent_wake_hint">Say “Hi Car” and what you want in one breath, no pause needed. The phrase is detected on the car itself and nothing is sent anywhere until it is heard; music keeps playing until then. A voice model (about 40 MB) is downloaded once.</string>
     <string name="agent_wake_phrases" translatable="false">hi car|hey car|hello car</string>

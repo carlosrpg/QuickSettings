@@ -98,6 +98,9 @@ object Gemini {
 
     private const val TEST_TIMEOUT_MS = 12_000
 
+    /** The models [key] may hold a live, spoken session with, best first ([LiveSession.liveModels]). */
+    fun liveModels(key: String): List<String> = LiveSession.liveModels(call(key, "?pageSize=1000", null))
+
     /** The ids in a model list answer that take generateContent, without their "models/" prefix. */
     internal fun modelNames(response: JSONObject): List<String> {
         val list = response.optJSONArray("models") ?: return emptyList()

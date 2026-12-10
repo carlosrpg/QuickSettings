@@ -360,6 +360,9 @@
     <string name="agent_panel">Assistant vocal</string>
     <string name="agent_enable">Assistant</string>
     <string name="agent_enable_hint">Un bouton dans le volet ouvert le lance. Il répond à voix haute, commande la voiture et peut utiliser pour vous n’importe quelle application à l’écran. Ce que vous dites et ce qui est à l’écran sont envoyés à Gemini, de Google.</string>
+    <string name="agent_overlay">Panneau de conversation</string>
+    <string name="agent_overlay_hint">Pendant que vous parlez à l’assistant, un panneau en haut à gauche montre ce qu’il a entendu et ce qu’il fait, avec un bouton qui met fin à la conversation.</string>
+    <string name="agent_overlay_close">Terminer la conversation</string>
     <string name="agent_wake">Phrase d’activation</string>
     <string name="agent_wake_hint">Dites « Salut voiture » et votre demande d’une traite, sans pause. La phrase est détectée dans la voiture et rien n’est envoyé avant qu’elle soit entendue ; la musique continue jusque-là. Un modèle vocal (environ 40 Mo) est téléchargé une fois.</string>
     <string name="agent_wake_phrases" translatable="false">salut voiture|bonjour voiture</string>

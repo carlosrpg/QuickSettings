@@ -706,6 +706,7 @@ class SettingsActivity : ComponentActivity() {
             store.update { it.copy(enabled = !it.enabled) }
         }
         if (!agent.enabled) return@Panel
+        SwitchRow(R.string.agent_overlay, R.string.agent_overlay_hint, agent.overlay) { store.update { it.copy(overlay = !it.overlay) } }
         SwitchRow(R.string.agent_wake, R.string.agent_wake_hint, agent.wake) { store.update { it.copy(wake = !it.wake) } }
         if (agent.wake) {
             QsText(stringResource(R.string.agent_wake_custom), 16.sp, weight = FontWeight.SemiBold)
