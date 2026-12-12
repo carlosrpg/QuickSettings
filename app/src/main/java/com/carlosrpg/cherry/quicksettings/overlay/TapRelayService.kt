@@ -99,7 +99,9 @@ class TapRelayService : AccessibilityService() {
         return list.any { window ->
             window.getBoundsInScreen(bounds)
             window.type == AccessibilityWindowInfo.TYPE_SYSTEM && bounds.top == 0 && bounds.left == 0 &&
-                bounds.width() >= screen.widthPixels && bounds.height() in 1 until screen.heightPixels / 4
+                bounds.width() >= screen.widthPixels && bounds.height() in 1 until screen.heightPixels / 4 &&
+                // This app's own top bar sits in the same place: counted, it would keep itself up for good.
+                window.root?.packageName?.toString() != packageName
         }
     }
     // --- the assistant's eyes and hands ----------------------------------------------------

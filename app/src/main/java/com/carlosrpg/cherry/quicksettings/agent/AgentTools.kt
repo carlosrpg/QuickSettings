@@ -192,15 +192,17 @@ class AgentTools(
         "list_apps" -> JSONObject().put("apps", JSONArray(launchables().map { (label, pkg) -> "$label = $pkg" }))
         "open_app" -> {
             val pkg = resolveApp(a.optString("app")) ?: return fail("no such app; see list_apps")
+            val before = screenNow()
             context.startActivity(context.packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            acted(true, LAUNCH_SETTLE_MS)
+            acted(true, LAUNCH_SETTLE_MS, before)
         }
         "open_url" -> {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(a.optString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             a.optString("app").takeIf { it.isNotBlank() }?.let { intent.setPackage(resolveApp(it) ?: it) }
             if (intent.resolveActivity(context.packageManager) == null) return fail("no app opens this link")
+            val before = screenNow()
             context.startActivity(intent)
-            acted(true, LAUNCH_SETTLE_MS)
+            acted(true, LAUNCH_SETTLE_MS, before)
         }
         "screen_read" -> acted(true, 0)
         "screen_tap" -> screen { s ->
@@ -305,7 +307,9 @@ class AgentTools(
             ?: return acted(false, 0).put("app", pkg).put("error", "the app is open but took no search: use its screen (search field, results) to play it")
         // What plays a few seconds on is the only proof: the answer to the driver must come from it.
         var playing = JSONObject()
-        for (check in 1..PLAY_CHECKS) {
+        val start = media.state.value.let { Triple(it.packageName, it.title, it.playing) }
+        val sent = android.os.SystemClock.elapsedRealtime()
+        while (android.os.SystemClock.elapsedRealtime() - sent < PLAY_WAIT_MS) {
             delay(PLAY_CHECK_MS)
             media.refreshNow()
             val now = media.state.value
@@ -313,6 +317,9 @@ class AgentTools(
                 .put("artist", now.artist ?: JSONObject.NULL).put("playing", now.playing)
             // The track that was already on does not count: the new one takes a moment to load.
             if (now.playing && now.packageName == pkg && now.title != before) break
+            // Nothing stirred at all: the app showed its results instead of playing (Metrolist does), so the screen is
+            // handed over now rather than after the whole wait.
+            if (Triple(now.packageName, now.title, now.playing) == start && android.os.SystemClock.elapsedRealtime() - sent >= PLAY_STILL_MS) break
         }
         // Playing in that app: nothing more to do, and no screen listing that would invite a needless press.
         if (playing.optBoolean("playing") && playing.opt("app") == pkg && playing.opt("title") != before) {
@@ -373,15 +380,30 @@ class AgentTools(
     /** Runs [action] on the accessibility service, then returns the screen it leaves. */
     private suspend fun screen(action: (TapRelayService) -> Boolean): JSONObject {
         val service = TapRelayService.instance ?: return fail(NO_SCREEN)
+        val before = screenNow()
         val ok = withContext(Dispatchers.Default) { action(service) }
-        return if (ok) acted(true, TAP_SETTLE_MS) else acted(false, 0).put("error", "nothing done: read the screen again and use its item numbers")
+        return if (ok) acted(true, TAP_SETTLE_MS, before) else acted(false, 0).put("error", "nothing done: read the screen again and use its item numbers")
     }
 
-    /** The result of an action with the screen as it is after [settleMs]. */
-    private suspend fun acted(ok: Boolean, settleMs: Long): JSONObject {
-        delay(settleMs)
-        val service = TapRelayService.instance
-        val listing = if (service == null) NO_SCREEN else withContext(Dispatchers.Default) { service.readScreen() }
+    /** The screen listing as it is now; null without screen access. */
+    private suspend fun screenNow(): String? = TapRelayService.instance?.let { withContext(Dispatchers.Default) { it.readScreen() } }
+
+    /**
+     * The result of an action with the screen it leaves: once the screen has changed from [before] and held still for
+     * a moment, or as it is after [settleMs] at the latest. A fixed wait cost most of every step's time.
+     */
+    private suspend fun acted(ok: Boolean, settleMs: Long, before: String? = null): JSONObject {
+        val service = TapRelayService.instance ?: return JSONObject().put("ok", ok).put("screen", NO_SCREEN)
+        val started = android.os.SystemClock.elapsedRealtime()
+        var listing = before
+        var last: String? = null
+        while (android.os.SystemClock.elapsedRealtime() - started < settleMs) {
+            delay(SETTLE_POLL_MS)
+            listing = withContext(Dispatchers.Default) { service.readScreen() }
+            if (listing != before && listing == last) break
+            last = listing
+        }
+        if (listing == null) listing = withContext(Dispatchers.Default) { service.readScreen() }
         return JSONObject().put("ok", ok).put("screen", listing)
     }
 
@@ -415,9 +437,13 @@ class AgentTools(
 
         const val LAUNCH_SETTLE_MS = 2_000L
         const val TAP_SETTLE_MS = 900L
-        /** After a media search: looks at what plays every [PLAY_CHECK_MS], up to [PLAY_CHECKS] times, until a new track is on. */
-        const val PLAY_CHECK_MS = 1_500L
-        const val PLAY_CHECKS = 8
+        /** While a screen settles after an action: how often it is read. */
+        const val SETTLE_POLL_MS = 200L
+        /** After a media search: looks at what plays every [PLAY_CHECK_MS], for up to [PLAY_WAIT_MS], until a new track is on. */
+        const val PLAY_CHECK_MS = 500L
+        const val PLAY_WAIT_MS = 12_000L
+        /** When nothing about the media changed at all for this long, the app is not about to play. */
+        const val PLAY_STILL_MS = 4_000L
         const val ITEM_SETTLE_MS = 700L
         const val MAX_KEYWORD_SEARCHES = 3
         const val MAX_OBJECTIVE = 200

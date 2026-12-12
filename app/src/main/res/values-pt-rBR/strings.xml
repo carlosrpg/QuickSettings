@@ -377,6 +377,8 @@
     <string name="agent_cancel">Cancelar</string>
     <!-- Said right after the wake phrase while a request is being handled, they drop it. -->
     <string name="agent_cancel_words" translatable="false">cancelar|cancela|para</string>
+    <string name="agent_not_ready_offline">Assistente sem internet</string>
+    <string name="agent_not_ready_mic">Assistente sem microfone ainda</string>
     <string name="agent_listening">Ouvindo…</string>
     <string name="agent_thinking">Pensando…</string>
     <string name="agent_speaking">Resposta</string>

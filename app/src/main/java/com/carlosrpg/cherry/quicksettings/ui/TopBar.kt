@@ -50,10 +50,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
+import com.carlosrpg.cherry.quicksettings.agent.NotReady
 import com.carlosrpg.cherry.quicksettings.agent.AgentState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -78,7 +80,7 @@ import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_TOP_BAR_TEXT_SCALE
  * and the icons beside it.
  */
 @Composable
-fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState(), textScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE) {
+fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState(), textScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE, notReady: NotReady? = null) {
     // On glass the car's icons are hidden with its bar, so the strip keeps its width but is centred on the screen.
     val frame = Modifier.fillMaxSize().run { if (glass) padding(horizontal = (startInset + endInset) / 2) else padding(start = startInset, end = endInset) }
     val density = LocalDensity.current
@@ -88,8 +90,8 @@ fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, end
             // While the assistant listens, thinks or answers, it has the song's place.
             val playing: @Composable (Modifier) -> Unit = { m -> if (agent.phase == AgentPhase.IDLE) NowPlaying(media, m, fill) else AgentStatus(agent, m, fill) }
             when {
-                nav != null -> NavBar(car, playing, nav, maxWidth, fill, update)
-                agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update, fill)
+                nav != null -> NavBar(car, playing, nav, maxWidth, fill, update, notReady)
+                agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update, fill, notReady)
                 else -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (update) UpdateMark()
                     playing(Modifier.weight(1f))
@@ -120,11 +122,12 @@ private fun BarBatteryMode(car: CarState, size: Dp) = Box(Modifier.width(size * 
 private fun besideText(size: Int): Dp = with(LocalDensity.current) { size.sp.toDp() }
 
 @Composable
-private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: NavState, width: Dp, height: Dp, update: Boolean) {
+private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: NavState, width: Dp, height: Dp, update: Boolean, notReady: NotReady?) {
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // The next turn takes only the room its fields need (up to half), media gets the rest. With lanes it may take
         // all but the stats on the right (about 190 dp; Row measures it before them), so media shrinks first.
         if (update) UpdateMark()
+        notReady?.let { NotReadyMark(it) }
         playing(Modifier.weight(1f))
         NextTurn(nav, Modifier.widthIn(max = if (nav.lanes != null) width - 190.dp else width / 2), height)
         SmallStats(car, height)
@@ -244,7 +247,7 @@ private data class LaneFit(val arrow: Boolean, val street: Boolean, val eta: Boo
 private val LaneTile = Color(0xE01A2230)
 
 @Composable
-private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean, height: Dp) {
+private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean, height: Dp, notReady: NotReady?) {
     // The strip is narrow (about 550 dp). The stats are kept tight (small icons, 8 dp gaps) so the
     // song keeps some text beside them; looser spacing left it none.
     Row(
@@ -253,6 +256,7 @@ private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, upda
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (update) UpdateMark()
+        notReady?.let { NotReadyMark(it) }
         playing(Modifier.weight(1f))
         Stat(Icons.BatteryBolt, Qs.Energy, car.batterySoc?.let { "$it%" }, car.electricRangeKm?.let { "$it km" })
         Stat(Icons.Fuel, Qs.Fuel, car.fuelPercent?.let { "$it%" }, car.fuelRangeKm?.let { "$it km" })
@@ -280,6 +284,18 @@ private fun Climate(car: CarState) {
                 car.outsideTempC?.let { QsText(stringResource(R.string.outside_temp, it), 14.sp, BarSoft) }
             }
         }
+    }
+}
+
+/**
+ * A small crossed-out mark left of the song while the wake phrase is on but would go unanswered: no internet, or its
+ * listener has no microphone (starting up, or waiting for another app's recording). Nothing shows while all is well.
+ */
+@Composable
+private fun NotReadyMark(why: NotReady) {
+    val description = stringResource(if (why == NotReady.OFFLINE) R.string.agent_not_ready_offline else R.string.agent_not_ready_mic)
+    Box(Modifier.size(22.dp).semantics { contentDescription = description }, Alignment.Center) {
+        QsIcon(if (why == NotReady.OFFLINE) Icons.WifiOff else Icons.MicOff, Qs.EnergyLow, 20.dp, strokeWidth = 2.4f)
     }
 }
 
@@ -365,11 +381,21 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp)
             QsIcon(icon, Color.White, tile * (28f / 48f), strokeWidth = 2.4f, filled = agent.phase == AgentPhase.ACTING)
         }
         Spacer(Modifier.width(10.dp))
-        Column {
-            Shadowed {
-                val text = agent.text
-                Text(stringResource(label), color = if (text == null) Qs.Text else color, fontSize = if (text == null) 20.sp else 13.sp, lineHeight = if (text == null) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                if (text != null) ScrollingLines(text)
+        val text = agent.text
+        if (text == null) {
+            Shadowed { Text(stringResource(label), color = Qs.Text, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+        } else {
+            // What it is doing takes the top third of the tile's height, the words heard or said the other two thirds.
+            val density = LocalDensity.current
+            val labelLine = with(density) { (tile / 3).toSp() }
+            val textLine = with(density) { (tile / 3).toSp() }
+            Column(Modifier.height(tile)) {
+                Shadowed {
+                    Box(Modifier.weight(1f), Alignment.CenterStart) {
+                        Text(stringResource(label), color = color, fontSize = labelLine * LABEL_TEXT, lineHeight = labelLine, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    ScrollingLines(text, textLine, Modifier.weight(2f))
+                }
             }
         }
     }
@@ -380,16 +406,18 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp)
  * new one starts, so the newest words are always the ones on show.
  */
 @Composable
-private fun ScrollingLines(text: String, lines: Int = 2) {
-    val lineHeight = 18.sp
+private fun ScrollingLines(text: String, lineHeight: TextUnit, modifier: Modifier) {
     val scroll = rememberScrollState()
     // Each new piece of text brings its last line into view.
     LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
-    val height = with(LocalDensity.current) { (lineHeight * lines).toDp() }
-    Box(Modifier.heightIn(max = height).verticalScroll(scroll, enabled = false)) {
-        Text(text, color = Qs.Text, fontSize = 16.sp, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold)
+    Box(modifier.verticalScroll(scroll, enabled = false)) {
+        Text(text, color = Qs.Text, fontSize = lineHeight * LINE_TEXT, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold)
     }
 }
+
+/** The status word's letters against its line (the top third), and the heard or said words' against theirs (two lines in the other two thirds). */
+private const val LABEL_TEXT = 0.72f
+private const val LINE_TEXT = 0.86f
 
 @Composable
 private fun Stat(icon: String, tint: Color, value: String?, sub: String?) {

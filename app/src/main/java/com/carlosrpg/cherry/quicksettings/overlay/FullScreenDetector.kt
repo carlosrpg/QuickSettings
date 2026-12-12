@@ -34,13 +34,25 @@ class FullScreenDetector(private val context: Context) {
     data class Signals(val navBarHidden: Boolean?, val foreground: String?, val statusBarListed: Boolean?) {
         val fullScreen: Boolean
             get() = navBarHidden == true || foreground in FULL_SCREEN_ACTIVITIES || statusBarListed == false
+
+        /**
+         * The car's own status bar is on screen: the window list says so where the tap relay can read it, else the
+         * SystemUI setting. Null when neither can tell.
+         */
+        val systemBarShowing: Boolean?
+            get() = statusBarListed ?: navBarHidden?.not()
     }
+
+    /** The signals of the last [poll]. */
+    var signals: Signals? = null
+        private set
 
     /** Package of the last resumed activity; null without usage access. */
     val foregroundPackage: String? get() = foreground?.substringBefore('/')
 
     fun poll(): Boolean {
         val signals = Signals(navBarHidden(), readForeground(), TapRelayService.instance?.statusBarListed())
+        this.signals = signals
         if (signals != lastSignals) {
             val line = "nav=${signals.navBarHidden} fg=${signals.foreground} bar=${signals.statusBarListed} -> full screen ${signals.fullScreen}"
             Log.i(TAG, line)

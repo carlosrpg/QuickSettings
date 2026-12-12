@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -44,6 +48,9 @@ import org.json.JSONObject
 
 /** Hearing the driver, waiting for the model, carrying out what it asked for, and saying the answer. */
 enum class AgentPhase { IDLE, LISTENING, THINKING, ACTING, SPEAKING }
+
+/** Why the wake phrase would go unanswered right now, for the top bar: no internet, or no microphone being listened to. */
+enum class NotReady { OFFLINE, MIC }
 
 /** What the assistant is doing, for the top bar: [text] is the action being carried out, or its answer. */
 data class AgentState(val phase: AgentPhase = AgentPhase.IDLE, val text: String? = null)
@@ -66,8 +73,35 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private var tts: TextToSpeech? = null
     private val ttsReady = CompletableDeferred<Boolean>()
 
+    /** The car has a working internet connection (the default network is validated). */
+    private val online = MutableStateFlow(false)
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val networkWatch = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            online.value = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        override fun onLost(network: Network) { online.value = false }
+    }
+
     init {
         instance = this
+        runCatching { connectivity?.registerDefaultNetworkCallback(networkWatch) }.onFailure { Log.w(TAG, "cannot watch the network", it) }
+        scope.launch {
+            // Only with the wake phrase switched on: then it must be listened for on a microphone this app really hears,
+            // and a request must be able to go out. While a conversation runs the bar shows that instead.
+            combine(WakeWord.status, store.config, online, _state) { wake, config, net, now ->
+                when {
+                    !config.enabled || !config.wake || now.phase != AgentPhase.IDLE -> null
+                    !net -> NotReady.OFFLINE
+                    wake.error != null || (wake.mic != MicUse.CAR && wake.mic != MicUse.OWN) -> NotReady.MIC
+                    else -> null
+                }
+            }.distinctUntilChanged().collectLatest {
+                // A problem shows only once it has lasted a moment: the listener lets go of the microphone briefly after each conversation.
+                if (it != null) delay(NOT_READY_GRACE_MS)
+                _notReady.value = it
+            }
+        }
         // The live models are looked up ahead of the first request, so it starts at once (and the wake phrase hands over at once).
         scope.launch {
             val key = withContext(Dispatchers.IO) { store.apiKey }
@@ -102,6 +136,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     fun destroy() {
         scope.cancel()
+        runCatching { connectivity?.unregisterNetworkCallback(networkWatch) }
+        _notReady.value = null
         panel.hide()
         _state.value = AgentState()
         tts?.shutdown()
@@ -562,6 +598,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private const val WAKE_RETRY_MS = 30_000L
         private const val MIC_GRANT_POLL_MS = 1_000L
         private const val SETTING_SETTLE_MS = 700L
+        private const val NOT_READY_GRACE_MS = 2_000L
         private const val LOG_RESULT_CHARS = 400
         private const val MAX_ACTION_CHARS = 80
         private const val TTS_INIT_MS = 4_000L
@@ -607,5 +644,9 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private val _state = MutableStateFlow(AgentState())
         /** What the assistant is doing now; idle also while it only waits for the wake phrase. */
         val state: StateFlow<AgentState> = _state.asStateFlow()
+
+        private val _notReady = MutableStateFlow<NotReady?>(null)
+        /** Why the wake phrase would not be heard or answered now; null when it would be, or when it is switched off. */
+        val notReady: StateFlow<NotReady?> = _notReady.asStateFlow()
     }
 }
