@@ -160,7 +160,31 @@ moves the progress bar itself from `positionAtMs`.
   },
   "nav": {"appLabel": "Waze", "title": "350 m", "text": "Turn right onto …", "subText": "12:41", "maneuver": "/img/…"},
   "cluster": {"navOnCluster": false},
-  "weather": {"tempC": 18, "kind": "CLOUDY", "isDay": true, "place": "…", "daily": [{"date": "2026-11-21", "minC": 12, "maxC": 21, "kind": "RAIN"}]}
+  "weather": {"tempC": 18, "kind": "CLOUDY", "isDay": true, "place": "…", "daily": [{"date": "2026-11-21", "minC": 12, "maxC": 21, "kind": "RAIN"}]},
+  "trip": {"startMs": 1732190000000, "distanceKm": 12.4, "parked": false},  // the trip being recorded, or null
+  "tripsVersion": "12:1732100000000:11"  // changes whenever the list of trips does
+}
+```
+
+### Trips
+
+`GET /api/trips` (paired phone, both paths, read-only): the 50 newest recorded trips, newest first,
+with routes thinned to about 60 points. The page fetches it again when the state's `tripsVersion`
+changes. Shares of the battery and tank are the trip's kWh and litres over the capacities set on
+the car (18.3 kWh and 60 L by default), else the drop in the car's gauges; negative battery means it
+ended with more charge than it started with.
+
+```jsonc
+{
+  "currency": "BRL", "settings": {"tankL": 60, "batteryKwh": 18.3},
+  "trips": [{
+    "id": 1732100000000, "startMs": 1732100000000, "endMs": 1732103600000,
+    "distanceKm": 42.1, "drivingMs": 3000000, "avgSpeedKmh": 50, "maxSpeedKmh": 110,
+    "energyKwh": 5.9, "energyEstimated": true, "kwhPer100": 14.0, "fuelL": 1.2, "kmPerL": 35.1,
+    "batteryUsedPct": 32, "tankUsedPct": 2, "electricKm": 30.0, "engineKm": 12.1,
+    "cost": 12.5, "from": "Home Avenue, 12", "to": "Office Road, 300", "sample": false,
+    "path": [[-23.55, -46.63], [-23.56, -46.64]]
+  }]
 }
 ```
 

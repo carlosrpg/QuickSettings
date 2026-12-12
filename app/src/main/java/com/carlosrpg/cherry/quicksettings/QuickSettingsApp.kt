@@ -23,6 +23,8 @@ import com.carlosrpg.cherry.quicksettings.overlay.OverlayService
 import com.carlosrpg.cherry.quicksettings.phone.PhoneRegistry
 import com.carlosrpg.cherry.quicksettings.settings.AppUpdater
 import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
+import com.carlosrpg.cherry.quicksettings.trip.TripRecorder
+import com.carlosrpg.cherry.quicksettings.trip.TripStore
 import com.carlosrpg.cherry.quicksettings.weather.WeatherRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -48,6 +50,8 @@ class QuickSettingsApp : Application() {
     /** Writes an app's track to the instrument cluster when the setting is on; logs it off the car. */
     lateinit var clusterMedia: ClusterMediaSync private set
     val weather by lazy { WeatherRepository(this, scope) }
+    /** Records trips from the car and GPS, drawer out or not. */
+    lateinit var trips: TripRecorder private set
     /** The voice assistant's settings and memories. */
     val agent by lazy { com.carlosrpg.cherry.quicksettings.agent.AgentStore(this) }
     /** The phones allowed to control the car, and the pairing in progress. */
@@ -77,6 +81,7 @@ class QuickSettingsApp : Application() {
         val bus: CarBus = if (BuildConfig.USE_MOCK) seededMockBus() else CarInfoProxy
         bus.init(this) // must run on the main thread or the proxy never connects
         car = CarRepository(bus, scope, hideClimatePanel = ::hideClimatePanel)
+        trips = TripRecorder(this, car, TripStore(this), scope, demo = BuildConfig.USE_MOCK).also { it.start() }
         // The head unit's own sources (Bluetooth, CarPlay, Android Auto, ...) never publish an
         // Android media session; they come from the vendor media service.
         val carMedia: CarMedia = if (BuildConfig.USE_MOCK) MockCarMedia() else VdbusCarMedia.create(this)

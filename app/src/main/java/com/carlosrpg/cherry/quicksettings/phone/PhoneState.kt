@@ -7,6 +7,9 @@ import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
 import com.carlosrpg.cherry.quicksettings.media.VolumeLevel
 import com.carlosrpg.cherry.quicksettings.nav.NavState
 import com.carlosrpg.cherry.quicksettings.settings.QsConfig
+import com.carlosrpg.cherry.quicksettings.trip.LiveTrip
+import com.carlosrpg.cherry.quicksettings.trip.Trip
+import com.carlosrpg.cherry.quicksettings.trip.TripSettings
 import com.carlosrpg.cherry.quicksettings.weather.WeatherState
 import java.io.ByteArrayOutputStream
 import org.json.JSONArray
@@ -60,6 +63,10 @@ class PhoneSnapshot(
     val navAppLabel: String?,
     val navOnCluster: Boolean,
     val weather: WeatherState,
+    /** The trip being recorded, or null. */
+    val liveTrip: LiveTrip? = null,
+    /** Changes whenever the list of trips does, so the page knows to fetch it again. */
+    val tripsVersion: String = "",
 )
 
 /** The state document of docs/companion-api.md (without `path`, `asOfMs`, `permissions`). */
@@ -110,4 +117,38 @@ fun phoneStateJson(s: PhoneSnapshot, images: ImageCache): JSONObject {
         .opt("nav", nav)
         .put("cluster", JSONObject().put("navOnCluster", s.navOnCluster))
         .opt("weather", weather)
+        .opt("trip", s.liveTrip?.let { JSONObject().put("startMs", it.startMs).put("distanceKm", it.distanceKm).put("parked", it.parked) })
+        .put("tripsVersion", s.tripsVersion)
 }
+
+/** A stamp of the trip list: count, newest trip and the last address looked up. */
+fun tripsVersion(trips: List<Trip>): String = "${trips.size}:${trips.firstOrNull()?.id ?: 0}:${trips.count { it.end != null }}"
+
+/**
+ * The `/api/trips` document: the [MAX_PHONE_TRIPS] newest trips, newest first, with routes already
+ * thinned to thumbnails, and the figures worked out as the car's card shows them.
+ */
+fun phoneTripsJson(trips: List<Trip>, settings: TripSettings, currency: String?): JSONObject {
+    fun JSONObject.opt(name: String, value: Any?) = put(name, value ?: JSONObject.NULL)
+    val list = JSONArray()
+    trips.take(MAX_PHONE_TRIPS).forEach { t ->
+        val kmPerL = t.fuelL?.takeIf { it > 0 && t.distanceKm >= Trip.MIN_RATE_KM }?.let { t.distanceKm / it }
+        list.put(
+            JSONObject().put("id", t.id).put("startMs", t.startMs).put("endMs", t.endMs)
+                .put("distanceKm", t.distanceKm).put("drivingMs", t.drivingMs)
+                .opt("avgSpeedKmh", t.avgSpeedKmh).opt("maxSpeedKmh", t.maxSpeedKmh)
+                .opt("energyKwh", t.energyKwh).put("energyEstimated", t.energyEstimated).opt("kwhPer100", t.energyPer100)
+                .opt("fuelL", t.fuelL).opt("kmPerL", kmPerL)
+                .opt("batteryUsedPct", t.batteryUsedPct(settings)).opt("tankUsedPct", t.tankUsedPct(settings))
+                .opt("electricKm", t.electricKm).opt("engineKm", t.engineKm)
+                .opt("cost", t.cost(settings))
+                .opt("from", t.start?.short?.ifBlank { null }).opt("to", t.end?.short?.ifBlank { null })
+                .put("sample", t.sample)
+                .put("path", JSONArray().apply { t.path.forEach { put(JSONArray().put(it.lat).put(it.lon)) } }),
+        )
+    }
+    return JSONObject().put("trips", list).opt("currency", currency)
+        .put("settings", JSONObject().put("tankL", settings.tankL).put("batteryKwh", settings.batteryKwh))
+}
+
+const val MAX_PHONE_TRIPS = 50

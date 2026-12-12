@@ -79,8 +79,17 @@ class LayoutLogicTest {
         // existed gets that widget appended.
         val shown = listOf(MEDIA, CAR_MODE)
         assertThat(com.carlosrpg.cherry.quicksettings.settings.withHidden(listOf(MEDIA, CLIMATE, CAR_MODE)))
-            .containsExactly(MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER).inOrder()
+            .containsExactly(MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, WidgetType.TRIPS).inOrder()
         assertThat(listOf(MEDIA, CLIMATE, CAR_MODE).filter { it in shown }).containsExactly(MEDIA, CAR_MODE).inOrder()
+    }
+
+    @Test
+    fun `a layout saved before trips gets the trips card at the end, two columns wide`() {
+        val trips = WidgetType.TRIPS
+        assertThat(com.carlosrpg.cherry.quicksettings.settings.addTrips(listOf(MEDIA, ASSIST))).containsExactly(MEDIA, ASSIST, trips).inOrder()
+        assertThat(com.carlosrpg.cherry.quicksettings.settings.addTrips(listOf(trips, MEDIA))).containsExactly(trips, MEDIA).inOrder()
+        assertThat(packRows(listOf(MEDIA, ASSIST, CLIMATE, trips), 2)).containsExactly(listOf(MEDIA), listOf(ASSIST, CLIMATE), listOf(trips)).inOrder()
+        assertThat(com.carlosrpg.cherry.quicksettings.settings.DEFAULT_SEMI).doesNotContain(trips)
     }
 
     @Test

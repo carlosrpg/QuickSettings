@@ -1,0 +1,174 @@
+package com.carlosrpg.cherry.quicksettings.trip
+
+import com.google.common.truth.Truth.assertThat
+import org.json.JSONObject
+import org.junit.jupiter.api.Test
+
+class TripTrackerTest {
+    private val min = 60_000L
+
+    private fun on(t: Long, speed: Int = 50, runKm: Double? = null, avg: Double? = null, fuel: Double? = null, soc: Int? = null, engine: Boolean? = null, odo: Double? = null) =
+        TripReading(t, ignitionOn = true, speedKmh = speed, runKm = runKm, runKwhPer100 = avg, fuelUsedL = fuel, soc = soc, engineOn = engine, odometerKm = odo)
+
+    private fun off(t: Long, soc: Int? = null) = TripReading(t, ignitionOn = false, speedKmh = 0, soc = soc)
+
+    /** Drives at [speed] from [from] to [to] minutes, the cycle counter going from [km0] to [km1]. */
+    private fun TripTracker.drive(from: Int, to: Int, km0: Double, km1: Double, avg: Double? = null, engine: Boolean? = null): Trip? {
+        var done: Trip? = null
+        val steps = (to - from) * 30 // a reading every 2 s
+        for (i in 0..steps) {
+            val km = km0 + (km1 - km0) * i / steps
+            onReading(on(from * min + i * 2_000L, runKm = km, avg = avg, engine = engine))?.let { done = it }
+        }
+        return done
+    }
+
+    @Test
+    fun `given a drive then parking past the timeout, when read, then one trip with distance over driving time`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        assertThat(t.drive(0, 30, 0.0, 30.0, avg = 16.0)).isNull()
+        assertThat(t.onReading(off(31 * min))).isNull()
+        val trip = t.onReading(off(42 * min))
+
+        assertThat(trip).isNotNull()
+        assertThat(trip!!.distanceKm).isWithin(1e-6).of(30.0)
+        assertThat(trip.drivingMs).isEqualTo(30 * min)
+        assertThat(trip.avgSpeedKmh).isEqualTo(60)
+        // Ends when it parked, not when the timeout ran out.
+        assertThat(trip.endMs).isEqualTo(31 * min)
+        assertThat(trip.energyKwh).isWithin(1e-6).of(4.8)
+        assertThat(t.open).isNull()
+    }
+
+    @Test
+    fun `given a stop shorter than the timeout, when the ignition comes back, then the same trip goes on and counts both cycles`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        t.drive(0, 10, 0.0, 10.0, avg = 20.0)
+        t.onReading(off(11 * min))
+        // New ignition cycle: the car's counter starts again from 0.
+        t.drive(15, 25, 0.0, 5.0, avg = 10.0)
+        t.onReading(off(26 * min))
+        val trip = t.onReading(off(40 * min))!!
+
+        assertThat(trip.distanceKm).isWithin(1e-6).of(15.0)
+        assertThat(trip.durationMs).isEqualTo(26 * min)
+        assertThat(trip.drivingMs).isEqualTo(20 * min)
+        // 10 km at 20 kWh/100 km plus 5 km at 10.
+        assertThat(trip.energyKwh).isWithin(1e-6).of(2.5)
+    }
+
+    @Test
+    fun `given end at once, when the ignition goes off, then the trip ends on that reading`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.drive(0, 5, 0.0, 4.0)
+        val trip = t.onReading(off(6 * min))
+        assertThat(trip).isNotNull()
+        assertThat(trip!!.endMs).isEqualTo(6 * min)
+    }
+
+    @Test
+    fun `given the ignition on without moving, when it ends, then nothing is kept`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.onReading(on(0, speed = 0, runKm = 0.0))
+        t.onReading(on(20_000, speed = 0, runKm = 0.0))
+        assertThat(t.onReading(off(40_000))).isNull()
+        assertThat(t.open).isNull()
+    }
+
+    @Test
+    fun `given the head unit silent for an hour, when polled again, then the old trip ends at its last reading`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        t.drive(0, 10, 0.0, 8.0)
+        val trip = t.onReading(on(70 * min, runKm = 0.0))
+        assertThat(trip).isNotNull()
+        assertThat(trip!!.endMs).isEqualTo(10 * min)
+        // And a new trip has started with this reading.
+        assertThat(t.open!!.startMs).isEqualTo(70 * min)
+    }
+
+    @Test
+    fun `given the fuel counter and the engine state, when driving, then fuel used and engine km are summed`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.onReading(on(0, runKm = 0.0, fuel = 100.0, engine = false))
+        t.onReading(on(2_000, runKm = 1.0, fuel = 100.0, engine = false))
+        t.onReading(on(4_000, runKm = 3.0, fuel = 100.2, engine = true))
+        t.onReading(on(6_000, runKm = 4.0, fuel = 100.3, engine = true))
+        val trip = t.onReading(off(8_000))!!
+        assertThat(trip.fuelL).isWithin(1e-6).of(0.3)
+        assertThat(trip.engineKm).isWithin(1e-6).of(3.0)
+        assertThat(trip.electricKm).isWithin(1e-6).of(1.0)
+    }
+
+    @Test
+    fun `given no distance counter, when the odometer moves, then it gives the distance`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        for (i in 0..60) t.onReading(on(i * 2_000L, odo = 1000.0 + i / 10))
+        val trip = t.onReading(off(122_000))!!
+        assertThat(trip.distanceKm).isWithin(1e-6).of(6.0)
+    }
+
+    @Test
+    fun `given location fixes, when close together or inaccurate, then they are skipped`() {
+        val t = TripTracker()
+        t.onReading(on(0, runKm = 0.0))
+        assertThat(t.onLocation(GeoPoint(0.0, 0.0), 5f)).isTrue()
+        assertThat(t.onLocation(GeoPoint(0.00005, 0.0), 5f)).isFalse() // about 5 m
+        assertThat(t.onLocation(GeoPoint(0.001, 0.0), 500f)).isFalse()
+        assertThat(t.onLocation(GeoPoint(0.001, 0.0), 5f)).isTrue()
+    }
+
+    @Test
+    fun `given a trip in progress, when saved and read back, then it resumes where it was`() {
+        val t = TripTracker()
+        t.drive(0, 3, 0.0, 2.0, avg = 15.0)
+        t.onLocation(GeoPoint(38.7, -9.1), 5f)
+        val copy = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString()))
+        assertThat(copy.runKm).isWithin(1e-9).of(t.open!!.runKm)
+        assertThat(copy.segKwhPer100).isEqualTo(15.0)
+        assertThat(copy.path).hasSize(1)
+        assertThat(copy.drivingMs).isEqualTo(t.open!!.drivingMs)
+    }
+
+    @Test
+    fun `given prices, when costing a trip, then fuel and energy are added`() {
+        val trip = Trip(1, 0, 1, 10.0, 1, null, fuelL = 2.0, energyKwh = 3.0)
+        assertThat(trip.cost(TripSettings(fuelPrice = 6.5, energyPrice = 0.86))).isWithin(1e-9).of(15.58)
+        assertThat(trip.cost(TripSettings())).isNull()
+    }
+
+    @Test
+    fun `given the car already moved before the first poll, when the trip opens, then that distance counts`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.drive(0, 10, 0.4, 10.4)
+        val trip = t.onReading(off(11 * min))!!
+        assertThat(trip.distanceKm).isWithin(1e-6).of(10.4)
+    }
+
+    @Test
+    fun `given a trip ended by hand mid-cycle, when the next one opens in the same cycle, then nothing is counted twice`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        t.drive(0, 10, 0.0, 10.0)
+        assertThat(t.endNow()!!.distanceKm).isWithin(1e-6).of(10.0)
+        t.drive(11, 20, 10.5, 15.0)
+        val trip = t.endNow()!!
+        assertThat(trip.distanceKm).isWithin(1e-6).of(5.0)
+    }
+
+    @Test
+    fun `given end at once, when the head unit was off for two minutes without seeing the ignition, then a new trip starts`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.drive(0, 10, 0.0, 10.0)
+        val done = t.onReading(on(12 * min, runKm = 0.0))
+        assertThat(done!!.distanceKm).isWithin(1e-6).of(10.0)
+        assertThat(t.open!!.startMs).isEqualTo(12 * min)
+    }
+
+    @Test
+    fun `given a parked trip, when the clock jumps back, then the trip ends where it parked`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        t.drive(100, 110, 0.0, 10.0)
+        t.onReading(off(111 * min))
+        val trip = t.onReading(off(50 * min))!!
+        assertThat(trip.endMs).isEqualTo(111 * min)
+    }
+}

@@ -1,0 +1,211 @@
+package com.carlosrpg.cherry.quicksettings.trip
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** A place on the route, in degrees. */
+data class GeoPoint(val lat: Double, val lon: Double)
+
+/** Where a trip started or ended: the street line for the list, the full address for the detail. */
+data class Place(val short: String, val full: String)
+
+/**
+ * One recorded trip. A trip runs from the ignition coming on until the car has stayed parked for the
+ * chosen time ([TripSettings.endAfterMinutes]), so it can span several ignition cycles: [durationMs] is
+ * the whole span, [drivingMs] only the time the car was moving.
+ *
+ * Energy is the car's own per-ignition average consumption times the distance of each ignition cycle,
+ * an estimate ([energyEstimated]); the battery's own energy counters are not decoded yet.
+ */
+data class Trip(
+    val id: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val distanceKm: Double,
+    val drivingMs: Long,
+    val maxSpeedKmh: Int?,
+    val fuelL: Double?,
+    val energyKwh: Double?,
+    val energyEstimated: Boolean = true,
+    /** Distance with the engine running; null when the car never reported its engine state. */
+    val engineKm: Double? = null,
+    val socStart: Int? = null,
+    val socEnd: Int? = null,
+    val fuelPctStart: Int? = null,
+    val fuelPctEnd: Int? = null,
+    val start: Place? = null,
+    val end: Place? = null,
+    /** The route, simplified; empty without a location fix. */
+    val path: List<GeoPoint> = emptyList(),
+    /** A made-up trip ([demoTrips]), not a recorded one. */
+    val sample: Boolean = false,
+) {
+    val durationMs: Long get() = endMs - startMs
+
+    /** Distance over driving time, as the car's own trip computer counts it. */
+    val avgSpeedKmh: Int? get() = if (drivingMs >= 60_000) (distanceKm / (drivingMs / 3_600_000.0)).toInt() else null
+
+    val fuelPer100: Double? get() = fuelL?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
+    val energyPer100: Double? get() = energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
+    val electricKm: Double? get() = engineKm?.let { max(0.0, distanceKm - it) }
+
+    /**
+     * Share of the battery the trip used, in %: its energy over the battery's capacity, else the drop in
+     * charge. Negative when it ended with more than it started (charged by the engine).
+     */
+    fun batteryUsedPct(settings: TripSettings): Int? =
+        energyKwh?.let { (it / settings.batteryKwh * 100).roundToInt() }
+            ?: if (socStart != null && socEnd != null) socStart - socEnd else null
+
+    /** Share of the tank the trip used, in %: its litres over the tank's capacity, else the drop in the gauge. */
+    fun tankUsedPct(settings: TripSettings): Int? =
+        fuelL?.let { (it / settings.tankL * 100).roundToInt() }
+            ?: if (fuelPctStart != null && fuelPctEnd != null) fuelPctStart - fuelPctEnd else null
+
+    /** Fuel and energy at the given prices; null when neither price is set or nothing was used. */
+    fun cost(settings: TripSettings): Double? {
+        val fuel = settings.fuelPrice?.let { p -> fuelL?.let { it * p } }
+        val energy = settings.energyPrice?.let { p -> energyKwh?.let { max(0.0, it) * p } }
+        return if (fuel == null && energy == null) null else (fuel ?: 0.0) + (energy ?: 0.0)
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id); put("start", startMs); put("end", endMs)
+        put("km", distanceKm); put("driving", drivingMs)
+        putOpt("maxSpeed", maxSpeedKmh); putOpt("fuelL", fuelL); putOpt("kwh", energyKwh)
+        put("estimated", energyEstimated); putOpt("engineKm", engineKm)
+        putOpt("socStart", socStart); putOpt("socEnd", socEnd)
+        putOpt("fuelStart", fuelPctStart); putOpt("fuelEnd", fuelPctEnd)
+        start?.let { put("from", placeJson(it)) }
+        end?.let { put("to", placeJson(it)) }
+        put("path", encodePath(path))
+        if (sample) put("sample", true)
+    }
+
+    companion object {
+        /** Below this the per-100-km rates are noise. */
+        const val MIN_RATE_KM = 0.5
+
+        fun fromJson(o: JSONObject): Trip = Trip(
+            id = o.getLong("id"),
+            startMs = o.getLong("start"),
+            endMs = o.getLong("end"),
+            distanceKm = o.optDouble("km", 0.0),
+            drivingMs = o.optLong("driving", 0),
+            maxSpeedKmh = o.intOrNull("maxSpeed"),
+            fuelL = o.doubleOrNull("fuelL"),
+            energyKwh = o.doubleOrNull("kwh"),
+            energyEstimated = o.optBoolean("estimated", true),
+            engineKm = o.doubleOrNull("engineKm"),
+            socStart = o.intOrNull("socStart"),
+            socEnd = o.intOrNull("socEnd"),
+            fuelPctStart = o.intOrNull("fuelStart"),
+            fuelPctEnd = o.intOrNull("fuelEnd"),
+            start = o.optJSONObject("from")?.let(::place),
+            end = o.optJSONObject("to")?.let(::place),
+            path = o.optJSONArray("path")?.let(::decodePath).orEmpty(),
+            sample = o.optBoolean("sample"),
+        )
+
+        private fun placeJson(p: Place) = JSONObject().put("short", p.short).put("full", p.full)
+        private fun place(o: JSONObject) = Place(o.optString("short"), o.optString("full"))
+    }
+}
+
+internal fun JSONObject.intOrNull(key: String): Int? = if (has(key) && !isNull(key)) optInt(key) else null
+internal fun JSONObject.doubleOrNull(key: String): Double? = if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
+
+/** Flat [lat, lon, lat, lon, …] in 1e-5 degrees (about a metre): a tenth of the size of objects. */
+fun encodePath(path: List<GeoPoint>): JSONArray = JSONArray().apply {
+    path.forEach { put(Math.round(it.lat * 1e5)); put(Math.round(it.lon * 1e5)) }
+}
+
+fun decodePath(a: JSONArray): List<GeoPoint> = (0 until a.length() / 2).map { GeoPoint(a.getLong(2 * it) / 1e5, a.getLong(2 * it + 1) / 1e5) }
+
+/**
+ * How a trip ends and what it costs.
+ * @property endAfterMinutes the trip ends once the car has stayed parked this long; 0 = at once.
+ * @property fuelPrice per litre, energyPrice per kWh, in the system currency; null = not set.
+ * @property tankL and [batteryKwh] are the car's capacities, to show what a trip used as a share of them.
+ */
+data class TripSettings(
+    val endAfterMinutes: Int = DEFAULT_END_AFTER,
+    val fuelPrice: Double? = null,
+    val energyPrice: Double? = null,
+    val tankL: Double = DEFAULT_TANK_L,
+    val batteryKwh: Double = DEFAULT_BATTERY_KWH,
+) {
+    companion object {
+        const val DEFAULT_END_AFTER = 10
+        const val DEFAULT_TANK_L = 60.0
+        const val DEFAULT_BATTERY_KWH = 18.3
+        val END_AFTER_CHOICES = listOf(0, 5, 10, 30, 60)
+    }
+}
+
+private const val EARTH_RADIUS_M = 6_371_000.0
+
+/** Great-circle distance in metres. */
+fun distanceM(a: GeoPoint, b: GeoPoint): Double {
+    val dLat = Math.toRadians(b.lat - a.lat)
+    val dLon = Math.toRadians(b.lon - a.lon)
+    val h = sin(dLat / 2).let { it * it } + cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * sin(dLon / 2).let { it * it }
+    return 2 * EARTH_RADIUS_M * asin(sqrt(h.coerceIn(0.0, 1.0)))
+}
+
+/** Length of the route in km. */
+fun pathKm(path: List<GeoPoint>): Double = path.zipWithNext { a, b -> distanceM(a, b) }.sum() / 1000
+
+/**
+ * Douglas–Peucker: drops points closer than [toleranceM] to the line through their neighbours, so a
+ * straight road keeps its two ends and a bend keeps its shape. Iterative, so a long trip can't overflow
+ * the stack.
+ */
+fun simplify(path: List<GeoPoint>, toleranceM: Double): List<GeoPoint> {
+    if (path.size < 3) return path
+    val keep = BooleanArray(path.size).also { it[0] = true; it[path.lastIndex] = true }
+    val stack = ArrayDeque<Pair<Int, Int>>().apply { add(0 to path.lastIndex) }
+    // Flat metres around the route's first point: plenty accurate over a trip's extent.
+    val cosLat = cos(Math.toRadians(path[0].lat))
+    fun x(p: GeoPoint) = Math.toRadians(p.lon) * EARTH_RADIUS_M * cosLat
+    fun y(p: GeoPoint) = Math.toRadians(p.lat) * EARTH_RADIUS_M
+    while (stack.isNotEmpty()) {
+        val (from, to) = stack.removeLast()
+        if (to - from < 2) continue
+        val ax = x(path[from]); val ay = y(path[from])
+        val bx = x(path[to]); val by = y(path[to])
+        val len = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+        var worst = -1.0
+        var at = -1
+        for (i in from + 1 until to) {
+            val px = x(path[i]); val py = y(path[i])
+            val d = if (len < 1e-6) sqrt((px - ax) * (px - ax) + (py - ay) * (py - ay))
+            else abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / len
+            if (d > worst) { worst = d; at = i }
+        }
+        if (worst > toleranceM) {
+            keep[at] = true
+            stack.add(from to at)
+            stack.add(at to to)
+        }
+    }
+    return path.filterIndexed { i, _ -> keep[i] }
+}
+
+/** Simplifies with a growing tolerance until the route has at most [maxPoints]. */
+fun simplifyTo(path: List<GeoPoint>, maxPoints: Int, startToleranceM: Double = 5.0): List<GeoPoint> {
+    var tolerance = startToleranceM
+    var out = simplify(path, tolerance)
+    while (out.size > maxPoints) {
+        tolerance *= 2
+        out = simplify(path, tolerance)
+    }
+    return out
+}

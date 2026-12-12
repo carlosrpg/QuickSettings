@@ -17,6 +17,9 @@ interface PhoneBackend {
 
     /** PNG bytes of an image the state referred to as `/img/<key>`, or null. */
     fun image(key: String): ByteArray?
+
+    /** The recorded trips document of docs/companion-api.md (`GET /api/trips`). */
+    fun trips(): JSONObject = JSONObject().put("trips", org.json.JSONArray())
 }
 
 /**
@@ -63,6 +66,8 @@ class PhoneApi(
             val args = body.optJSONObject("args") ?: JSONObject()
             json(200, runBlocking(commandContext) { backend.command(action, args, remote = remote && !remoteAssist()) })
         }
+        // Read-only on both paths: the list of trips, fetched when the state's tripsVersion changes.
+        req.path == "/api/trips" -> authed(req) { _ -> json(200, backend.trips()) }
         req.path.startsWith("/img/") -> authed(req) { _ ->
             backend.image(req.path.removePrefix("/img/"))
                 ?.let { HttpResponse(200, "image/png", it, mapOf("Cache-Control" to "private, max-age=86400")) }
