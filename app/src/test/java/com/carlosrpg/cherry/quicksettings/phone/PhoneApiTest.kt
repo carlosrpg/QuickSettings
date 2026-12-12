@@ -175,9 +175,21 @@ class PhoneApiTest {
     @Test
     fun `more than ten commands a second from one phone are refused`() {
         val token = pairedToken()
-        val statuses = (1..12).map { cmd(token, "media.next").status }
-        assertThat(statuses).contains(429)
-        assertThat(statuses.count { it == 200 }).isAtMost(PhoneApi.MAX_COMMANDS_PER_SECOND)
+        // A clock of its own: on the real one the twelve calls could straddle a second and more than ten pass.
+        var now = 5_000L
+        val timed = PhoneApi(registry, backend, asset = { null }, Dispatchers.Unconfined, clock = { now })
+        fun next() = timed.handle(
+            HttpRequest(
+                "POST", "/api/cmd", emptyMap(), mapOf("authorization" to "Bearer $token"),
+                JSONObject().put("action", "media.next").put("args", JSONObject()).toString(),
+            )
+        ).status
+        val statuses = (1..12).map { next() }
+        assertThat(statuses.take(PhoneApi.MAX_COMMANDS_PER_SECOND).distinct()).containsExactly(200)
+        assertThat(statuses.drop(PhoneApi.MAX_COMMANDS_PER_SECOND)).containsExactly(429, 429)
+        // The next second starts afresh.
+        now += 1_000
+        assertThat(next()).isEqualTo(200)
     }
 
     @Test
