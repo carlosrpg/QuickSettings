@@ -68,8 +68,11 @@ object WakeWord {
     private const val MAX_GAIN = 30f
     /** Per 100 ms chunk: the level falls to a third in about a second of quiet. */
     private const val LEVEL_DECAY = 0.9f
-    /** Chunks (100 ms each) a phrase must stand in the running result before it counts without the utterance having ended. */
-    private const val HOLD_CHUNKS = 4
+    /**
+     * Chunks (100 ms each) a phrase must stand in the running result before it counts without the utterance having ended.
+     * At 4 the recognizer's end of utterance always came first, so the phrase was only heard after the pause behind it.
+     */
+    private const val HOLD_CHUNKS = 2
     /** Real phrases scored 0.86 and up on the test recordings; a forced fit of other speech scores far lower. */
     private const val MIN_CONFIDENCE = 0.6
 
@@ -241,6 +244,8 @@ object WakeWord {
                 car?.close()
                 record?.release()
                 detector?.close()
+                // Not listening for the phrase any more (heard, handed over, stopped): the top bar's ready mark goes.
+                if (manners != null) _status.value = _status.value.copy(mic = null)
             }
         }
         @Suppress("UNREACHABLE_CODE")
@@ -297,10 +302,12 @@ object WakeWord {
                     if (detector!!.feed(buffer, n)) {
                         waiting = false
                         ear.begin(detector.utterance + PARTIAL_LAG, spoken = detector.trailing, complete = detector.trailing && detector.ended)
-                        begin()
+                        // The chime and the session first: writing down the sentence so far takes the recognizer half a second.
                         onWake()
-                        // A live session takes it from here: the sentence so far, and the rest straight from the microphone.
+                        // A live session takes it from here: the sentence so far, and the rest straight from the microphone. It hears
+                        // the driver itself, so nothing is written down.
                         if (atWake) return Heard(ear.audio(), null, 0.0)
+                        begin()
                     }
                     continue
                 }

@@ -190,7 +190,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             for (check in fullScreenChecks) {
                 if (topBarView == null) continue
                 val (full, front) = withContext(app.workerDispatcher) { fullScreen.poll() to fullScreen.foregroundPackage }
-                applyFullScreen(full, front)
+                applyFullScreen(full, front, fullScreen.signals?.systemBarShowing == true)
             }
         }
         lifecycleScope.launch {
@@ -558,8 +558,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val nav by NavStore.state.collectAsState()
                         val pending by AppUpdater.pending.collectAsState()
                         val agent by Assistant.state.collectAsState()
+                        val notReady by Assistant.notReady.collectAsState()
                         // Over a full-screen app only for the assistant, on glass so it reads over the video.
-                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent, config.topBarTextScale)
+                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent, config.topBarTextScale, notReady)
                         SideEffect {
                             drawnCar = car
                             drawnMedia = media
@@ -687,11 +688,13 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         fullScreen.foregroundPackage
     }
 
-    private fun applyFullScreen(full: Boolean, foreground: String?) {
+    private fun applyFullScreen(full: Boolean, foreground: String?, systemBar: Boolean) {
         // Without usage access the app in front is unknown: the last screen the tap relay saw stands in.
         val carPlay = (foreground ?: TapRelayService.lastCentreScreen?.substringBefore('/')) == CARPLAY
-        val hide = carPlay || foreground in config.topBarHiddenApps || (full && !config.topBarOverFullScreen)
-        glassBar = full && !hide
+        // With the car's own status bar on screen the strip always shows over it; only where an app has hidden that
+        // bar do the always-hide list and the full-screen setting decide.
+        val hide = !systemBar && (carPlay || foreground in config.topBarHiddenApps || (full && !config.topBarOverFullScreen))
+        glassBar = full && !hide && !systemBar
         if (hide != fullScreenApp || carPlay != carPlayFront) {
             fullScreenApp = hide
             carPlayFront = carPlay
