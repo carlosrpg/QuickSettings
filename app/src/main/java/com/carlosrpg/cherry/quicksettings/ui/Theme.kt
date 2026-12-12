@@ -111,6 +111,8 @@ object Icons {
     const val Battery = "M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM21 10v4"
     const val BatteryBolt = "$Battery M11 9l-2 3h3l-2 3"
     const val BatteryLock = "$Battery M7 12h6"
+    /** An upright battery, empty: Forced battery mode, its hold target written inside. */
+    const val BatteryUpright = "M10 2.5h4M8.5 4.5h7a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"
     const val Fuel = "M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3M7 8h4"
     const val Wind = "M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"
     const val Thermometer = "M14 14.76V3.5a2 2 0 0 0-4 0v11.26a4 4 0 1 0 4 0zM12 10v5.5"
@@ -137,8 +139,6 @@ object Icons {
     const val Download = "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"
     const val ChevronUp = "M6 15l6-6 6 6"
     const val ChevronDown = "M6 9l6 6 6-6"
-    /** Axes with a rising line: the consumption chart. */
-    const val Chart = "M4 4v16h16M7 15l4-4 3 3 5-6"
     const val Sun = "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
 }
 

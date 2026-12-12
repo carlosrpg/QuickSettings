@@ -18,7 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.carlosrpg.cherry.quicksettings.consumption.consumption
 import org.json.JSONObject
 
 /**
@@ -45,13 +44,6 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
 
     /** The drawer's state and commands; the voice assistant uses them too. */
     val backend = object : PhoneBackend {
-        override fun consumption(): JSONObject {
-            val config = app.settings.config.value
-            val kwh = config.batteryKwh.toDouble()
-            val litres = config.tankLitres.toDouble()
-            return consumptionJson(consumption(app.consumption.samples.value, kwh, litres), kwh, litres, System.currentTimeMillis())
-        }
-
         override fun state(): JSONObject {
             val media = app.media.state.value
             val positionAtMs = if (media.positionAt > 0) System.currentTimeMillis() - (SystemClock.elapsedRealtime() - media.positionAt) else 0

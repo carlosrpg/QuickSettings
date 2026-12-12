@@ -79,14 +79,8 @@ class LayoutLogicTest {
         // existed gets that widget appended.
         val shown = listOf(MEDIA, CAR_MODE)
         assertThat(com.carlosrpg.cherry.quicksettings.settings.withHidden(listOf(MEDIA, CLIMATE, CAR_MODE)))
-            .containsExactly(MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, WidgetType.CONSUMPTION).inOrder()
+            .containsExactly(MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER).inOrder()
         assertThat(listOf(MEDIA, CLIMATE, CAR_MODE).filter { it in shown }).containsExactly(MEDIA, CAR_MODE).inOrder()
-    }
-
-    @Test
-    fun `the consumption card takes the place of range and weather`() {
-        val rows = packRows(listOf(MEDIA, NAVIGATION, ASSIST, CLIMATE, CAR_MODE, WidgetType.CONSUMPTION), columns = 4)
-        assertThat(rows).containsExactly(listOf(MEDIA, NAVIGATION, ASSIST), listOf(CLIMATE, CAR_MODE, WidgetType.CONSUMPTION)).inOrder()
     }
 
     @Test
@@ -118,15 +112,5 @@ class LayoutLogicTest {
         assertThat(youtubeSearchUrl("com.metrolist.music", "daft punk")).isEqualTo("https://music.youtube.com/search?q=daft+punk")
         assertThat(youtubeSearchUrl("com.spotify.music", "x")).isNull()
         assertThat(youtubeSearchUrl(null, "x")).isNull()
-    }
-
-    @Test
-    fun `chart opens on the data it has, a month at most, an hour at least`() {
-        val day = 24 * 3_600_000L
-        val now = 100 * day
-        assertThat(defaultSpan(null, now)).isEqualTo(30 * day)
-        assertThat(defaultSpan(now - 3 * day, now)).isEqualTo(3 * day)
-        assertThat(defaultSpan(now - 80 * day, now)).isEqualTo(30 * day)
-        assertThat(defaultSpan(now - 1000, now)).isEqualTo(3_600_000L)
     }
 }

@@ -206,6 +206,18 @@ class AgentTest {
     }
 
     @Test
+    fun `the navigation app gets a destination only once its address is known`() {
+        // A bare place name is sent back to be looked up first.
+        assertThat(navSearchAllowed("McDonald's", lookedUp = false, sentBack = false)).isFalse()
+        // After find_places or web_search, the chosen place goes through.
+        assertThat(navSearchAllowed("McDonald's", lookedUp = true, sentBack = false)).isTrue()
+        // An address with a house number goes straight away.
+        assertThat(navSearchAllowed("Rua Augusta, 500", lookedUp = false, sentBack = false)).isTrue()
+        // A saved place the model sends again after being sent back.
+        assertThat(navSearchAllowed("home", lookedUp = false, sentBack = true)).isTrue()
+    }
+
+    @Test
     fun `the car's sound blocks are read as samples whatever their size`() {
         // Little-endian samples 1, 2, 3, 4, -2 in blocks of two, six and two bytes; then the recorder goes quiet.
         val blocks = ArrayDeque(listOf(byteArrayOf(1, 0), byteArrayOf(2, 0, 3, 0, 4, 0), byteArrayOf(-2, -1)))

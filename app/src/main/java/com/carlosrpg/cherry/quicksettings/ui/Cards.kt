@@ -6,6 +6,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.tween
@@ -116,14 +125,6 @@ fun QsCard(
 fun CardLabel(text: String, modifier: Modifier = Modifier) = Text(
     text.uppercase(), modifier, color = Qs.Muted, fontSize = Qs.Label,
     fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1,
-)
-
-/** Marks a feature still being checked on the car: shown next to its title. */
-@Composable
-fun ExperimentalTag(modifier: Modifier = Modifier) = Text(
-    stringResource(R.string.experimental).uppercase(),
-    modifier.clip(RoundedCornerShape(6.dp)).background(Qs.EnergyLow.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp),
-    color = Qs.EnergyLow, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, maxLines = 1,
 )
 
 @Composable
@@ -882,13 +883,11 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
             ClimateButton(ClimateSwitch.RECIRCULATION, car.recirculation, Icons.Recirculate, stringResource(R.string.climate_recirculation), stringResource(R.string.climate_recirculation_short), actions)
         }
     }
-    // The temperature fill walks the scale from the coldest setting, so its end shows the chosen one.
-    val tempColors = shownTemp?.let { t -> (CabinTempSpec.MIN..t).map { Qs.tempColor(it) } }.orEmpty()
     val tempSlider = @Composable { m: Modifier ->
         HorizontalSlider(
             shownTemp, CabinTempSpec.MIN..CabinTempSpec.MAX, Icons.Thermometer,
             shownTemp?.let { "$it°" } ?: "--", stringResource(R.string.slider_temperature),
-            Brush.horizontalGradient(if (tempColors.size > 1) tempColors else List(2) { Qs.tempColor(shownTemp) }),
+            Brush.horizontalGradient(tempScale(shownTemp)),
             onChange = { temp = it },
             onFinished = { temp?.takeIf { it != car.cabinTempC }?.let(actions.car::setCabinTemp); temp = null },
             modifier = m,
@@ -909,74 +908,129 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
     fanSlider(Modifier)
 }
 
-/** Fan 1..10 drawn as four airflow strengths: face, then chest, lap and legs join in. */
-private val AIRFLOW_BANDS = intArrayOf(1, 1, 2, 2, 2, 3, 3, 3, 4, 4)
-
-/** Where each band ends, as fractions of the seat image (face, chest, lap, legs), and how it bows. */
-private val BAND_ENDS = listOf(Offset(0.79f, 0.09f), Offset(0.68f, 0.35f), Offset(0.45f, 0.50f), Offset(0.20f, 0.76f))
-private val BAND_BOW = floatArrayOf(-0.16f, -0.04f, 0.06f, 0.20f)
+/** The temperature slider's fill: the scale walked from the coldest setting, so its end shows the chosen one. */
+private fun tempScale(temp: Int?): List<Color> =
+    temp?.let { t -> (CabinTempSpec.MIN..t).map { Qs.tempColor(it) } }?.takeIf { it.size > 1 } ?: List(2) { Qs.tempColor(temp) }
 
 /** Width over height of the seat image. */
 private const val SEAT_ASPECT = 480f / 551f
 
 /**
- * The seated occupant, with airflow from the vent on the left: its colour follows the
- * temperature, its strength the fan. The ribbons run in under the body, which is drawn on top.
+ * The seated occupant with the wind blowing at it over a dial (the styleguide's "Gusts"). Behind, a dark grey
+ * dial: the fan level on ten segments, and a fan that turns faster as the level rises. In front, wind curls in
+ * the temperature slider's colours with a thin black edge: two faint ones at level 1, one more every three
+ * levels (2,2,2,3,3,3,4,4,4,5), each level longer and brighter. Off is a grey dashed line on an unlit dial.
+ * The seat sits between the two: over the dial, under the curls.
  */
 @Composable
 private fun SeatAirflow(temp: Int?, fan: Int?, airOn: Boolean, description: String, modifier: Modifier = Modifier, animate: Boolean = true) {
-    val level = fan?.takeIf { airOn && it in 1..AIRFLOW_BANDS.size }?.let { AIRFLOW_BANDS[it - 1] } ?: 0
-    val color = Qs.tempColor(temp)
+    val level = fan?.takeIf { airOn && it in FanSpec.MIN..FanSpec.MAX } ?: 0
+    val colors = tempScale(temp)
     BoxWithConstraints(modifier.semantics { contentDescription = description }) {
         // The seat keeps its shape: as tall as the box allows, unless the box is too narrow for that.
         val seatHeight = minOf(maxHeight * 0.96f, maxWidth / SEAT_ASPECT)
         val seatWidth = seatHeight * SEAT_ASPECT
-        // Not while the drawer is hidden: its window stays composed, and the ribbons are a frame loop.
-        if (level > 0 && animate) Airflow(level, color, seatWidth, seatHeight)
+        // Still while the drawer is hidden: its window stays composed, and the motion is a frame loop.
+        val phase = if (level > 0 && animate) rememberGustPhase() else null
+        // The dial behind the seat, the curls in front of it.
+        Gusts(level, colors, seatWidth, seatHeight, phase, front = false)
+        // A fifth smaller than the room it is given, on the right and centred top to bottom; the dial and curls keep their size.
         Image(
             painterResource(R.drawable.climate_seat), contentDescription = null,
-            modifier = Modifier.align(Alignment.BottomEnd).width(seatWidth).height(seatHeight),
+            modifier = Modifier.align(Alignment.CenterEnd).width(seatWidth * SEAT_SCALE).height(seatHeight * SEAT_SCALE),
         )
+        Gusts(level, colors, seatWidth, seatHeight, phase, front = true)
     }
 }
 
-/** The ribbons, in their own composable so the frame loop only runs while air is flowing. */
+/** The motion's cycle (0..1), read when drawn so only the drawing repeats each frame. */
 @Composable
-private fun Airflow(level: Int, color: Color, seatWidth: Dp, seatHeight: Dp) {
-    // One 3.6 s cycle; level n moves the dashes n periods per cycle, so faster air never jumps at the wrap.
-    val cycle by rememberInfiniteTransition(label = "airflow").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(3_600, easing = LinearEasing)), label = "airflowPhase",
+private fun rememberGustPhase(): () -> Float {
+    val cycle = rememberInfiniteTransition(label = "gusts").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(GUST_CYCLE_MS, easing = LinearEasing)), label = "gustsPhase",
     )
+    return { cycle.value }
+}
+
+private const val SEAT_SCALE = 0.8f
+
+/** One 12 s cycle: every motion repeats a whole number of times in it, so nothing jumps at the wrap. */
+private const val GUST_CYCLE_MS = 12_000
+
+/** The curls' lengths as shares of the longest, top to bottom. */
+private val CURL_LENGTHS = floatArrayOf(1f, 0.62f, 0.85f, 0.5f, 0.72f)
+
+/** One fan blade pointing up from the dial's centre, in the grid's units. */
+private const val ROTOR_BLADE = "M49 50C40.6 41.6 39.4 22.4 49 18.8C58.6 22.4 58.6 39.2 49 50Z"
+private val DIAL_CENTRE = Offset(49f, 50f)
+private val DialLit = Qs.TextSoft.copy(alpha = 0.22f)
+private val DialTrack = Color.White.copy(alpha = 0.05f)
+private val DialFan = Qs.TextSoft.copy(alpha = 0.2f)
+private val DialFanOff = Qs.Dim.copy(alpha = 0.2f)
+
+/**
+ * The dial (under the seat) or, [front], the curls (over it), drawn in a 150 × 100 grid tied to the room the seat
+ * is given (96 units tall, its left edge at 66.4) so they keep their shape at any size. [phase] is the motion's
+ * cycle (0..1), or null to draw it still.
+ */
+@Composable
+private fun Gusts(level: Int, colors: List<Color>, seatWidth: Dp, seatHeight: Dp, phase: (() -> Float)?, front: Boolean) {
+    val blade = remember { PathParser().parsePathString(ROTOR_BLADE).toPath() }
+    val layer = remember { Paint() }
     Canvas(Modifier.fillMaxSize()) {
-            val seatLeft = size.width - seatWidth.toPx()
-            val seatTop = size.height - seatHeight.toPx()
-            val strands = 2 + level
-            val width = (1.2f + 0.4f * level).dp.toPx()
-            val dash = 35.dp.toPx()
-            val gap = 25.dp.toPx()
-            val phase = -cycle * level * (dash + gap)
-            val start = Offset(0f, size.height * 0.5f)
-            val brush = Brush.horizontalGradient(0f to color.copy(alpha = 0f), 0.2f to color, startX = 0f, endX = size.width)
-            for (band in 0 until level) {
-                val end = BAND_ENDS[band]
-                val tip = Offset(seatLeft + end.x * seatWidth.toPx(), seatTop + end.y * seatHeight.toPx())
-                for (k in 0 until strands) {
-                    val dy = (k - (strands - 1) / 2f) * 3.dp.toPx()
-                    val path = Path().apply {
-                        moveTo(start.x, start.y + dy * 0.4f)
-                        cubicTo(
-                            size.width * 0.24f, start.y + BAND_BOW[band] * size.height + dy * 1.6f,
-                            size.width * 0.43f, tip.y + dy,
-                            tip.x, tip.y + dy * 1.2f,
+        val unit = seatHeight.toPx() / 96f
+        // In a box narrower than the grid the curls slide over the seat rather than off the left edge.
+        val left = (size.width - seatWidth.toPx() - 66.4f * unit).coerceAtLeast(0f)
+        // Centred top to bottom, as the seat is.
+        val top = (size.height - 100f * unit) / 2
+        val cycle = phase?.invoke() ?: 0f
+        // Each curl is drawn black, then coloured, in one layer: a faint curl fades together with its edge.
+        fun curl(path: Path, alpha: Float, brush: Brush, effect: PathEffect? = null) {
+            layer.alpha = alpha
+            drawContext.canvas.saveLayer(Rect(-20f, -20f, 170f, 120f), layer)
+            drawPath(path, Color.Black, style = Stroke(6.9f, cap = StrokeCap.Round, pathEffect = effect))
+            drawPath(path, brush, style = Stroke(4.5f, cap = StrokeCap.Round, pathEffect = effect))
+            drawContext.canvas.restore()
+        }
+        translate(left, top) {
+            scale(unit, pivot = Offset.Zero) {
+                if (!front) {
+                    for (i in 0 until 10) {
+                        drawArc(
+                            if (i < level) DialLit else DialTrack, 135f + i * 27f + 2f, 23f, false,
+                            Offset(DIAL_CENTRE.x - 44f, DIAL_CENTRE.y - 44f), Size(88f, 88f), style = Stroke(9f),
                         )
                     }
-                    val effect = PathEffect.dashPathEffect(floatArrayOf(dash, gap), phase + k * 0.3f * (dash + gap))
-                    val alpha = 0.5f + 0.1f * (k % 3)
-                    // A wide faint stroke under each strand stands in for a glow.
-                    drawPath(path, brush, alpha = alpha * 0.18f, style = Stroke(width * 4, cap = StrokeCap.Round, pathEffect = effect))
-                    drawPath(path, brush, alpha = alpha, style = Stroke(width, cap = StrokeCap.Round, pathEffect = effect))
+                    // About 3.8 s a turn at level 1, 0.7 s at 10.
+                    val turns = (3 * (0.5f + 0.55f * level)).roundToInt()
+                    rotate(cycle * 360f * turns, DIAL_CENTRE) {
+                        repeat(3) { rotate(120f * it, DIAL_CENTRE) { drawPath(blade, if (level > 0) DialFan else DialFanOff) } }
+                    }
+                } else if (level == 0) {
+                    val off = Path().apply { moveTo(8f, 50f); lineTo(58f, 50f) }
+                    curl(off, 0.7f, SolidColor(Qs.Dim), PathEffect.dashPathEffect(floatArrayOf(3f, 8f)))
+                } else {
+                    val count = 2 + (level - 1) / 3
+                    val longest = 30f + 4f * level // ends short of the body at 10
+                    val alpha = 0.45f + 0.55f * (level - 1) / 9f
+                    for (k in 0 until count) {
+                        val y = 50f + (k - (count - 1) / 2f) * 14f
+                        val end = 8f + longest * CURL_LENGTHS[k]
+                        val up = y <= 50f
+                        val path = Path().apply {
+                            moveTo(8f, y)
+                            lineTo(end, y)
+                            // The wind mark's hook: round the end and back over the line (under it, below the middle).
+                            arcTo(Rect(Offset(end, if (up) y - 7f else y + 7f), 7f), if (up) 90f else -90f, if (up) -270f else 270f, false)
+                        }
+                        // A gentle sway, staggered per curl, more often at higher levels.
+                        val sway = if (phase == null) 0f else sin(2 * PI * (cycle * (level + 1) + k * 0.17f)).toFloat()
+                        val strength = if (phase == null) 1f else 0.825f + 0.175f * sway
+                        translate(left = 3f * sway) { curl(path, alpha * strength, Brush.horizontalGradient(colors, 8f, end + 7f)) }
+                    }
                 }
             }
+        }
     }
 }
 
@@ -1030,7 +1084,7 @@ fun DriveEnergyCard(car: CarState, actions: DrawerActions, modifier: Modifier = 
         CycleButton(
             stringResource(R.string.battery_mode), car.batteryMode?.label() ?: "--", Modifier.weight(1f), wide,
             onClick = { actions.car.setBatteryMode(nextOf(BatteryMode.entries, car.batteryMode)) },
-        ) { size -> QsIcon(car.batteryMode.icon(), Qs.Mode, size, strokeWidth = 1.6f) }
+        ) { size -> BatteryModeIcon(car.batteryMode, car.holdTarget, Qs.Mode, size, strokeWidth = 1.6f) }
         CycleButton(
             stringResource(R.string.regeneration), car.regen?.label() ?: "--", Modifier.weight(1f), wide,
             onClick = { actions.car.setRegen(nextOf(RegenLevel.entries, car.regen)) },

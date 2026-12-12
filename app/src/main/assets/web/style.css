@@ -59,7 +59,7 @@ body {
 .status.bad .dot { background: var(--critical); }
 
 main { display: grid; gap: 14px; max-width: 820px; margin: 0 auto; }
-@media (min-width: 720px) { main { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
+@media (min-width: 720px) { main { grid-template-columns: 1fr 1fr; } }
 main.offline .card { opacity: 0.55; }
 main.offline .card button, main.offline .card input, main.offline .track { pointer-events: none; }
 
@@ -116,8 +116,8 @@ button.go { min-height: 44px; height: 44px; padding: 0 16px; border-radius: 12px
 .media > * { z-index: 1; }
 .media .top { min-height: 48px; }
 .chip {
-  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 8px; border-radius: 14px;
-  background: var(--button); border: 1px solid var(--hair); font-weight: 600; font-size: 14px; max-width: 70%;
+  display: inline-flex; align-items: center; gap: 5px; height: 40px; padding: 0 14px 0 8px; border-radius: 14px;
+  background: var(--button); border: 1px solid var(--hair); font-weight: 600; font-size: 12px; color: var(--muted); max-width: 70%;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .chip img { width: 26px; height: 26px; border-radius: 7px; }
@@ -221,9 +221,3 @@ button.arow {
   border-radius: 16px; min-height: 56px; padding: 0 16px; width: 100%; outline: none;
 }
 .notice input[type=text]:focus { border-color: var(--route); }
-
-/* Consumption chart. */
-.chart { display: block; width: 100%; height: auto; font-size: 11px; font-weight: 600; }
-.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.chip i { width: 12px; height: 3px; border-radius: 2px; }
-.chip b { color: var(--text); }

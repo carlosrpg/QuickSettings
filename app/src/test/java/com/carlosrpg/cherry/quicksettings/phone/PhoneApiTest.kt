@@ -17,9 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import com.carlosrpg.cherry.quicksettings.consumption.ChartPoint
-import com.carlosrpg.cherry.quicksettings.consumption.ConsumptionSeries
-import com.carlosrpg.cherry.quicksettings.consumption.Stretch
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -55,13 +52,6 @@ class PhoneApiTest {
         )
         override suspend fun command(action: String, args: JSONObject, remote: Boolean) = commands.run(action, args, remote)
         override fun image(key: String): ByteArray? = null
-        override fun consumption() = consumptionJson(
-            ConsumptionSeries(
-                listOf(ChartPoint(1_000, 10.0, 30.0, null, null, null, false), ChartPoint(3_600_000, 9.123, 29.5, null, 17.456, 0.0, false)),
-                listOf(Stretch(3_600_000, electricKm = 5.0, electricKwh = 0.877)), fuelIsTank = true,
-            ),
-            batteryKwh = 18.3, tankLitres = 60.0, now = 3_600_000,
-        )
     }
     private var remoteAssist = false
     private val api = PhoneApi(registry, backend, asset = { if (it == "web/index.html") "<html>".toByteArray() else null }, Dispatchers.Unconfined, remoteAssist = { remoteAssist })
@@ -115,21 +105,6 @@ class PhoneApiTest {
         assertThat(names).contains("icon-180.png")
         names.forEach { assertThat(files.handle(HttpRequest("GET", "/$it", emptyMap(), emptyMap(), "")).status).isEqualTo(200) }
         assertThat(files.handle(HttpRequest("GET", "/icon-180.png", emptyMap(), emptyMap(), "")).contentType).isEqualTo("image/png")
-    }
-
-    @Test
-    fun `the consumption chart covers the data it has and needs a token`() {
-        assertThat(api.handle(HttpRequest("GET", "/api/consumption", emptyMap(), emptyMap(), "")).status).isEqualTo(401)
-        val token = pairedToken()
-        val c = JSONObject(String(api.handle(HttpRequest("GET", "/api/consumption", emptyMap(), mapOf("authorization" to "Bearer $token"), "")).body))
-        // An hour of data: the window is that hour, not a month.
-        assertThat(c.getLong("to") - c.getLong("from")).isEqualTo(3_600_000L)
-        assertThat(c.getDouble("fuelScale")).isEqualTo(60.0)
-        assertThat(c.getDouble("electricAvg")).isEqualTo(17.54)
-        assertThat(c.isNull("economyAvg")).isTrue()
-        assertThat(c.getJSONArray("levels").getJSONArray(1).toString()).isEqualTo("[3600000,9.12,29.5]")
-        assertThat(c.getJSONArray("rates").getJSONArray(1).toString()).isEqualTo("[3600000,17.46,0]")
-        assertThat(c.getJSONArray("rates").getJSONArray(0).isNull(1)).isTrue()
     }
 
     @Test

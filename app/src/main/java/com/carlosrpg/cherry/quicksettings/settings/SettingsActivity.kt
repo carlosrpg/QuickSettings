@@ -66,7 +66,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -98,7 +97,6 @@ import java.text.DateFormat
 import java.util.Date
 import com.carlosrpg.cherry.quicksettings.ui.ArtPlaceholder
 import com.carlosrpg.cherry.quicksettings.ui.CardLabel
-import com.carlosrpg.cherry.quicksettings.ui.ExperimentalTag
 import com.carlosrpg.cherry.quicksettings.ui.GlassButton
 import com.carlosrpg.cherry.quicksettings.ui.Icons
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
@@ -179,7 +177,7 @@ class SettingsActivity : ComponentActivity() {
                 val files = name.split(',')
                 val heard = runCatching {
                     val model = wake.model(this@SettingsActivity)
-                    val phrases = only ?: wake.phrases(model, app.agent.config.value.wakePhrase, getString(R.string.agent_wake_phrases).split('|'))
+                    val phrases = only ?: wake.phrases(this@SettingsActivity, model, app.agent.config.value.wakePhrase)
                     files.map { file -> runCatching { wake.hearIn(model, if (needsWake) phrases else null, app.agent.config.value.pauseMs, java.io.File(filesDir, file)) }.getOrNull() }
                 }.getOrElse { android.util.Log.w("QsWake", "wav test failed", it); emptyList() }
                 android.util.Log.i("QsWake", "wav test: " + files.zip(heard).joinToString { (f, h) -> "$f=" + (h?.let { "${it.audio.size / 16} ms \"${it.text}\" %.2f".format(it.confidence) } ?: "nothing") })
@@ -262,7 +260,6 @@ class SettingsActivity : ComponentActivity() {
                     Column(Modifier.weight(1f), verticalArrangement = gap) {
                         PositionPanel(config)
                         if (config.topBar) TopBarPanel(config)
-                        ConsumptionPanel(config)
                         ClusterPanel(config)
                         UpdatePanel()
                     }
@@ -278,7 +275,6 @@ class SettingsActivity : ComponentActivity() {
                 PositionPanel(config)
                 WidgetsPanel(config)
                 if (config.topBar) TopBarPanel(config)
-                ConsumptionPanel(config)
                 ClusterPanel(config)
                 PhonesPanel(config)
                 AssistantPanel()
@@ -491,27 +487,6 @@ class SettingsActivity : ComponentActivity() {
         QsSlider(value, 0f..MAX_SECONDS, label, { value = it }, { onSave(value.roundToInt()) }, step = 1f)
     }
 
-    /**
-     * The consumption chart's history length, and the two capacities that turn the car's
-     * percentages into kWh and litres (the car reports neither capacity to an app).
-     */
-    @Composable
-    private fun ConsumptionPanel(config: QsConfig) = Panel(R.string.consumption_panel, experimental = true) {
-        val store = app.settings
-        ValueSlider(
-            R.string.consumption_keep, R.string.consumption_keep_hint, config.consumptionDays.toFloat(), 7f..365f, 1f,
-            { pluralStringResource(R.plurals.days, it.roundToInt(), it.roundToInt()) },
-        ) { v -> store.update { it.copy(consumptionDays = v.roundToInt()) } }
-        ValueSlider(
-            R.string.battery_capacity, R.string.battery_capacity_hint, config.batteryKwh, 5f..40f, 0.1f,
-            { "%.1f kWh".format(it) },
-        ) { v -> store.update { it.copy(batteryKwh = (v * 10).roundToInt() / 10f) } }
-        ValueSlider(
-            R.string.tank_size, R.string.tank_size_hint, config.tankLitres.toFloat(), 20f..100f, 1f,
-            { "${it.roundToInt()} L" },
-        ) { v -> store.update { it.copy(tankLitres = v.roundToInt()) } }
-    }
-
     /** A titled slider that saves when the finger lifts, or with [live] at every step; [format] shows the value beside the title. */
     @Composable
     private fun ValueSlider(
@@ -546,6 +521,9 @@ class SettingsActivity : ComponentActivity() {
         }
         ValueSlider(R.string.top_bar_margin_right, R.string.top_bar_margin_hint, config.topBarEndDp.toFloat(), 0f..MAX_BAR_MARGIN, 10f, { "${it.roundToInt()} dp" }, live = true) { v ->
             app.settings.update { it.copy(topBarEndDp = v.roundToInt()) }
+        }
+        ValueSlider(R.string.top_bar_text_size, R.string.top_bar_text_size_hint, config.topBarTextScale, 1f..1.6f, 0.05f, { "${(it * 100).roundToInt()}%" }, live = true) { v ->
+            app.settings.update { it.copy(topBarTextScale = (v * 20).roundToInt() / 20f) }
         }
         SwitchRow(R.string.top_bar_full_screen, R.string.top_bar_full_screen_hint, config.topBarOverFullScreen) {
             app.settings.update { it.copy(topBarOverFullScreen = !it.topBarOverFullScreen) }
@@ -696,7 +674,7 @@ class SettingsActivity : ComponentActivity() {
      * The key is never shown again once typed: the field only replaces (or, emptied, removes) it.
      */
     @Composable
-    private fun AssistantPanel() = Panel(R.string.agent_panel, experimental = true) {
+    private fun AssistantPanel() = Panel(R.string.agent_panel) {
         val store = app.agent
         val agent by store.config.collectAsState()
         SwitchRow(R.string.agent_enable, R.string.agent_enable_hint, agent.enabled) {
@@ -1334,10 +1312,7 @@ class SettingsActivity : ComponentActivity() {
                         ) { QsIcon(Icons.Drag, if (on) Qs.Muted else Color(0x336B7686), 22.dp, strokeWidth = 3f) }
                         WidgetBadge(type, on)
                         Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QsText(title, 16.sp, if (on) Qs.Text else Qs.Muted, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
-                                if (type == WidgetType.CONSUMPTION) ExperimentalTag()
-                            }
+                            QsText(title, 16.sp, if (on) Qs.Text else Qs.Muted, FontWeight.SemiBold)
                             QsText(stringResource(type.subtitleRes()), 13.sp, Qs.Muted)
                         }
                         Toggle(on, stringResource(R.string.show_widget, title)) {
@@ -1361,7 +1336,6 @@ class SettingsActivity : ComponentActivity() {
             WidgetType.NAVIGATION -> Triple<Any, String?, Color>(Qs.Route.copy(alpha = 0.18f), Icons.TurnRight, Qs.Route)
             WidgetType.ASSIST -> Triple<Any, String?, Color>(Qs.Energy.copy(alpha = 0.18f), Icons.AutoHold, Qs.Energy)
             WidgetType.WEATHER -> Triple<Any, String?, Color>(Qs.Fuel.copy(alpha = 0.18f), Icons.Sun, Qs.Fuel)
-            WidgetType.CONSUMPTION -> Triple<Any, String?, Color>(Qs.Route.copy(alpha = 0.18f), Icons.Chart, Qs.Route)
         }
         val bg = when (background) {
             is Brush -> Modifier.background(background)
@@ -1396,7 +1370,6 @@ class SettingsActivity : ComponentActivity() {
     @Composable
     private fun Panel(
         @StringRes title: Int,
-        experimental: Boolean = false,
         trailing: (@Composable () -> Unit)? = null,
         content: @Composable ColumnScope.() -> Unit,
     ) {
@@ -1411,7 +1384,6 @@ class SettingsActivity : ComponentActivity() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CardLabel(stringResource(title))
-                if (experimental) ExperimentalTag()
                 Box(Modifier.weight(1f))
                 if (open) trailing?.invoke()
                 QsIcon(if (open) Icons.ChevronUp else Icons.ChevronDown, Qs.Muted, 22.dp)
@@ -1436,7 +1408,6 @@ fun WidgetType.titleRes(): Int = when (this) {
     WidgetType.NAVIGATION -> R.string.widget_navigation
     WidgetType.ASSIST -> R.string.widget_assist
     WidgetType.WEATHER -> R.string.widget_weather
-    WidgetType.CONSUMPTION -> R.string.widget_consumption
 }
 
 @StringRes
@@ -1448,7 +1419,6 @@ fun WidgetType.subtitleRes(): Int = when (this) {
     WidgetType.NAVIGATION -> R.string.widget_navigation_sub
     WidgetType.ASSIST -> R.string.widget_assist_sub
     WidgetType.WEATHER -> R.string.widget_weather_sub
-    WidgetType.CONSUMPTION -> R.string.widget_consumption_sub
 }
 
 /** Google AI Studio's page where a Gemini API key is created. */

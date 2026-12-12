@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import com.carlosrpg.cherry.quicksettings.R
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -512,14 +513,20 @@ object WakeWord {
 
     /**
      * The phrases to listen for: the driver's own ([custom], comma separated) as far as the model knows their
-     * words, else [defaults]. The words it does not know go to [status]. The model keeps its vocabulary inside
-     * its grammar file, each word as a length-prefixed string, so that file is searched for them.
+     * words, else the default, "Jarvis". A name may be missing from a language's model (one that lacks a word can
+     * never hear it), so without it the default is that language's everyday phrase ("Hi Car"). The words of [custom]
+     * it does not know go to [status]. The model keeps its vocabulary inside its grammar file, each word as a
+     * length-prefixed string, so that file is searched for them.
      */
-    suspend fun phrases(modelDir: File, custom: String, defaults: List<String>): List<String> = withContext(Dispatchers.IO) {
+    suspend fun phrases(context: Context, modelDir: File, custom: String): List<String> = withContext(Dispatchers.IO) {
+        val vocabulary = runCatching { File(modelDir, "Gr.fst").readBytes() }.getOrNull()
+        fun unknownIn(phrases: List<String>) =
+            if (vocabulary == null) emptyList() else phrases.flatMap { it.split(' ') }.distinct().filterNot { knows(vocabulary, it) }
+        val preferred = context.getString(R.string.agent_wake_phrases).split('|')
+        val defaults = if (unknownIn(preferred).isEmpty()) preferred else context.getString(R.string.agent_wake_fallback).split('|')
         val own = custom.split(',').map { it.trim().lowercase().replace(Regex("\\s+"), " ") }.filter { it.isNotEmpty() }
         if (own.isEmpty()) return@withContext defaults
-        val vocabulary = runCatching { File(modelDir, "Gr.fst").readBytes() }.getOrNull() ?: return@withContext own
-        val unknown = own.flatMap { it.split(' ') }.distinct().filterNot { knows(vocabulary, it) }
+        val unknown = unknownIn(own)
         _status.value = _status.value.copy(unknownWords = unknown)
         own.filter { phrase -> phrase.split(' ').none { it in unknown } }.ifEmpty { defaults }
     }

@@ -15,9 +15,6 @@ interface PhoneBackend {
      */
     suspend fun command(action: String, args: JSONObject, remote: Boolean): JSONObject
 
-    /** The consumption chart's data ([consumptionJson]). */
-    fun consumption(): JSONObject
-
     /** PNG bytes of an image the state referred to as `/img/<key>`, or null. */
     fun image(key: String): ByteArray?
 }
@@ -59,7 +56,6 @@ class PhoneApi(
             json(200, backend.state().put("path", if (remote) "relay" else "lan").put("asOfMs", clock())
                 .put("permissions", JSONObject().put("assist", !remote || remoteAssist())))
         }
-        req.path == "/api/consumption" -> authed(req) { _ -> json(200, backend.consumption()) }
         req.path == "/api/cmd" && req.method == "POST" -> authed(req) { phone ->
             if (!allow(phone.id)) return@authed json(429, JSONObject().put("ok", false).put("blocked", "RATE_LIMIT"))
             val body = parse(req.body) ?: return@authed json(400, JSONObject().put("error", "BAD_JSON"))

@@ -166,7 +166,6 @@ class DrawerActions(
 
     val cluster get() = context.app.cluster
     val weather get() = context.app.weather
-    val consumption get() = context.app.consumption
 
     /** Sends the navigation app to the instrument cluster, or brings it back if it is there. */
     fun toggleNavOnCluster() {
@@ -541,7 +540,6 @@ private fun SemiTile(
         WidgetType.NAVIGATION -> NavTile(nav, Modifier.tap { if (nav == null) actions.voiceNav() else actions.toOpen() })
         WidgetType.ASSIST -> AssistTile(car, Modifier.tap(actions.toOpen))
         WidgetType.WEATHER -> WeatherTile(actions.weather, Modifier.tap(actions.toOpen))
-        WidgetType.CONSUMPTION -> ConsumptionTile(actions.consumption, config, Modifier.tap(actions.toOpen))
     }
 }
 
@@ -582,7 +580,7 @@ private fun GuideHud(hud: Hud, modifier: Modifier = Modifier) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         val color = if (selected) Qs.Mode else Qs.Muted
-                        QsIcon(mode.icon(), color, 24.dp)
+                        BatteryModeIcon(mode, hud.holdTarget, color, 24.dp)
                         QsText(mode.label(), 15.sp, color, FontWeight.SemiBold, Modifier.weight(1f))
                         if (current && !selected) QsText(stringResource(R.string.hud_current), 12.sp, Qs.Muted)
                         if (selected && mode == BatteryMode.FORCED) hud.holdTarget?.let { QsText(stringResource(R.string.hud_hold_at, it), 13.sp, color) }
@@ -663,8 +661,8 @@ private fun Indicator(active: Boolean, enabled: Boolean, modifier: Modifier, con
     ) { content() }
 }
 
-/** Wide cards span two columns: the consumption card takes the place of range + weather. */
-fun WidgetType.span(): Int = if (this == WidgetType.MEDIA || this == WidgetType.CONSUMPTION) 2 else 1
+/** Wide cards span two columns. */
+fun WidgetType.span(): Int = if (this == WidgetType.MEDIA) 2 else 1
 
 /** Packs widgets into rows of [columns] in order; a widget that doesn't fit starts a new row. */
 fun packRows(items: List<WidgetType>, columns: Int): List<List<WidgetType>> {
@@ -839,7 +837,6 @@ private fun OpenDrawer(
                             WidgetType.CAR_MODE -> DriveEnergyCard(car, actions, m, wide)
                             WidgetType.AUTONOMY -> RangeCard(car, m)
                             WidgetType.WEATHER -> WeatherCard(actions.weather, m)
-                            WidgetType.CONSUMPTION -> ConsumptionCard(car, actions.consumption, config, m)
                         }
                     }
                     val used = row.sumOf { it.span().coerceAtMost(columns) }

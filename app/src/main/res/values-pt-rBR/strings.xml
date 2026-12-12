@@ -325,6 +325,8 @@
     <string name="top_bar_margin_left">Margem esquerda</string>
     <string name="top_bar_margin_right">Margem direita</string>
     <string name="top_bar_margin_hint">Espaço deixado para os ícones do próprio carro nesse lado. A barra no topo se move enquanto você arrasta.</string>
+    <string name="top_bar_text_size">Tamanho do texto</string>
+    <string name="top_bar_text_size_hint">O tamanho do texto da barra. A barra no topo muda enquanto você arrasta.</string>
     <string name="top_bar_panel">Barra de informações</string>
     <string name="top_bar_full_screen">Mostrar sobre apps em tela cheia</string>
     <string name="top_bar_full_screen_hint">Mantém a barra de informações, sobre uma faixa de vidro, quando um app em tela cheia esconde a barra do carro, em vez de sumir. Os apps abaixo nunca a mostram.</string>
@@ -334,19 +336,6 @@
     <string name="top_bar_hidden_none">Nenhum app</string>
     <string name="top_bar_hidden_choose">Escolher apps</string>
     <string name="done">Concluído</string>
-    <string name="experimental">Experimental</string>
-    <string name="widget_consumption">Consumo</string>
-    <string name="widget_consumption_sub">Autonomia, bateria e combustível no tempo (card largo)</string>
-    <string name="consumption_empty">Ainda sem amostras: o gráfico preenche conforme você dirige</string>
-    <string name="consumption_reset">Voltar ao último mês</string>
-    <string name="desc_consumption">Consumo: elétrico %1$s kWh por 100 km, combustível %2$s km por litro</string>
-    <string name="consumption_panel">Consumo</string>
-    <string name="consumption_keep">Manter histórico por</string>
-    <string name="consumption_keep_hint">Amostras mais antigas são apagadas.</string>
-    <string name="battery_capacity">Capacidade da bateria</string>
-    <string name="battery_capacity_hint">O carro informa a carga só em porcentagem; isto converte para kWh.</string>
-    <string name="tank_size">Tanque de combustível</string>
-    <string name="tank_size_hint">O carro informa o nível só em porcentagem; isto converte para litros.</string>
     <string name="agent_panel">Assistente de voz</string>
     <string name="agent_enable">Assistente</string>
     <string name="agent_enable_hint">Um botão na gaveta aberta inicia. Ele responde em voz alta, controla o carro e pode usar qualquer app na tela por você. O que você diz e o que está na tela vão para o Gemini, do Google.</string>
@@ -354,10 +343,12 @@
     <string name="agent_overlay_hint">Enquanto você fala com o assistente, um painel no canto superior esquerdo mostra o que ele ouviu e está fazendo, com um botão que encerra a conversa.</string>
     <string name="agent_overlay_close">Encerrar a conversa</string>
     <string name="agent_wake">Frase de ativação</string>
-    <string name="agent_wake_hint">Diga “Olá Carro” e o que você quer de uma vez, sem precisar de pausa. A frase é detectada no próprio carro e nada é enviado até ela ser ouvida; a música continua tocando até lá. Um modelo de voz (cerca de 40 MB) é baixado uma vez.</string>
-    <string name="agent_wake_phrases" translatable="false">olá carro</string>
+    <string name="agent_wake_hint">Diga “Jarvis” e o que você quer de uma vez, sem precisar de pausa. A frase é detectada no próprio carro e nada é enviado até ela ser ouvida; a música continua tocando até lá. Um modelo de voz (cerca de 40 MB) é baixado uma vez.</string>
+    <string name="agent_wake_phrases" translatable="false">jarvis</string>
+    <!-- When the voice model lacks the name. -->
+    <string name="agent_wake_fallback" translatable="false">olá carro</string>
     <string name="agent_wake_custom">Sua própria frase de ativação</string>
-    <string name="agent_wake_custom_hint">Vazio = “Olá Carro”. Use palavras comuns do idioma do sistema (um nome inventado não é reconhecido); duas palavras ou mais funcionam melhor. Várias frases: separe com vírgulas.</string>
+    <string name="agent_wake_custom_hint">Vazio = “Jarvis” (ou “Olá Carro”, se o modelo de voz não conhecer o nome). Use palavras comuns do idioma do sistema (um nome inventado não é reconhecido); duas palavras ou mais funcionam melhor. Várias frases: separe com vírgulas.</string>
     <string name="agent_wake_unknown">Não estão no modelo de voz: %1$s. Use palavras comuns; até lá vale a frase padrão.</string>
     <string name="agent_wake_downloading">Baixando o modelo de voz… %1$d%%</string>
     <string name="agent_wake_failed">A frase de ativação não está funcionando: %1$s</string>
@@ -405,9 +396,4 @@
     <string name="agent_error_network">Não consegui falar com o Gemini. Confira a internet do carro.</string>
     <string name="agent_done">Pronto.</string>
     <string name="agent_too_long">Isso levou passos demais, então parei.</string>
-    <plurals name="days">
-        <item quantity="one">%1$d dia</item>
-        <item quantity="many">%1$d dias</item>
-        <item quantity="other">%1$d dias</item>
-    </plurals>
 </resources>

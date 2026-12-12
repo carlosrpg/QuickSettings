@@ -46,6 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,12 +128,35 @@ fun ClimateTile(car: CarState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Initial = a marker with a bolt, Smart = a light bulb, Forced = a charging battery. */
-fun BatteryMode?.icon(): String = when (this) {
+/** Initial = a marker with a bolt, Smart = a light bulb, Forced = an upright battery ([BatteryModeIcon] puts the hold target inside). */
+private fun BatteryMode?.icon(): String = when (this) {
     BatteryMode.INITIAL -> Icons.MarkerBolt
     BatteryMode.SMART -> Icons.Bulb
-    BatteryMode.FORCED -> Icons.BatteryBolt
+    BatteryMode.FORCED -> Icons.BatteryUpright
     null -> Icons.Battery
+}
+
+/**
+ * The battery mode's symbol; for Forced, the [hold] target is written inside its battery, the number over a small
+ * "%". [halo] draws a dark outline along the strokes and behind the number, to lift it off a busy background.
+ */
+@Composable
+fun BatteryModeIcon(mode: BatteryMode?, hold: Int?, tint: Color, size: Dp, strokeWidth: Float = 2f, halo: Color? = null, modifier: Modifier = Modifier) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        halo?.let { QsIcon(mode.icon(), it, size, strokeWidth = strokeWidth + 3.5f) }
+        QsIcon(mode.icon(), tint, size, strokeWidth = strokeWidth)
+        if (mode == BatteryMode.FORCED && hold != null) {
+            // In the 24-unit grid the battery's inside is 11 wide and 17 tall, its middle one unit below the icon's.
+            val density = LocalDensity.current
+            val digits = with(density) { (size * (if (hold >= 100) 4.8f else 6.4f) / 24f).toSp() }
+            val percent = with(density) { (size * 4f / 24f).toSp() }
+            val style = TextStyle(color = tint, fontWeight = FontWeight.Bold, shadow = halo?.let { Shadow(it, blurRadius = with(density) { 2.dp.toPx() }) })
+            Column(Modifier.offset(y = size / 24f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$hold", style = style.copy(fontSize = digits, lineHeight = digits), maxLines = 1)
+                Text("%", style = style.copy(fontSize = percent, lineHeight = percent), maxLines = 1)
+            }
+        }
+    }
 }
 
 @StringRes
@@ -209,10 +235,7 @@ fun ModeTile(car: CarState, modifier: Modifier = Modifier) {
         // symbol over its lower right corner, with a dark outline along its strokes to lift it
         // off the regen rim behind it.
         RegenDial(car.regen, Qs.TileSize * 0.78f, Modifier.align(Alignment.Center))
-        Box(Modifier.align(Alignment.BottomEnd).padding(6.dp), contentAlignment = Alignment.Center) {
-            QsIcon(car.batteryMode.icon(), Color(0xFF161C26), Qs.TileSize * 0.26f, strokeWidth = 5.5f)
-            QsIcon(car.batteryMode.icon(), Qs.Mode, Qs.TileSize * 0.26f, strokeWidth = 2f)
-        }
+        BatteryModeIcon(car.batteryMode, car.holdTarget, Qs.Mode, Qs.TileSize * 0.26f, halo = Color(0xFF161C26), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
     }
 }
 

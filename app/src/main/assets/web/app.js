@@ -12,7 +12,7 @@ const T = lang === "pt" ? {
   howPair: "No carro: QuickSettings → Configurações → Celulares → Adicionar celular. Leia o QR com a câmera ou digite o código abaixo.",
   nameTitle: "Parear com o carro", nameHint: "Nome deste celular", pair: "Parear", waiting: "Aguardando alguém no carro tocar em Permitir…",
   denied: "O carro recusou este celular.", badCode: "Código vencido ou já usado. Gere outro no carro.", timeout: "Ninguém respondeu no carro.",
-  media: "Mídia", climate: "Clima", carMode: "Modo do carro", autonomy: "Autonomia", nav: "Navegação", assist: "Assistência", weather: "Tempo", consumption: "Consumo", noSamples: "Ainda sem amostras: o gráfico se preenche conforme você dirige",
+  media: "Mídia", climate: "Clima", carMode: "Modo do carro", autonomy: "Autonomia", nav: "Navegação", assist: "Assistência", weather: "Tempo",
   nothing: "Nada tocando", driver: "Motorista", passenger: "Passageiro", fan: "Ventilação", outside: "Externa",
   power: "Ligar", ac: "A/C", auto: "Auto", recirc: "Recircular", sync: "Sincronizar",
   regen: "Regeneração", low: "Baixa", medium: "Média", high: "Alta", battery: "Bateria", initial: "Inicial", smart: "Inteligente", forced: "Forçado",
@@ -31,7 +31,7 @@ const T = lang === "pt" ? {
   howPair: "En el auto: QuickSettings → Settings → Phones → Add phone. Escanea el QR con la cámara o escribe el código abajo.",
   nameTitle: "Vincular con el auto", nameHint: "Nombre de este celular", pair: "Vincular", waiting: "Esperando a que alguien en el auto toque Allow…",
   denied: "El auto rechazó este celular.", badCode: "El código venció o ya se usó. Genera otro en el auto.", timeout: "Nadie respondió en el auto.",
-  media: "Medios", climate: "Climatización", carMode: "Modo del auto", autonomy: "Autonomía", nav: "Navegación", assist: "Asistencia", weather: "Clima", consumption: "Consumo", noSamples: "Aún no hay muestras: el gráfico se llena a medida que conduces",
+  media: "Medios", climate: "Climatización", carMode: "Modo del auto", autonomy: "Autonomía", nav: "Navegación", assist: "Asistencia", weather: "Clima",
   nothing: "No se reproduce nada", driver: "Conductor", passenger: "Pasajero", fan: "Ventilador", outside: "Exterior",
   power: "Encender", ac: "A/C", auto: "Auto", recirc: "Recircular", sync: "Sincronizar",
   regen: "Regeneración", low: "Baja", medium: "Media", high: "Alta", battery: "Batería", initial: "Inicial", smart: "Inteligente", forced: "Forzado",
@@ -50,7 +50,7 @@ const T = lang === "pt" ? {
   howPair: "Sur la voiture : QuickSettings → Paramètres → Téléphones → Ajouter un téléphone. Scannez le QR code avec l’appareil photo ou saisissez le code ci-dessous.",
   nameTitle: "Associer à la voiture", nameHint: "Nom de ce téléphone", pair: "Associer", waiting: "En attente que quelqu’un dans la voiture appuie sur Autoriser…",
   denied: "La voiture a refusé ce téléphone.", badCode: "Le code a expiré ou a déjà servi. Générez-en un autre sur la voiture.", timeout: "Personne n’a répondu dans la voiture.",
-  media: "Multimédia", climate: "Climatisation", carMode: "Mode de la voiture", autonomy: "Autonomie", nav: "Navigation", assist: "Aides", weather: "Météo", consumption: "Consommation", noSamples: "Pas encore de mesures : le graphique se remplit à mesure que vous roulez",
+  media: "Multimédia", climate: "Climatisation", carMode: "Mode de la voiture", autonomy: "Autonomie", nav: "Navigation", assist: "Aides", weather: "Météo",
   nothing: "Aucune lecture", driver: "Conducteur", passenger: "Passager", fan: "Ventilation", outside: "Extérieur",
   power: "Marche", ac: "A/C", auto: "Auto", recirc: "Recyclage", sync: "Synchroniser",
   regen: "Régénération", low: "Faible", medium: "Moyenne", high: "Forte", battery: "Batterie", initial: "Initial", smart: "Intelligent", forced: "Forcé",
@@ -69,7 +69,7 @@ const T = lang === "pt" ? {
   howPair: "On the car: QuickSettings → Settings → Phones → Add phone. Scan the QR code with the camera, or type the code below.",
   nameTitle: "Pair with the car", nameHint: "This phone's name", pair: "Pair", waiting: "Waiting for someone in the car to tap Allow…",
   denied: "The car refused this phone.", badCode: "The code expired or was used. Make a new one on the car.", timeout: "Nobody answered in the car.",
-  media: "Media", climate: "Climate", carMode: "Car mode", autonomy: "Range", nav: "Navigation", assist: "Assist", weather: "Weather", consumption: "Consumption", noSamples: "No samples yet: the chart fills in as you drive",
+  media: "Media", climate: "Climate", carMode: "Car mode", autonomy: "Range", nav: "Navigation", assist: "Assist", weather: "Weather",
   nothing: "Nothing playing", driver: "Driver", passenger: "Passenger", fan: "Fan", outside: "Outside",
   power: "Power", ac: "A/C", auto: "Auto", recirc: "Recirculate", sync: "Sync",
   regen: "Regeneration", low: "Low", medium: "Medium", high: "High", battery: "Battery", initial: "Initial", smart: "Smart", forced: "Forced",
@@ -94,8 +94,6 @@ const BASE = location.pathname.replace(/[^/]*$/, "");
 const viaRelay = BASE.startsWith("/c/");
 let token = store.get();
 let state = null, lastOk = 0, timer = null, busyUntil = 0, armed = null, notice = {}, carOffline = null;
-// The consumption chart's data: its own request, once a minute, only while the card is in the layout.
-let cons = null, consAt = 0;
 const local = {}; // targets of taps not yet reflected by the car: key -> {value, at}
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -165,10 +163,6 @@ async function poll() {
   try {
     const r = await api("/api/state");
     if (r.status === 200) { state = r.json; lastOk = Date.now(); carOffline = null; }
-    if (r.status === 200 && ((state.layout || {}).open || []).includes("CONSUMPTION") && Date.now() - consAt > 60000) {
-      consAt = Date.now();
-      api("/api/consumption").then(c => { if (c.status === 200) { cons = c.json; render(); } }).catch(() => {});
-    }
     else if (r.json && r.json.blocked === "CAR_OFFLINE") carOffline = r.json.lastSeenMs || 0;
   } catch (e) {
     if (!token) return;
@@ -198,8 +192,8 @@ function render(force) {
   if ((!force && Date.now() < busyUntil) || (el && el.tagName === "INPUT")) return;
   main.className = online && state.connected !== false ? "" : "offline";
   document.body.classList.toggle("ready", true);
-  const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather, CONSUMPTION: consumption };
-  const order = (state.layout && state.layout.open) || Object.keys(cards).filter(k => k !== "CONSUMPTION");
+  const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather };
+  const order = (state.layout && state.layout.open) || Object.keys(cards);
   main.innerHTML = order.filter(k => cards[k]).map(k => cards[k]()).join("");
 }
 
@@ -216,6 +210,7 @@ const ICONS = {
   Pin: "M12 21s-7-6.5-7-11a7 7 0 0 1 14 0c0 4.5-7 11-7 11zM14.5 10a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0",
   Battery: "M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM21 10v4",
   BatteryBolt: "M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM21 10v4 M11 9l-2 3h3l-2 3",
+  BatteryUpright: "M10 2.5h4M8.5 4.5h7a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z",
   Fuel: "M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3M7 8h4",
   Wind: "M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7",
   Thermometer: "M14 14.76V3.5a2 2 0 0 0-4 0v11.26a4 4 0 1 0 4 0zM12 10v5.5",
@@ -233,6 +228,9 @@ const ICONS = {
 };
 const ic = (name, size = 22, filled = false, stroke = 2) => `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" ${filled
   ? 'fill="currentColor"' : `fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round"`}><path d="${ICONS[name]}"/></svg>`;
+// Forced battery mode: the upright battery with the hold target written inside (ui/Tiles.kt BatteryModeIcon).
+const forcedIcon = (hold, size) => `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.BatteryUpright}"/>${hold == null ? "" :
+  `<g fill="currentColor" stroke="none" font-weight="700" text-anchor="middle"><text x="12" y="13.6" font-size="${hold >= 100 ? 4.8 : 6.4}">${esc(hold)}</text><text x="12" y="18.6" font-size="4">%</text></g>`}</svg>`;
 
 // Night Glass colours (ui/Theme.kt).
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -344,14 +342,14 @@ function carMode() {
   const e = (state.car || {}).energy || {};
   const modeLabel = { INITIAL: T.initial, SMART: T.smart, FORCED: T.forced }[e.batteryMode] || "--";
   const regenLabel = { LOW: T.low, MEDIUM: T.medium, HIGH: T.high }[e.regen] || "--";
-  const modeIcon = { INITIAL: "MarkerBolt", SMART: "Bulb", FORCED: "BatteryBolt" }[e.batteryMode] || "Battery";
+  const modeIcon = { INITIAL: "MarkerBolt", SMART: "Bulb", FORCED: "BatteryUpright" }[e.batteryMode] || "Battery";
   const cycle = (title, value, symbol, cmd, args) =>
     btn(`<span class="label">${esc(title)}</span><span class="sym">${symbol}</span><span class="val">${esc(value)}</span>`, cmd, args, "cycle", `${title}: ${value}`);
   const forced = e.batteryMode === "FORCED";
   const hold = shown("hold", e.holdTarget);
   return card("", `
     <div class="cycles">
-      ${cycle(T.battery, modeLabel, `<span class="mode">${ic(modeIcon, 64, false, 1.6)}</span>`, "energy.setBatteryMode", { mode: nextOf(["INITIAL", "SMART", "FORCED"], e.batteryMode) })}
+      ${cycle(T.battery, modeLabel, `<span class="mode">${forced ? forcedIcon(hold, 64) : ic(modeIcon, 64, false, 1.6)}</span>`, "energy.setBatteryMode", { mode: nextOf(["INITIAL", "SMART", "FORCED"], e.batteryMode) })}
       ${cycle(T.regen, regenLabel, regenDial(e.regen, 70), "energy.setRegen", { level: nextOf(["LOW", "MEDIUM", "HIGH"], e.regen) })}
     </div>
     <div class="hold${forced ? "" : " off"}"><div class="row spread"><span>${esc(T.hold)}</span><b>${hold ?? "--"}%</b></div>
@@ -367,42 +365,6 @@ function autonomy() {
     <div class="bar"><div style="width:${Math.min(100, Math.max(0, pct ?? 0))}%;background:${color}"></div></div></div>`;
   return card(T.autonomy, `<div class="big">${total || "--"}<small> km</small></div>
     ${line("BatteryBolt", T.electric, e.electricRangeKm, e.batterySoc, chargeColor(e.batterySoc))}${line("Fuel", T.fuel, e.fuelRangeKm, e.fuelPercent, "#F2B84B")}`);
-}
-
-// The drawer's consumption card: the range it carries (unless the range card is shown anyway) and
-// the chart. Above the zero line the battery (kWh, left) and electric consumption (kWh/100 km,
-// right); below it the fuel (L, left) and fuel economy (km/L, right).
-// shortcut: fixed window, one battery colour, no trend lines; add pan/zoom here if the phone needs them.
-function consumption() {
-  const range = ((state.layout || {}).open || []).includes("AUTONOMY") ? "" : autonomy();
-  const c = cons;
-  const chip = (v, unit, color) => `<span class="chip"><i style="background:${color}"></i><b>${v == null ? "--" : v.toFixed(1)}</b> ${unit}</span>`;
-  const right = `<div class="row">${chip(c && c.electricAvg, "kWh/100 km", "#BFDBFE")}${chip(c && c.economyAvg, "km/L", "#FFF1A8")}</div>`;
-  if (!c || c.levels.length < 2) return range + card(T.consumption, `<p class="soft">${esc(T.noSamples)}</p>`, "wide", right);
-  const W = 640, H = 280, L = 46, R = 600, TOP = 10, BOT = 256, MID = (TOP + BOT) / 2, span = Math.max(1, c.to - c.from);
-  const nice = v => { let u = 1; while (u * 10 < v) u *= 10; return [1, 2, 2.5, 5, 10].map(m => m * u).find(m => m >= v); };
-  const eMax = nice(Math.max(25, ...c.rates.map(r => r[1] || 0))), kMax = nice(Math.max(25, ...c.rates.map(r => r[2] || 0)));
-  const x = t => L + (t - c.from) / span * (R - L);
-  const up = (v, max) => MID - Math.min(1, Math.max(0, v / max)) * (MID - TOP), down = (v, max) => MID + Math.min(1, Math.max(0, v / max)) * (BOT - MID);
-  // One path per run of known values: a null breaks the line.
-  const path = (rows, i, y) => { let d = "", pen = false; rows.forEach(r => { if (r[i] == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(r[0]).toFixed(1)} ${y(r[i]).toFixed(1)}`; pen = true; }); return d; };
-  const area = (rows, i, y) => { const known = rows.filter(r => r[i] != null); return known.length < 2 ? "" : `M${x(known[0][0]).toFixed(1)} ${MID}${known.map(r => `L${x(r[0]).toFixed(1)} ${y(r[i]).toFixed(1)}`).join("")}L${x(known[known.length - 1][0]).toFixed(1)} ${MID}Z`; };
-  const line = (d, color, w) => d ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>` : "";
-  const n = v => Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);
-  const text = (s, tx, ty, color, anchor) => `<text x="${tx}" y="${ty}" fill="${color}" text-anchor="${anchor}" dominant-baseline="middle">${esc(s)}</text>`;
-  const when = t => new Date(t).toLocaleString([], span <= 864e5 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
-  const yB = v => up(v, c.batteryKwh), yF = v => down(v, c.fuelScale), yE = v => up(v, eMax), yK = v => down(v, kMax);
-  const svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T.consumption)}">
-    ${[TOP, (TOP + MID) / 2, (MID + BOT) / 2, BOT].map(y => `<line x1="${L}" x2="${R}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,0.08)"/>`).join("")}
-    <line x1="${L}" x2="${R}" y1="${MID}" y2="${MID}" stroke="rgba(255,255,255,0.2)"/>
-    <path d="${area(c.levels, 1, yB)}" fill="rgba(37,99,235,0.28)"/><path d="${area(c.levels, 2, yF)}" fill="rgba(161,98,7,0.28)"/>
-    ${line(path(c.levels, 1, yB), "#38BDF8", 2.5)}${line(path(c.levels, 2, yF), "#F2B84B", 2.5)}
-    ${line(path(c.rates, 1, yE), "#BFDBFE", 1.8)}${line(path(c.rates, 2, yK), "#FFF1A8", 1.8)}
-    ${text(n(c.batteryKwh) + " kWh", L - 6, TOP, "#38BDF8", "end")}${text("0", L - 6, MID, "#8A94A6", "end")}${text(n(c.fuelScale) + " L", L - 6, BOT, "#F2B84B", "end")}
-    ${text(n(eMax), R + 6, TOP, "#BFDBFE", "start")}${text(n(kMax), R + 6, BOT, "#FFF1A8", "start")}
-    ${text(when(c.from), L, H - 8, "#8A94A6", "start")}${text(when(c.to), R, H - 8, "#8A94A6", "end")}
-  </svg>`;
-  return range + card(T.consumption, svg, "wide", right);
 }
 
 function nav() {
