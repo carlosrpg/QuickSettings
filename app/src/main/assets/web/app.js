@@ -236,7 +236,12 @@ const forcedIcon = (hold, size) => `<svg class="ic" viewBox="0 0 24 24" width="$
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = hex(a), y = hex(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(",")})`; };
 /** The 16..30 °C diverging scale: cool blue, mid violet, warm orange. */
-const tempColor = c => { const t = Math.min(1, Math.max(0, ((c ?? 23) - 16) / 14)); return t < 0.5 ? mix("#2F6BFF", "#8A7BBF", t * 2) : mix("#8A7BBF", "#FF7A2E", (t - 0.5) * 2); };
+// 16..30 °C with the middle colour at the outside temperature (25 °C when unknown): blue at 16, orange at 30.
+const clampT = t => Math.min(30, Math.max(16, t));
+const tempColor = (c, outside) => {
+  const o = clampT(outside ?? 25), t = clampT(c ?? o);
+  return t < o ? mix("#2F6BFF", "#8A7BBF", (t - 16) / (o - 16)) : t > o ? mix("#8A7BBF", "#FF7A2E", (t - o) / (30 - o)) : "#8A7BBF";
+};
 const chargeColor = s => s == null ? "#9AA6B6" : s < 15 ? "#FF5A5F" : s < 30 ? "#FFB547" : "#3DDC97";
 const fmtTime = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const nextOf = (all, cur) => all[(all.indexOf(cur) + 1) % all.length];
@@ -310,7 +315,9 @@ function climate() {
     `<button class="cbtn${on ? " on" : ""}${icon ? "" : " text"}" data-cmd="climate.toggle" data-args='{"switch":"${name}"}' aria-pressed="${!!on}"><i class="dot"></i>${icon ? ic(icon, 22) : ""}<span>${esc(label)}</span></button>`;
   const temp = (key, label, value, applying, cmd) => {
     const v = shown(key, value, applying);
-    const fill = `linear-gradient(90deg, ${tempColor(16)}, ${tempColor(((v ?? 23) + 16) / 2)}, ${tempColor(v)})`;
+    // One stop per degree from the coldest setting, as on the car, so the end shows the chosen one.
+    const end = clampT(v ?? 16), stops = end > 16 ? Array.from({ length: end - 15 }, (_, i) => tempColor(16 + i, c.outsideTempC)) : [tempColor(v, c.outsideTempC), tempColor(v, c.outsideTempC)];
+    const fill = `linear-gradient(90deg, ${stops.join(", ")})`;
     return `${label ? `<div class="sublabel">${esc(label)}</div>` : ""}${slider({ key, value, applying, min: 16, max: 30, cmd, arg: "c", fill, icon: "Thermometer", unit: "°" })}`;
   };
   const split = c.sync === false;

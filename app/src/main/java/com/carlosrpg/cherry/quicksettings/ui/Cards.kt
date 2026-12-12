@@ -874,7 +874,7 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
             ClimateButton(ClimateSwitch.AUTO, car.autoClimate, null, stringResource(R.string.climate_auto), "AUTO", actions)
         }
         SeatAirflow(
-            shownTemp, shownFan, airOn = car.climateOn != false,
+            shownTemp, shownFan, car.outsideTempC, airOn = car.climateOn != false,
             description = stringResource(R.string.desc_climate, shownTemp?.toString() ?: "--", shownFan?.toString() ?: "--"),
             modifier = Modifier.weight(1f).fillMaxHeight(), animate = animate,
         )
@@ -887,7 +887,7 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
         HorizontalSlider(
             shownTemp, CabinTempSpec.MIN..CabinTempSpec.MAX, Icons.Thermometer,
             shownTemp?.let { "$it°" } ?: "--", stringResource(R.string.slider_temperature),
-            Brush.horizontalGradient(tempScale(shownTemp)),
+            Brush.horizontalGradient(tempScale(shownTemp, car.outsideTempC)),
             onChange = { temp = it },
             onFinished = { temp?.takeIf { it != car.cabinTempC }?.let(actions.car::setCabinTemp); temp = null },
             modifier = m,
@@ -909,8 +909,8 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
 }
 
 /** The temperature slider's fill: the scale walked from the coldest setting, so its end shows the chosen one. */
-private fun tempScale(temp: Int?): List<Color> =
-    temp?.let { t -> (CabinTempSpec.MIN..t).map { Qs.tempColor(it) } }?.takeIf { it.size > 1 } ?: List(2) { Qs.tempColor(temp) }
+private fun tempScale(temp: Int?, outside: Int?): List<Color> =
+    temp?.let { t -> (CabinTempSpec.MIN..t).map { Qs.tempColor(it, outside) } }?.takeIf { it.size > 1 } ?: List(2) { Qs.tempColor(temp, outside) }
 
 /** Width over height of the seat image. */
 private const val SEAT_ASPECT = 480f / 551f
@@ -923,9 +923,9 @@ private const val SEAT_ASPECT = 480f / 551f
  * The seat sits between the two: over the dial, under the curls.
  */
 @Composable
-private fun SeatAirflow(temp: Int?, fan: Int?, airOn: Boolean, description: String, modifier: Modifier = Modifier, animate: Boolean = true) {
+private fun SeatAirflow(temp: Int?, fan: Int?, outside: Int?, airOn: Boolean, description: String, modifier: Modifier = Modifier, animate: Boolean = true) {
     val level = fan?.takeIf { airOn && it in FanSpec.MIN..FanSpec.MAX } ?: 0
-    val colors = tempScale(temp)
+    val colors = tempScale(temp, outside)
     BoxWithConstraints(modifier.semantics { contentDescription = description }) {
         // The seat keeps its shape: as tall as the box allows, unless the box is too narrow for that.
         val seatHeight = minOf(maxHeight * 0.96f, maxWidth / SEAT_ASPECT)

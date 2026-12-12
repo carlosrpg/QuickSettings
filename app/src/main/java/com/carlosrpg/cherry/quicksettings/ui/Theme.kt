@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.jconfig.carbus.carinfo.CabinTempSpec
 
 /**
  * Left to right whatever the system says: right-hand-drive J7s run the head unit right to left,
@@ -76,10 +77,19 @@ object Qs {
         else -> Energy
     }
 
-    /** Temperature on the 16..30 °C diverging scale. */
-    fun tempColor(celsius: Int?): Color {
-        val t = (((celsius ?: 23) - 16) / 14f).coerceIn(0f, 1f)
-        return if (t < 0.5f) lerp(Cool, Mid, t * 2) else lerp(Mid, Warm, (t - 0.5f) * 2)
+    /**
+     * A set temperature's colour on the car's 16..30 °C range, read against the outside one ([outsideC], 25 °C when
+     * the car gives none, held within the range): the scale's middle at the outside temperature, blue at the lowest
+     * setting and orange at the highest, so each setting has a colour of its own.
+     */
+    fun tempColor(celsius: Int?, outsideC: Int?): Color {
+        val outside = (outsideC ?: 25).coerceIn(CabinTempSpec.MIN, CabinTempSpec.MAX)
+        val c = (celsius ?: outside).coerceIn(CabinTempSpec.MIN, CabinTempSpec.MAX)
+        return when {
+            c < outside -> lerp(Cool, Mid, (c - CabinTempSpec.MIN) / (outside - CabinTempSpec.MIN).toFloat())
+            c > outside -> lerp(Mid, Warm, (c - outside) / (CabinTempSpec.MAX - outside).toFloat())
+            else -> Mid
+        }
     }
 
     val TempGradient = Brush.verticalGradient(listOf(Warm, Mid, Cool))

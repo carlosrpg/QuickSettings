@@ -368,7 +368,7 @@ private fun SemiDrawer(
             val hudHeightPx = with(density) { HUD_HEIGHT.toPx() }
             val y = (anchorY - drawerTop - hudHeightPx / 2).coerceIn(0f, maxOf(0f, drawerHeight - hudHeightPx))
             Box(Modifier.height(with(density) { drawerHeight.toDp() })) {
-                GuideHud(current, Modifier.offset { IntOffset(0, y.roundToInt()) })
+                GuideHud(current, car.outsideTempC, Modifier.offset { IntOffset(0, y.roundToInt()) })
             }
         }
     }
@@ -544,7 +544,7 @@ private fun SemiTile(
 }
 
 @Composable
-private fun GuideHud(hud: Hud, modifier: Modifier = Modifier) {
+private fun GuideHud(hud: Hud, outside: Int?, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(28.dp)
     Box(
         modifier.width(300.dp).height(HUD_HEIGHT).clip(shape).background(Qs.GlassOpen)
@@ -553,10 +553,10 @@ private fun GuideHud(hud: Hud, modifier: Modifier = Modifier) {
     ) {
         when (hud) {
             is Hud.Climate -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ClimateQuadrant(hud.temp, hud.fan, QuadrantStyle.Guide, Modifier.clip(RoundedCornerShape(18.dp)))
+                ClimateQuadrant(hud.temp, hud.fan, outside, QuadrantStyle.Guide, Modifier.clip(RoundedCornerShape(18.dp)))
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        QsIcon(Icons.Thermometer, Qs.tempColor(hud.temp), 18.dp)
+                        QsIcon(Icons.Thermometer, Qs.tempColor(hud.temp, outside), 18.dp)
                         QsText("${hud.temp}°", 22.sp, weight = FontWeight.Bold)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

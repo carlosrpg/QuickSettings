@@ -353,12 +353,10 @@
     <string name="agent_overlay_hint">Mientras hablas con el asistente, un panel arriba a la izquierda muestra lo que oyó y lo que está haciendo, con un botón que termina la conversación.</string>
     <string name="agent_overlay_close">Terminar la conversación</string>
     <string name="agent_wake">Frase de activación</string>
-    <string name="agent_wake_hint">Di “Jarvis” y lo que quieres de una vez, sin pausa. La frase se detecta en el propio auto y no se envía nada hasta oírla; la música sigue sonando hasta entonces. Un modelo de voz (unos 40 MB) se descarga una vez.</string>
-    <string name="agent_wake_phrases" translatable="false">jarvis</string>
-    <!-- When the voice model lacks the name. -->
-    <string name="agent_wake_fallback" translatable="false">hola coche|hola carro</string>
+    <string name="agent_wake_hint">Di “Asistente” y lo que quieres de una vez, sin pausa. La frase se detecta en el propio auto y no se envía nada hasta oírla; la música sigue sonando hasta entonces. Un modelo de voz (unos 40 MB) se descarga una vez.</string>
+    <string name="agent_wake_phrases" translatable="false">asistente</string>
     <string name="agent_wake_custom">Tu propia frase de activación</string>
-    <string name="agent_wake_custom_hint">Vacío = “Jarvis” (o “Hola Coche” si el modelo de voz no conoce el nombre). Usa palabras corrientes del idioma del sistema (un nombre inventado no se reconoce); dos palabras o más funcionan mejor. Varias frases: sepáralas con comas.</string>
+    <string name="agent_wake_custom_hint">Vacío = “Asistente”. Usa palabras corrientes del idioma del sistema (un nombre inventado no se reconoce); dos palabras o más funcionan mejor. Varias frases: sepáralas con comas.</string>
     <string name="agent_wake_unknown">No están en el modelo de voz: %1$s. Usa palabras corrientes; hasta entonces vale la frase habitual.</string>
     <string name="agent_wake_downloading">Descargando el modelo de voz… %1$d%%</string>
     <string name="agent_wake_failed">La frase de activación no funciona: %1$s</string>

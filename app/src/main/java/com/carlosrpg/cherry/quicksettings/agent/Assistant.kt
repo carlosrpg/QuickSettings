@@ -302,7 +302,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
-    /** Each wake phrase followed by each cancel word ("olá carro cancelar"); null when they cannot be listened for. */
+    /** Each wake phrase followed by each cancel word ("assistente cancelar"); null when they cannot be listened for. */
     private suspend fun cancelPhrases(): List<String>? {
         val model = WakeWord.readyModel(context) ?: return null
         if (!micGranted()) return null
