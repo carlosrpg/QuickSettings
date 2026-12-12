@@ -5,7 +5,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER }
+enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, TRIPS }
+
+/** Still being tried on the car: marked as such in the settings, the drawer and the phone page. */
+val WidgetType.experimental: Boolean get() = this == WidgetType.TRIPS
 
 enum class Side { LEFT, RIGHT }
 
@@ -81,7 +84,8 @@ const val DEFAULT_TOP_BAR_START_DP = 230
 const val DEFAULT_TOP_BAR_END_DP = 340
 const val DEFAULT_TOP_BAR_TEXT_SCALE = 1.25f
 
-val DEFAULT_SEMI = WidgetType.entries.toList()
+/** Trips need the open drawer's room: off the half drawer unless picked. */
+val DEFAULT_SEMI = WidgetType.entries.filter { it != WidgetType.TRIPS }
 
 /** [shown] followed by every widget it leaves out: the list order before any was saved. */
 fun withHidden(shown: List<WidgetType>): List<WidgetType> = shown + WidgetType.entries.filter { it !in shown }
@@ -96,6 +100,9 @@ fun addWeatherBesideRange(list: List<WidgetType>): List<WidgetType> {
     return list.toMutableList().apply { add(at + 1, WidgetType.WEATHER) }
 }
 
+/** A layout saved before the trips card: it goes at the end, where its two columns fit. Unchanged when it has trips. */
+fun addTrips(list: List<WidgetType>): List<WidgetType> = if (WidgetType.TRIPS in list) list else list + WidgetType.TRIPS
+
 /** Android Auto's receiver and the CarPlay app on the J7 head unit. */
 val DEFAULT_HIDDEN_APPS = setOf("com.google.android.projection.sink", "com.desaysv.vehicle.carplayapp")
 
@@ -103,6 +110,7 @@ val DEFAULT_HIDDEN_APPS = setOf("com.google.android.projection.sink", "com.desay
 val DEFAULT_OPEN = listOf(
     WidgetType.MEDIA, WidgetType.NAVIGATION, WidgetType.ASSIST,
     WidgetType.CLIMATE, WidgetType.CAR_MODE, WidgetType.AUTONOMY, WidgetType.WEATHER,
+    WidgetType.TRIPS,
 )
 
 class SettingsStore(context: Context) {
@@ -147,6 +155,7 @@ class SettingsStore(context: Context) {
         val savedOpenOrder = decode(prefs.getString(KEY_OPEN_ORDER, null))
         val open = (decode(prefs.getString(KEY_OPEN, null)) ?: DEFAULT_OPEN)
             .let { if (savedOpenOrder != null && WidgetType.WEATHER !in savedOpenOrder) addWeatherBesideRange(it) else it }
+            .let { if (savedOpenOrder != null && WidgetType.TRIPS !in savedOpenOrder) addTrips(it) else it }
         return QsConfig(
             side = prefs.getString(KEY_SIDE, null)?.let { runCatching { Side.valueOf(it) }.getOrNull() }
                 ?: Side.LEFT,
@@ -170,7 +179,7 @@ class SettingsStore(context: Context) {
             topBarHiddenApps = prefs.getStringSet(KEY_TOP_BAR_HIDDEN, null)?.toSet() ?: DEFAULT_HIDDEN_APPS,
             // A saved order may predate a widget; withHidden appends whatever it lacks.
             semiOrder = withHidden(decode(prefs.getString(KEY_SEMI_ORDER, null)) ?: semi),
-            openOrder = withHidden(savedOpenOrder?.let(::addWeatherBesideRange) ?: open),
+            openOrder = withHidden(savedOpenOrder?.let(::addWeatherBesideRange)?.let(::addTrips) ?: open),
             navApp = prefs.getString(KEY_NAV_APP, null),
             topBarStartDp = prefs.getInt(KEY_TOP_BAR_START, DEFAULT_TOP_BAR_START_DP),
             topBarEndDp = prefs.getInt(KEY_TOP_BAR_END, DEFAULT_TOP_BAR_END_DP),

@@ -62,6 +62,8 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
                     navAppLabel = NavStore.navPackage(context)?.let { AppInfo.label(context, it) },
                     navOnCluster = app.cluster.onCluster.value != null,
                     weather = app.weather.state.value,
+                    liveTrip = app.trips.live.value,
+                    tripsVersion = tripsVersion(app.trips.store.trips.value),
                 ),
                 images,
             )
@@ -70,6 +72,11 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         override suspend fun command(action: String, args: JSONObject, remote: Boolean) = commands.run(action, args, remote)
 
         override fun image(key: String) = images.png(key)
+
+        override fun trips() = phoneTripsJson(
+            app.trips.store.trips.value, app.trips.store.settings.value,
+            runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).currencyCode }.getOrNull(),
+        )
     }
 
     val api = PhoneApi(

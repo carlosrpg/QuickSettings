@@ -97,6 +97,7 @@ import java.text.DateFormat
 import java.util.Date
 import com.carlosrpg.cherry.quicksettings.ui.ArtPlaceholder
 import com.carlosrpg.cherry.quicksettings.ui.CardLabel
+import com.carlosrpg.cherry.quicksettings.ui.ExperimentalTag
 import com.carlosrpg.cherry.quicksettings.ui.GlassButton
 import com.carlosrpg.cherry.quicksettings.ui.Icons
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
@@ -1312,7 +1313,10 @@ class SettingsActivity : ComponentActivity() {
                         ) { QsIcon(Icons.Drag, if (on) Qs.Muted else Color(0x336B7686), 22.dp, strokeWidth = 3f) }
                         WidgetBadge(type, on)
                         Column(Modifier.weight(1f)) {
-                            QsText(title, 16.sp, if (on) Qs.Text else Qs.Muted, FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QsText(title, 16.sp, if (on) Qs.Text else Qs.Muted, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
+                                if (type.experimental) ExperimentalTag()
+                            }
                             QsText(stringResource(type.subtitleRes()), 13.sp, Qs.Muted)
                         }
                         Toggle(on, stringResource(R.string.show_widget, title)) {
@@ -1336,6 +1340,7 @@ class SettingsActivity : ComponentActivity() {
             WidgetType.NAVIGATION -> Triple<Any, String?, Color>(Qs.Route.copy(alpha = 0.18f), Icons.TurnRight, Qs.Route)
             WidgetType.ASSIST -> Triple<Any, String?, Color>(Qs.Energy.copy(alpha = 0.18f), Icons.AutoHold, Qs.Energy)
             WidgetType.WEATHER -> Triple<Any, String?, Color>(Qs.Fuel.copy(alpha = 0.18f), Icons.Sun, Qs.Fuel)
+            WidgetType.TRIPS -> Triple<Any, String?, Color>(Qs.Route.copy(alpha = 0.18f), Icons.Trip, Qs.Route)
         }
         val bg = when (background) {
             is Brush -> Modifier.background(background)
@@ -1408,6 +1413,7 @@ fun WidgetType.titleRes(): Int = when (this) {
     WidgetType.NAVIGATION -> R.string.widget_navigation
     WidgetType.ASSIST -> R.string.widget_assist
     WidgetType.WEATHER -> R.string.widget_weather
+    WidgetType.TRIPS -> R.string.widget_trips
 }
 
 @StringRes
@@ -1419,6 +1425,7 @@ fun WidgetType.subtitleRes(): Int = when (this) {
     WidgetType.NAVIGATION -> R.string.widget_navigation_sub
     WidgetType.ASSIST -> R.string.widget_assist_sub
     WidgetType.WEATHER -> R.string.widget_weather_sub
+    WidgetType.TRIPS -> R.string.widget_trips_sub
 }
 
 /** Google AI Studio's page where a Gemini API key is created. */

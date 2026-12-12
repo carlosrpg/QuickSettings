@@ -16,6 +16,8 @@ import app.jconfig.carbus.carinfo.HudIds
 import app.jconfig.carbus.carinfo.NewEnergyIds
 import app.jconfig.carbus.carinfo.OutsideTempSpec
 import app.jconfig.carbus.carinfo.RangeCodec
+import app.jconfig.carbus.carinfo.ReadOnlyCounters
+import com.carlosrpg.cherry.quicksettings.trip.TripReading
 import app.jconfig.carbus.carinfo.RegenLevel
 import app.jconfig.carbus.carinfo.TelemetryIds
 import app.jconfig.carbus.carinfo.VDEventCarInfo
@@ -430,6 +432,37 @@ class CarRepository(
                 } catch (e: LinkageError) {
                     "UNAVAILABLE"
                 }
+            }
+        }
+    }
+
+    /**
+     * What the trip recorder needs, read in one go between other bus calls; null while the car's
+     * service is not bound (every value would read 0). Only reads.
+     */
+    suspend fun readTrip(timeMs: Long): TripReading? = withContext(Dispatchers.IO) {
+        if (!bus.isServiceConnected()) return@withContext null
+        mutex.withLock {
+            try {
+                fun int(module: Int, id: Int): Int? = bus.getItemValueOrNull(module, id)
+                TripReading(
+                    timeMs = timeMs,
+                    ignitionOn = int(READONLY, AssistIds.ITEM_POWER_MODE)?.let(AssistIds::ignitionOn),
+                    speedKmh = int(READONLY, TelemetryIds.ITEM_CAR_SPEED),
+                    odometerKm = ReadOnlyCounters.odometerKm(bus),
+                    runKm = ReadOnlyCounters.distanceAfterRunningKm(bus),
+                    runKwhPer100 = ReadOnlyCounters.powerAfterRunning(bus),
+                    fuelUsedL = ReadOnlyCounters.fuelL(bus),
+                    soc = int(ENERGY, TelemetryIds.ITEM_BATTERY_SOC)?.takeIf { it in 0..100 },
+                    fuelPct = RangeCodec.fuelPercent(
+                        bus.getItemValues(READONLY, TelemetryIds.ITEM_FUEL_PERCENT),
+                        int(READONLY, TelemetryIds.ITEM_FUEL_PERCENT),
+                    ),
+                    // 1 = engine running (unverified on the car); anything else read counts as off.
+                    engineOn = int(READONLY, TelemetryIds.ITEM_ENGINE_STATE)?.let { it == 1 },
+                )
+            } catch (e: LinkageError) {
+                null
             }
         }
     }

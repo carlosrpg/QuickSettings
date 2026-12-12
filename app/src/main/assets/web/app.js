@@ -21,6 +21,7 @@ const T = lang === "pt" ? {
   aeb: "Frenagem de emergência", autoHold: "Auto hold", lane: "Prevenção de saída de faixa", fcw: "Alerta de colisão",
   on: "Ligado", off: "Desligado", near: "Perto", standard: "Padrão", far: "Longe", confirmOff: "Toque de novo para desligar",
   mediaVol: "Volume da mídia", navVol: "Voz da navegação", mute: "Mudo",
+  experimental: "Experimental", trips: "Viagens", recording: "Gravando", parked: "Estacionado", noTrips: "Nenhuma viagem gravada ainda", unknownPlace: "Local desconhecido", batteryUsed: "Bateria %s% usada", batteryGained: "Bateria +%s%", tankUsed: "Tanque %s% usado", kmElectric: "%s elétricos", kmEngine: "%s com o motor", duration: "Duração", driving: "Condução", avgSpeed: "Média", topSpeed: "Máxima", sample: "EXEMPLO",
   blocked: { IGNITION_OFF: "Ligue a ignição", TOO_FAST: "Só abaixo de 10 km/h", UNAVAILABLE: "Indisponível agora", NOT_SPLIT: "Zonas sincronizadas",
     NOT_CONNECTED: "Carro sem dados", REMOTE_DISABLED: "Só no Wi-Fi do carro", RATE_LIMIT: "Devagar", BAD_ARGS: "Valor inválido" },
 } : lang === "es" ? {
@@ -40,6 +41,7 @@ const T = lang === "pt" ? {
   aeb: "Frenado de emergencia", autoHold: "Auto hold", lane: "Prevención de salida de carril", fcw: "Alerta de colisión",
   on: "Activado", off: "Desactivado", near: "Cerca", standard: "Estándar", far: "Lejos", confirmOff: "Toca de nuevo para desactivar",
   mediaVol: "Volumen de medios", navVol: "Voz de navegación", mute: "Silencio",
+  experimental: "Experimental", trips: "Viajes", recording: "Grabando", parked: "Estacionado", noTrips: "Aún no hay viajes grabados", unknownPlace: "Lugar desconocido", batteryUsed: "Batería %s% usada", batteryGained: "Batería +%s%", tankUsed: "Depósito %s% usado", kmElectric: "%s eléctricos", kmEngine: "%s con el motor", duration: "Duración", driving: "Conducción", avgSpeed: "Media", topSpeed: "Máxima", sample: "EJEMPLO",
   blocked: { IGNITION_OFF: "Activa el encendido", TOO_FAST: "Solo por debajo de 10 km/h", UNAVAILABLE: "No disponible ahora", NOT_SPLIT: "Zonas sincronizadas",
     NOT_CONNECTED: "Sin datos del auto", REMOTE_DISABLED: "Solo en el Wi-Fi del auto", RATE_LIMIT: "Más despacio", BAD_ARGS: "Valor no válido" },
 } : lang === "fr" ? {
@@ -59,6 +61,7 @@ const T = lang === "pt" ? {
   aeb: "Freinage d’urgence", autoHold: "Auto hold", lane: "Prévention de sortie de voie", fcw: "Alerte de collision",
   on: "Activé", off: "Désactivé", near: "Proche", standard: "Standard", far: "Loin", confirmOff: "Appuyez encore pour désactiver",
   mediaVol: "Volume multimédia", navVol: "Voix de navigation", mute: "Muet",
+  experimental: "Expérimental", trips: "Trajets", recording: "Enregistrement", parked: "Stationné", noTrips: "Aucun trajet enregistré pour l’instant", unknownPlace: "Lieu inconnu", batteryUsed: "Batterie %s% utilisée", batteryGained: "Batterie +%s%", tankUsed: "Réservoir %s% utilisé", kmElectric: "%s électriques", kmEngine: "%s au moteur", duration: "Durée", driving: "Conduite", avgSpeed: "Moyenne", topSpeed: "Max", sample: "EXEMPLE",
   blocked: { IGNITION_OFF: "Mettez le contact", TOO_FAST: "Seulement sous 10 km/h", UNAVAILABLE: "Indisponible pour l’instant", NOT_SPLIT: "Zones synchronisées",
     NOT_CONNECTED: "Pas de données de la voiture", REMOTE_DISABLED: "Seulement sur le Wi-Fi de la voiture", RATE_LIMIT: "Moins vite", BAD_ARGS: "Valeur non valide" },
 } : {
@@ -78,6 +81,7 @@ const T = lang === "pt" ? {
   aeb: "Emergency braking", autoHold: "Auto hold", lane: "Lane departure prevention", fcw: "Collision warning",
   on: "On", off: "Off", near: "Near", standard: "Standard", far: "Far", confirmOff: "Tap again to switch off",
   mediaVol: "Media volume", navVol: "Navigation voice", mute: "Mute",
+  experimental: "Experimental", trips: "Trips", recording: "Recording", parked: "Parked", noTrips: "No trips recorded yet", unknownPlace: "Unknown place", batteryUsed: "Battery %s% used", batteryGained: "Battery +%s%", tankUsed: "Tank %s% used", kmElectric: "%s electric", kmEngine: "%s on the engine", duration: "Duration", driving: "Driving", avgSpeed: "Average", topSpeed: "Top", sample: "SAMPLE",
   blocked: { IGNITION_OFF: "Turn the ignition on", TOO_FAST: "Only below 10 km/h", UNAVAILABLE: "Not available now", NOT_SPLIT: "Zones are synced",
     NOT_CONNECTED: "No car data", REMOTE_DISABLED: "Only on the car's Wi-Fi", RATE_LIMIT: "Slow down", BAD_ARGS: "Invalid value" },
 };
@@ -94,6 +98,7 @@ const BASE = location.pathname.replace(/[^/]*$/, "");
 const viaRelay = BASE.startsWith("/c/");
 let token = store.get();
 let state = null, lastOk = 0, timer = null, busyUntil = 0, armed = null, notice = {}, carOffline = null;
+let trips = null, tripsVersion = null; // GET /api/trips, fetched again when the state's tripsVersion changes
 const local = {}; // targets of taps not yet reflected by the car: key -> {value, at}
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -162,13 +167,23 @@ async function poll() {
   clearTimeout(timer);
   try {
     const r = await api("/api/state");
-    if (r.status === 200) { state = r.json; lastOk = Date.now(); carOffline = null; }
+    if (r.status === 200) { state = r.json; lastOk = Date.now(); carOffline = null; loadTrips(); }
     else if (r.json && r.json.blocked === "CAR_OFFLINE") carOffline = r.json.lastSeenMs || 0;
   } catch (e) {
     if (!token) return;
   }
   render();
   if (!document.hidden) timer = setTimeout(poll, 2000);
+}
+
+async function loadTrips() {
+  const v = state.tripsVersion;
+  if (v == null || v === tripsVersion || !((state.layout && state.layout.open) || []).includes("TRIPS")) return;
+  tripsVersion = v;
+  try {
+    const r = await api("/api/trips");
+    if (r.status === 200) { trips = r.json; render(true); } else tripsVersion = null;
+  } catch (e) { tripsVersion = null; }
 }
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && token) start(); else stop(); });
@@ -192,9 +207,14 @@ function render(force) {
   if ((!force && Date.now() < busyUntil) || (el && el.tagName === "INPUT")) return;
   main.className = online && state.connected !== false ? "" : "offline";
   document.body.classList.toggle("ready", true);
-  const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather };
+  const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather, TRIPS: tripsCard };
   const order = (state.layout && state.layout.open) || Object.keys(cards);
+  // The trips strip keeps its place across redraws; the first time it opens on the newest trip, at the right.
+  const strip = main.querySelector(".strip");
+  const scroll = strip ? strip.scrollLeft : null;
   main.innerHTML = order.filter(k => cards[k]).map(k => cards[k]()).join("");
+  const next = main.querySelector(".strip");
+  if (next) next.scrollLeft = scroll ?? next.scrollWidth;
 }
 
 // The drawer's icons: the same 24×24 paths and 2 px round stroke as on the car (ui/Theme.kt).
@@ -410,6 +430,68 @@ function weather() {
   const days = (w.daily || []).slice(0, 5).map(d => `<div><span class="muted">${esc(d.date.slice(8))}/${esc(d.date.slice(5, 7))}</span><b>${d.maxC}°</b><span class="muted">${d.minC}°</span></div>`).join("");
   return card(w.place || T.weather, `<div class="row gap"><span class="sun">${ic("Sun", 44)}</span><div class="big">${w.tempC}°</div></div><div class="days">${days}</div>`);
 }
+
+// Trips: one card per trip in a strip that swipes sideways, oldest on the left, as the car's deck.
+const loc = navigator.language || "en";
+const num = (v, d) => v == null ? "—" : Number(v).toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
+const km = v => `${num(v, 1)} km`;
+const hm = ms => { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}min`; };
+
+/** The route drawn to fit: north up, longitude squeezed by latitude, start green and end red. */
+function routeSvg(path) {
+  if (!path || path.length < 2) return `<div class="route none">${esc(T.noRoute)}</div>`;
+  const k = Math.cos(path[0][0] * Math.PI / 180);
+  const pts = path.map(([la, lo]) => [lo * k, -la]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const w = 320, h = 130, pad = 12;
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const s = Math.min((w - 2 * pad) / Math.max(1e-9, Math.max(...xs) - minX), (h - 2 * pad) / Math.max(1e-9, Math.max(...ys) - minY));
+  const ox = (w - (Math.max(...xs) - minX) * s) / 2, oy = (h - (Math.max(...ys) - minY) * s) / 2;
+  const xy = pts.map(([x, y]) => [(ox + (x - minX) * s).toFixed(1), (oy + (y - minY) * s).toFixed(1)]);
+  const [a, b] = [xy[0], xy[xy.length - 1]];
+  return `<svg class="route" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <polyline points="${xy.map(p => p.join(",")).join(" ")}" fill="none" stroke="#4DA3FF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${a[0]}" cy="${a[1]}" r="6" fill="#3DDC97"/><circle cx="${b[0]}" cy="${b[1]}" r="6" fill="#FF5A5F"/></svg>`;
+}
+
+/** Electricity or fuel: consumption large in its colour, what was spent, the share of battery or tank, the km on it. */
+function sourceRow(color, value, unit, spent, pct, caption) {
+  return `<div class="source" style="--c:${color}"><div class="row"><b class="val">${esc(value)}</b><span class="muted">${esc(unit)}</span><span class="grow"></span><b>${esc(spent ?? "")}</b></div>
+    <div class="bar thin"><div style="width:${Math.min(100, Math.max(0, pct ?? 0))}%;background:${color}"></div></div>
+    ${caption ? `<div class="muted small">${esc(caption)}</div>` : ""}</div>`;
+}
+
+function tripSlide(t, currency) {
+  const est = t.energyEstimated ? "≈ " : "";
+  const when = new Date(t.startMs).toLocaleString(loc, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const battery = t.batteryUsedPct == null ? null : t.batteryUsedPct >= 0 ? T.batteryUsed.replace("%s", t.batteryUsedPct) : T.batteryGained.replace("%s", -t.batteryUsedPct);
+  const tank = t.tankUsedPct == null || t.tankUsedPct < 0 ? null : T.tankUsed.replace("%s", t.tankUsedPct);
+  const elec = [battery, t.electricKm == null ? null : T.kmElectric.replace("%s", km(t.electricKm))].filter(Boolean).join(" · ");
+  const fuel = [tank, t.engineKm == null ? null : T.kmEngine.replace("%s", km(t.engineKm))].filter(Boolean).join(" · ");
+  const cost = t.cost == null ? "" : `<span class="muted">${esc(currency ? t.cost.toLocaleString(loc, { style: "currency", currency }) : num(t.cost, 2))}</span>`;
+  const fig = (label, value) => `<div><span class="muted">${esc(label)}</span><b>${esc(value)}</b></div>`;
+  return `<article class="trip">${routeSvg(t.path)}
+    <div class="row spread"><div class="grow"><div class="row"><b class="ellipsis">${esc(when)}</b>${t.sample ? `<span class="tag">${esc(T.sample)}</span>` : ""}</div>
+      <div class="muted ellipsis">${esc(t.from || T.unknownPlace)} → ${esc(t.to || T.unknownPlace)}</div></div>
+      <div class="dist"><b>${esc(km(t.distanceKm))}</b>${cost}</div></div>
+    ${sourceRow("#3DDC97", t.kwhPer100 == null ? "—" : est + num(t.kwhPer100, 1), "kWh/100km", t.energyKwh == null ? null : `${est}${num(t.energyKwh, 2)} kWh`, t.batteryUsedPct, elec)}
+    ${sourceRow("#F2B84B", num(t.kmPerL, 1), "km/L", t.fuelL == null ? null : `${num(t.fuelL, 2)} L`, t.tankUsedPct, fuel)}
+    <div class="figs">${fig(T.duration, hm(t.endMs - t.startMs))}${fig(T.driving, hm(t.drivingMs))}${fig(T.avgSpeed, t.avgSpeedKmh == null ? "—" : `${t.avgSpeedKmh} km/h`)}${fig(T.topSpeed, t.maxSpeedKmh == null ? "—" : `${t.maxSpeedKmh} km/h`)}</div>
+  </article>`;
+}
+
+function tripsCard() {
+  const live = state.trip;
+  const mark = live ? `<span class="rec${live.parked ? " parked" : ""}"><i></i>${esc(live.parked ? T.parked : T.recording)} · ${esc(km(live.distanceKm))} · ${esc(hm(Date.now() - live.startMs))}</span>` : "";
+  const list = (trips && trips.trips) || [];
+  const body = list.length
+    ? `<div class="strip">${list.slice().reverse().map(t => tripSlide(t, trips.currency)).join("")}</div>`
+    : `<div class="where"><span class="muted">${esc(T.noTrips)}</span></div>`;
+  return card(T.trips, body, "trips wide", `<div class="row"><span class="tag exp">${esc(T.experimental)}</span>${mark}</div>`);
+}
+
+// A swipe through the trips must not be cut short by the 2 s redraw.
+main.addEventListener("scroll", ev => { if (ev.target.classList && ev.target.classList.contains("strip")) busyUntil = Date.now() + 1500; }, true);
 
 // --- actions -------------------------------------------------------------------------
 

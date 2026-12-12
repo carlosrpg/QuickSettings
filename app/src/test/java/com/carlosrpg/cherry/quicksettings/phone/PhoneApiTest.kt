@@ -17,6 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import com.carlosrpg.cherry.quicksettings.trip.GeoPoint
+import com.carlosrpg.cherry.quicksettings.trip.Trip
+import com.carlosrpg.cherry.quicksettings.trip.TripSettings
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -52,6 +55,10 @@ class PhoneApiTest {
         )
         override suspend fun command(action: String, args: JSONObject, remote: Boolean) = commands.run(action, args, remote)
         override fun image(key: String): ByteArray? = null
+        override fun trips() = phoneTripsJson(
+            listOf(Trip(1, 1, 2, 60.0, 3_600_000, 110, 6.0, 9.15, socStart = 80, socEnd = 60, path = listOf(GeoPoint(1.0, 2.0), GeoPoint(1.1, 2.1)))),
+            TripSettings(), "BRL",
+        )
     }
     private var remoteAssist = false
     private val api = PhoneApi(registry, backend, asset = { if (it == "web/index.html") "<html>".toByteArray() else null }, Dispatchers.Unconfined, remoteAssist = { remoteAssist })
@@ -116,6 +123,18 @@ class PhoneApiTest {
         assertThat(call("/api/state", token = "made-up").status).isEqualTo(401)
         assertThat(cmd("made-up", "media.next").status).isEqualTo(401)
         assertThat(call("/api/pair", JSONObject().put("code", "guess").put("name", "x")).status).isEqualTo(403)
+    }
+
+    @Test
+    fun `a paired phone reads the trips, worked out as the car shows them`() {
+        assertThat(call("/api/trips").status).isEqualTo(401)
+        val doc = call("/api/trips", token = pairedToken()).json
+        val trip = doc.getJSONArray("trips").getJSONObject(0)
+        assertThat(trip.getDouble("kmPerL")).isWithin(1e-9).of(10.0)
+        assertThat(trip.getInt("tankUsedPct")).isEqualTo(10) // 6 of 60 L
+        assertThat(trip.getInt("batteryUsedPct")).isEqualTo(50) // 9.15 of 18.3 kWh
+        assertThat(trip.getJSONArray("path").length()).isEqualTo(2)
+        assertThat(doc.getString("currency")).isEqualTo("BRL")
     }
 
     @Test

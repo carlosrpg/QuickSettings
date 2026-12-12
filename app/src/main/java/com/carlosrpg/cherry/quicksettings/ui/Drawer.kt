@@ -166,6 +166,7 @@ class DrawerActions(
 
     val cluster get() = context.app.cluster
     val weather get() = context.app.weather
+    val trips get() = context.app.trips
 
     /** Sends the navigation app to the instrument cluster, or brings it back if it is there. */
     fun toggleNavOnCluster() {
@@ -540,6 +541,7 @@ private fun SemiTile(
         WidgetType.NAVIGATION -> NavTile(nav, Modifier.tap { if (nav == null) actions.voiceNav() else actions.toOpen() })
         WidgetType.ASSIST -> AssistTile(car, Modifier.tap(actions.toOpen))
         WidgetType.WEATHER -> WeatherTile(actions.weather, Modifier.tap(actions.toOpen))
+        WidgetType.TRIPS -> TripTile(actions.trips, Modifier.tap(actions.toOpen))
     }
 }
 
@@ -662,7 +664,9 @@ private fun Indicator(active: Boolean, enabled: Boolean, modifier: Modifier, con
 }
 
 /** Wide cards span two columns. */
-fun WidgetType.span(): Int = if (this == WidgetType.MEDIA) 2 else 1
+private const val TRIPS_ROW_WEIGHT = 1.5f
+
+fun WidgetType.span(): Int = if (this == WidgetType.MEDIA || this == WidgetType.TRIPS) 2 else 1
 
 /** Packs widgets into rows of [columns] in order; a widget that doesn't fit starts a new row. */
 fun packRows(items: List<WidgetType>, columns: Int): List<List<WidgetType>> {
@@ -824,7 +828,8 @@ private fun OpenDrawer(
                 }
             }
             packRows(config.open, columns).forEach { row ->
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // The trips card holds a deck of three-column cards and a date scale: half again as tall as the others.
+                Row(Modifier.weight(if (WidgetType.TRIPS in row) TRIPS_ROW_WEIGHT else 1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEach { type ->
                         val m = Modifier.weight(type.span().coerceAtMost(columns).toFloat()).fillMaxHeight()
                         // Landscape screens (wide and short) get the compact card layouts; portrait keeps its own.
@@ -837,6 +842,7 @@ private fun OpenDrawer(
                             WidgetType.CAR_MODE -> DriveEnergyCard(car, actions, m, wide)
                             WidgetType.AUTONOMY -> RangeCard(car, m)
                             WidgetType.WEATHER -> WeatherCard(actions.weather, m)
+                            WidgetType.TRIPS -> TripsCard(actions.trips, shown, m)
                         }
                     }
                     val used = row.sumOf { it.span().coerceAtMost(columns) }
