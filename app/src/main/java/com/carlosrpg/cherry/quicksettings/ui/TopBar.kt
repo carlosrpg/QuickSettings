@@ -71,7 +71,7 @@ import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_TOP_BAR_TEXT_SCALE
  * wireless, clock) over both ends of this strip, so content stays between [startInset] and
  * [endInset]. Display only: the car's status bar, a higher layer, takes the touches here.
  * No background of its own: it sits on the car's bar, or with [glass] on a frosted strip of its
- * own, for a full-screen app that has hidden the car's bar. While a route is active the next turn
+ * own, centred and hanging from the screen's top edge, for a full-screen app that has hidden the car's bar. While a route is active the next turn
  * joins it, and range, regeneration and climate shrink to make room. They shrink the same way while the
  * assistant is at work, so what it is doing and saying has the room to be read. The pictures (cover, regeneration
  * dial, range rings, turn arrow) fill the bar's height but for a slim margin; [textScale] (a setting) grows the text
@@ -79,10 +79,11 @@ import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_TOP_BAR_TEXT_SCALE
  */
 @Composable
 fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState(), textScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE) {
-    val frame = Modifier.fillMaxSize().padding(start = startInset, end = endInset)
+    // On glass the car's icons are hidden with its bar, so the strip keeps its width but is centred on the screen.
+    val frame = Modifier.fillMaxSize().run { if (glass) padding(horizontal = (startInset + endInset) / 2) else padding(start = startInset, end = endInset) }
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
-        BoxWithConstraints(if (glass) frame.padding(vertical = 4.dp).frostedGlass().padding(horizontal = 14.dp) else frame) {
+        BoxWithConstraints(if (glass) frame.padding(bottom = 4.dp).frostedGlass().padding(horizontal = 14.dp) else frame) {
             val fill = maxHeight * FILL
             // While the assistant listens, thinks or answers, it has the song's place.
             val playing: @Composable (Modifier) -> Unit = { m -> if (agent.phase == AgentPhase.IDLE) NowPlaying(media, m, fill) else AgentStatus(agent, m, fill) }
@@ -419,7 +420,8 @@ private val BarSoft = Color(0xFFD9E0E8)
  * blur what is under it on Android 11, so the grain stands in for the frost.
  */
 private fun Modifier.frostedGlass(): Modifier {
-    val shape = RoundedCornerShape(18.dp)
+    // Square and rimless at the top, against the screen's edge: the strip hangs down from it.
+    val shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
     return clip(shape)
         .background(Color(0x240B1018))
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.04f))))
@@ -434,7 +436,7 @@ private fun Modifier.frostedGlass(): Modifier {
                 drawPoints(dark, PointMode.Points, Color.Black.copy(alpha = 0.07f), strokeWidth = 1.3f)
             }
         }
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f))), shape)
+        .border(1.dp, Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.30f))), shape)
 }
 
 @Composable

@@ -211,7 +211,7 @@ fun ClimateSliders(car: CarState, actions: DrawerActions, modifier: Modifier = M
         VerticalSlider(
             shownTemp, CabinTempSpec.MIN..CabinTempSpec.MAX, Icons.Thermometer,
             shownTemp?.let { "$it°" } ?: "--", stringResource(R.string.slider_temperature),
-            Brush.verticalGradient(listOf(Qs.tempColor(shownTemp), Qs.tempColor(shownTemp).copy(alpha = 0.55f))),
+            Brush.verticalGradient(listOf(Qs.tempColor(shownTemp, car.outsideTempC), Qs.tempColor(shownTemp, car.outsideTempC).copy(alpha = 0.55f))),
             onChange = { temp = it },
             onFinished = { temp?.let(actions.car::setCabinTemp); temp = null },
             modifier = Modifier.weight(1f),
@@ -267,7 +267,7 @@ private fun PassengerTempSlider(car: CarState, actions: DrawerActions, modifier:
     VerticalSlider(
         shown, CabinTempSpec.MIN..CabinTempSpec.MAX, Icons.Thermometer,
         shown?.let { "$it°" } ?: "--", stringResource(R.string.slider_passenger_temperature),
-        Brush.verticalGradient(listOf(Qs.tempColor(shown), Qs.tempColor(shown).copy(alpha = 0.55f))),
+        Brush.verticalGradient(listOf(Qs.tempColor(shown, car.outsideTempC), Qs.tempColor(shown, car.outsideTempC).copy(alpha = 0.55f))),
         onChange = { temp = it },
         onFinished = { temp?.let(actions.car::setPassengerTemp); temp = null },
         modifier = modifier,

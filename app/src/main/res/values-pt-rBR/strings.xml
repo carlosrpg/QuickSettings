@@ -343,12 +343,10 @@
     <string name="agent_overlay_hint">Enquanto você fala com o assistente, um painel no canto superior esquerdo mostra o que ele ouviu e está fazendo, com um botão que encerra a conversa.</string>
     <string name="agent_overlay_close">Encerrar a conversa</string>
     <string name="agent_wake">Frase de ativação</string>
-    <string name="agent_wake_hint">Diga “Jarvis” e o que você quer de uma vez, sem precisar de pausa. A frase é detectada no próprio carro e nada é enviado até ela ser ouvida; a música continua tocando até lá. Um modelo de voz (cerca de 40 MB) é baixado uma vez.</string>
-    <string name="agent_wake_phrases" translatable="false">jarvis</string>
-    <!-- When the voice model lacks the name. -->
-    <string name="agent_wake_fallback" translatable="false">olá carro</string>
+    <string name="agent_wake_hint">Diga “Assistente” e o que você quer de uma vez, sem precisar de pausa. A frase é detectada no próprio carro e nada é enviado até ela ser ouvida; a música continua tocando até lá. Um modelo de voz (cerca de 40 MB) é baixado uma vez.</string>
+    <string name="agent_wake_phrases" translatable="false">assistente</string>
     <string name="agent_wake_custom">Sua própria frase de ativação</string>
-    <string name="agent_wake_custom_hint">Vazio = “Jarvis” (ou “Olá Carro”, se o modelo de voz não conhecer o nome). Use palavras comuns do idioma do sistema (um nome inventado não é reconhecido); duas palavras ou mais funcionam melhor. Várias frases: separe com vírgulas.</string>
+    <string name="agent_wake_custom_hint">Vazio = “Assistente”. Use palavras comuns do idioma do sistema (um nome inventado não é reconhecido); duas palavras ou mais funcionam melhor. Várias frases: separe com vírgulas.</string>
     <string name="agent_wake_unknown">Não estão no modelo de voz: %1$s. Use palavras comuns; até lá vale a frase padrão.</string>
     <string name="agent_wake_downloading">Baixando o modelo de voz… %1$d%%</string>
     <string name="agent_wake_failed">A frase de ativação não está funcionando: %1$s</string>

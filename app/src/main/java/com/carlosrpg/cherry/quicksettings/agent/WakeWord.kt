@@ -513,17 +513,16 @@ object WakeWord {
 
     /**
      * The phrases to listen for: the driver's own ([custom], comma separated) as far as the model knows their
-     * words, else the default, "Jarvis". A name may be missing from a language's model (one that lacks a word can
-     * never hear it), so without it the default is that language's everyday phrase ("Hi Car"). The words of [custom]
-     * it does not know go to [status]. The model keeps its vocabulary inside its grammar file, each word as a
-     * length-prefixed string, so that file is searched for them.
+     * words, else the default, the language's own word for "assistant". A name such as "Jarvis" is missing from most
+     * languages' models, and a model that lacks a word can never hear it; car phrases ("Olá Carro") are taken by
+     * JConfig. The words of [custom] the model does not know go to [status]. The model keeps its vocabulary
+     * inside its grammar file, each word as a length-prefixed string, so that file is searched for them.
      */
     suspend fun phrases(context: Context, modelDir: File, custom: String): List<String> = withContext(Dispatchers.IO) {
         val vocabulary = runCatching { File(modelDir, "Gr.fst").readBytes() }.getOrNull()
         fun unknownIn(phrases: List<String>) =
             if (vocabulary == null) emptyList() else phrases.flatMap { it.split(' ') }.distinct().filterNot { knows(vocabulary, it) }
-        val preferred = context.getString(R.string.agent_wake_phrases).split('|')
-        val defaults = if (unknownIn(preferred).isEmpty()) preferred else context.getString(R.string.agent_wake_fallback).split('|')
+        val defaults = context.getString(R.string.agent_wake_phrases).split('|')
         val own = custom.split(',').map { it.trim().lowercase().replace(Regex("\\s+"), " ") }.filter { it.isNotEmpty() }
         if (own.isEmpty()) return@withContext defaults
         val unknown = unknownIn(own)

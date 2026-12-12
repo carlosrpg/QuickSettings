@@ -353,12 +353,10 @@
     <string name="agent_overlay_hint">Pendant que vous parlez à l’assistant, un panneau en haut à gauche montre ce qu’il a entendu et ce qu’il fait, avec un bouton qui met fin à la conversation.</string>
     <string name="agent_overlay_close">Terminer la conversation</string>
     <string name="agent_wake">Phrase d’activation</string>
-    <string name="agent_wake_hint">Dites « Jarvis » et votre demande d’une traite, sans pause. La phrase est détectée dans la voiture et rien n’est envoyé avant qu’elle soit entendue ; la musique continue jusque-là. Un modèle vocal (environ 40 Mo) est téléchargé une fois.</string>
-    <string name="agent_wake_phrases" translatable="false">jarvis</string>
-    <!-- When the voice model lacks the name. -->
-    <string name="agent_wake_fallback" translatable="false">salut voiture|bonjour voiture</string>
+    <string name="agent_wake_hint">Dites « Assistant » et votre demande d’une traite, sans pause. La phrase est détectée dans la voiture et rien n’est envoyé avant qu’elle soit entendue ; la musique continue jusque-là. Un modèle vocal (environ 40 Mo) est téléchargé une fois.</string>
+    <string name="agent_wake_phrases" translatable="false">assistant</string>
     <string name="agent_wake_custom">Votre propre phrase d’activation</string>
-    <string name="agent_wake_custom_hint">Vide = « Jarvis » (ou « Salut Voiture » si le modèle vocal ne connaît pas le nom). Utilisez des mots courants de la langue du système (un nom inventé ne peut pas être reconnu) ; deux mots ou plus fonctionnent mieux. Plusieurs phrases : séparez-les par des virgules.</string>
+    <string name="agent_wake_custom_hint">Vide = « Assistant ». Utilisez des mots courants de la langue du système (un nom inventé ne peut pas être reconnu) ; deux mots ou plus fonctionnent mieux. Plusieurs phrases : séparez-les par des virgules.</string>
     <string name="agent_wake_unknown">Absents du modèle vocal : %1$s. Utilisez des mots courants ; d’ici là, la phrase habituelle reste valable.</string>
     <string name="agent_wake_downloading">Téléchargement du modèle vocal… %1$d%%</string>
     <string name="agent_wake_failed">La phrase d’activation ne fonctionne pas : %1$s</string>

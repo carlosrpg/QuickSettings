@@ -354,12 +354,10 @@
     <string name="agent_overlay_hint">While you talk to the assistant, a panel at the top left shows what it heard and is doing, with a button that ends the conversation.</string>
     <string name="agent_overlay_close">End the conversation</string>
     <string name="agent_wake">Wake phrase</string>
-    <string name="agent_wake_hint">Say “Jarvis” and what you want in one breath, no pause needed. The phrase is detected on the car itself and nothing is sent anywhere until it is heard; music keeps playing until then. A voice model (about 40 MB) is downloaded once.</string>
-    <string name="agent_wake_phrases" translatable="false">jarvis</string>
-    <!-- When the voice model lacks the name. -->
-    <string name="agent_wake_fallback" translatable="false">hi car|hey car|hello car</string>
+    <string name="agent_wake_hint">Say “Assistant” and what you want in one breath, no pause needed. The phrase is detected on the car itself and nothing is sent anywhere until it is heard; music keeps playing until then. A voice model (about 40 MB) is downloaded once.</string>
+    <string name="agent_wake_phrases" translatable="false">assistant</string>
     <string name="agent_wake_custom">Your own wake phrase</string>
-    <string name="agent_wake_custom_hint">Empty = “Jarvis” (or “Hi Car” if the voice model does not know the name). Use everyday words of the system language (a made-up name cannot be recognized); two words or more work best. Several phrases: separate them with commas.</string>
+    <string name="agent_wake_custom_hint">Empty = “Assistant”. Use everyday words of the system language (a made-up name cannot be recognized); two words or more work best. Several phrases: separate them with commas.</string>
     <string name="agent_wake_unknown">Not in the voice model: %1$s. Use everyday words; until then the usual phrase is used.</string>
     <string name="agent_wake_downloading">Downloading the voice model… %1$d%%</string>
     <string name="agent_wake_failed">The wake phrase is not working: %1$s</string>

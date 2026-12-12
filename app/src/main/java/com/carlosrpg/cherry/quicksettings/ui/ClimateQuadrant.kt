@@ -61,12 +61,12 @@ private fun tempFraction(c: Int) = ((c - CabinTempSpec.MIN) / (CabinTempSpec.MAX
 private fun fanFraction(f: Int) = (f / FanSpec.MAX.toFloat()).coerceIn(0f, 1f)
 
 /**
- * Temperature (up = warmer) × fan (right = more). Colour follows temperature, intensity follows
+ * Temperature (up = warmer) × fan (right = more). Colour follows temperature against [outside], intensity follows
  * fan. The setting is a white marker with a ring and a glow in the temperature's colour, drawn
  * over everything; the values sit in the middle of their axes.
  */
 @Composable
-fun ClimateQuadrant(temp: Int?, fan: Int?, style: QuadrantStyle, modifier: Modifier = Modifier, acOn: Boolean? = null) {
+fun ClimateQuadrant(temp: Int?, fan: Int?, outside: Int?, style: QuadrantStyle, modifier: Modifier = Modifier, acOn: Boolean? = null) {
     val inset = style.axisInset
     val far = style.topRightInset
     val plot = style.size - inset - far
@@ -95,7 +95,7 @@ fun ClimateQuadrant(temp: Int?, fan: Int?, style: QuadrantStyle, modifier: Modif
             Box(Modifier.offset(x = inset, y = y).width(x - inset).height(1.dp).background(Color(0x59FFFFFF)))
             Box(Modifier.offset(x = x, y = y).width(1.dp).height(far + plot - y).background(Color(0x59FFFFFF)))
             // Marker last, on top of everything.
-            val glow = Qs.tempColor(temp)
+            val glow = Qs.tempColor(temp, outside)
             val halo = style.marker * 2.2f
             Box(
                 Modifier.offset(x = x - halo / 2, y = y - halo / 2).size(halo).drawBehind {
