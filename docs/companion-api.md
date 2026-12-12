@@ -122,7 +122,6 @@ Same on the LAN (`http://<car>:8080/api/...`) and through the relay
 | `GET /api/ping` | none | `{carId, online, lastSeenMs, path: "lan"\|"relay"}` |
 | `POST /api/pair` | pairing code | `{code, name}` → waits for Allow on the car → `{token}` or 403 |
 | `GET /api/state` | token | the state below |
-| `GET /api/consumption` | token | the consumption chart: `from`, `to`, `batteryKwh`, `fuelScale`, `electricAvg`, `economyAvg`, `levels` (`[at, kWh, L]`) and `rates` (`[at, kWh/100 km, km/L]`); the page asks once a minute while the card is in the layout |
 | `POST /api/cmd` | token | `{action, args}` → `{ok}` or `{ok:false, blocked}` |
 | `GET /img/<key>` | token, or `?t=<token>` (an `<img>` can't send a header) | cover, app icon or turn arrow, cached a day |
 

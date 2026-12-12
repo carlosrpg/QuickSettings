@@ -24,9 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +64,7 @@ import androidx.compose.runtime.getValue
 import com.carlosrpg.cherry.quicksettings.car.CarState
 import com.carlosrpg.cherry.quicksettings.media.MediaState
 import com.carlosrpg.cherry.quicksettings.nav.NavState
+import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_TOP_BAR_TEXT_SCALE
 
 /**
  * The info strip that lives in the status bar's area. The car draws its own icons (Bluetooth,
@@ -71,26 +73,50 @@ import com.carlosrpg.cherry.quicksettings.nav.NavState
  * No background of its own: it sits on the car's bar, or with [glass] on a frosted strip of its
  * own, for a full-screen app that has hidden the car's bar. While a route is active the next turn
  * joins it, and range, regeneration and climate shrink to make room. They shrink the same way while the
- * assistant is at work, so what it is doing and saying has the room to be read.
+ * assistant is at work, so what it is doing and saying has the room to be read. The pictures (cover, regeneration
+ * dial, range rings, turn arrow) fill the bar's height but for a slim margin; [textScale] (a setting) grows the text
+ * and the icons beside it.
  */
 @Composable
-fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState()) {
+fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState(), textScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE) {
     val frame = Modifier.fillMaxSize().padding(start = startInset, end = endInset)
-    BoxWithConstraints(if (glass) frame.padding(vertical = 4.dp).frostedGlass().padding(horizontal = 14.dp) else frame) {
-        // While the assistant listens, thinks or answers, it has the song's place.
-        val playing: @Composable (Modifier) -> Unit = { m -> if (agent.phase == AgentPhase.IDLE) NowPlaying(media, m) else AgentStatus(agent, m) }
-        val barHeight = maxHeight
-        when {
-            nav != null -> NavBar(car, playing, nav, maxWidth, maxHeight, update)
-            agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update)
-            else -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (update) UpdateMark()
-                playing(Modifier.weight(1f))
-                SmallStats(car, barHeight)
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+        BoxWithConstraints(if (glass) frame.padding(vertical = 4.dp).frostedGlass().padding(horizontal = 14.dp) else frame) {
+            val fill = maxHeight * FILL
+            // While the assistant listens, thinks or answers, it has the song's place.
+            val playing: @Composable (Modifier) -> Unit = { m -> if (agent.phase == AgentPhase.IDLE) NowPlaying(media, m, fill) else AgentStatus(agent, m, fill) }
+            when {
+                nav != null -> NavBar(car, playing, nav, maxWidth, fill, update)
+                agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update, fill)
+                else -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (update) UpdateMark()
+                    playing(Modifier.weight(1f))
+                    SmallStats(car, fill)
+                }
             }
         }
     }
 }
+
+/** The share of the bar's height the pictures take. */
+private const val FILL = 0.88f
+
+/** The regeneration dial and the battery mode beside it, a fifth smaller than the other pictures: at full height the dial outweighed the rest. */
+private const val REGEN_SHARE = 0.8f
+
+/**
+ * The battery mode beside the regen dial, at [size]. Its symbols (pin, bulb, upright battery) use only the middle
+ * of their square, so the bar gives it just that middle and the empty sides spill over the gaps.
+ */
+@Composable
+private fun BarBatteryMode(car: CarState, size: Dp) = Box(Modifier.width(size * 0.62f), contentAlignment = Alignment.Center) {
+    BatteryModeIcon(car.batteryMode, car.holdTarget, Qs.Mode, size, modifier = Modifier.wrapContentWidth(unbounded = true))
+}
+
+/** [size] sp as dp: an icon beside text grows with the bar's text size. */
+@Composable
+private fun besideText(size: Int): Dp = with(LocalDensity.current) { size.sp.toDp() }
 
 @Composable
 private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: NavState, width: Dp, height: Dp, update: Boolean) {
@@ -108,21 +134,22 @@ private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: 
 @Composable
 private fun SmallStats(car: CarState, height: Dp) {
         // Range: the drawer's two half rings, with the electric % over the fuel % inside.
-        MirrorRing(car.batterySoc?.div(100f), car.fuelPercent?.div(100f), Qs.chargeColor(car.batterySoc), height * 0.7f, 4.dp) {
+        MirrorRing(car.batterySoc?.div(100f), car.fuelPercent?.div(100f), Qs.chargeColor(car.batterySoc), height, 4.dp) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(car.batterySoc?.let { "$it%" } ?: "–", color = Qs.chargeColor(car.batterySoc), fontSize = 14.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(car.fuelPercent?.let { "$it%" } ?: "–", color = Qs.Fuel, fontSize = 14.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
-        RegenDial(car.regen, 34.dp)
+        RegenDial(car.regen, height * REGEN_SHARE)
+        BarBatteryMode(car, height * REGEN_SHARE)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                QsIcon(Icons.Thermometer, Qs.Warm, 20.dp)
+                QsIcon(Icons.Thermometer, Qs.Warm, besideText(20))
                 Spacer(Modifier.width(4.dp))
                 Shadowed { QsText(car.cabinTempC?.let { "$it°" } ?: "–", 16.sp, Qs.Text, FontWeight.SemiBold) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                QsIcon(Icons.Wind, Qs.Cool, 20.dp)
+                QsIcon(Icons.Wind, Qs.Cool, besideText(20))
                 Spacer(Modifier.width(4.dp))
                 Shadowed { QsText(car.fanLevel?.toString() ?: "–", 16.sp, Qs.Text, FontWeight.SemiBold) }
             }
@@ -140,7 +167,7 @@ private fun SmallStats(car: CarState, height: Dp) {
  */
 @Composable
 private fun NextTurn(nav: NavState, modifier: Modifier, height: Dp) {
-    val tile = (height * 0.7f).coerceIn(40.dp, 56.dp)
+    val tile = height.coerceAtLeast(40.dp)
     val shape = RoundedCornerShape(tile * 0.26f)
     val lanes = nav.lanes
     val titleStyle = TextStyle(fontSize = 18.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
@@ -199,7 +226,7 @@ private fun NextTurn(nav: NavState, modifier: Modifier, height: Dp) {
                     if (fit.street) nav.text?.let { Text(it, color = BarSoft, style = LocalTextStyle.current.merge(streetStyle), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     if (fit.eta) nav.subText?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            QsIcon(Icons.Pin, BarSoft, 12.dp)
+                            QsIcon(Icons.Pin, BarSoft, besideText(12))
                             Spacer(Modifier.width(3.dp))
                             Text(it, color = BarSoft, style = LocalTextStyle.current.merge(etaStyle), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -216,9 +243,9 @@ private data class LaneFit(val arrow: Boolean, val street: Boolean, val eta: Boo
 private val LaneTile = Color(0xE01A2230)
 
 @Composable
-private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean) {
-    // The strip is narrow (about 550 dp). The stats are kept tight (24 dp icons, 8 dp gaps) so the
-    // song keeps about 100 dp of text beside them; looser spacing left it none.
+private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean, height: Dp) {
+    // The strip is narrow (about 550 dp). The stats are kept tight (small icons, 8 dp gaps) so the
+    // song keeps some text beside them; looser spacing left it none.
     Row(
         Modifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically,
@@ -228,14 +255,8 @@ private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, upda
         playing(Modifier.weight(1f))
         Stat(Icons.BatteryBolt, Qs.Energy, car.batterySoc?.let { "$it%" }, car.electricRangeKm?.let { "$it km" })
         Stat(Icons.Fuel, Qs.Fuel, car.fuelPercent?.let { "$it%" }, car.fuelRangeKm?.let { "$it km" })
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RegenDial(car.regen, 30.dp)
-            Spacer(Modifier.width(5.dp))
-            Column {
-                QsText(car.regen?.label() ?: "–", 17.sp, Qs.Energy, FontWeight.SemiBold)
-                QsText(stringResource(R.string.regeneration), 13.sp, Qs.Muted)
-            }
-        }
+        RegenDial(car.regen, height * REGEN_SHARE)
+        BarBatteryMode(car, height * REGEN_SHARE)
         Climate(car)
     }
 }
@@ -244,14 +265,14 @@ private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, upda
 @Composable
 private fun Climate(car: CarState) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        QsIcon(Icons.Thermometer, Qs.Warm, 24.dp)
+        QsIcon(Icons.Thermometer, Qs.Warm, besideText(24))
         Spacer(Modifier.width(4.dp))
         Column {
             Shadowed {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     QsText(car.cabinTempC?.let { "$it°" } ?: "–", 20.sp, Qs.Text, FontWeight.SemiBold)
                     Spacer(Modifier.width(6.dp))
-                    QsIcon(Icons.Wind, Qs.Cool, 20.dp)
+                    QsIcon(Icons.Wind, Qs.Cool, besideText(20))
                     Spacer(Modifier.width(4.dp))
                     QsText(car.fanLevel?.toString() ?: "–", 18.sp, Qs.Text, FontWeight.SemiBold)
                 }
@@ -266,13 +287,13 @@ private fun Climate(car: CarState) {
 private fun UpdateMark() {
     val description = stringResource(R.string.update_available)
     Box(
-        Modifier.width(22.dp).fillMaxHeight(0.72f).clip(RoundedCornerShape(11.dp)).background(Qs.Warm).semantics { contentDescription = description },
+        Modifier.width(22.dp).fillMaxHeight(FILL).clip(RoundedCornerShape(11.dp)).background(Qs.Warm).semantics { contentDescription = description },
         Alignment.Center,
     ) { QsIcon(Icons.Download, Color.White, 16.dp, strokeWidth = 2.6f) }
 }
 
 @Composable
-private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp = 48.dp) {
+private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         val cover = media.art ?: media.appIcon
         if (cover != null) {
@@ -283,7 +304,7 @@ private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp = 48.dp) {
             )
         } else {
             Box(Modifier.size(art).clip(RoundedCornerShape(12.dp)).background(Qs.Tile), Alignment.Center) {
-                QsIcon(if (media.playing) Icons.Pause else Icons.Play, Qs.Muted, 28.dp, filled = true)
+                QsIcon(if (media.playing) Icons.Pause else Icons.Play, Qs.Muted, art * (28f / 48f), filled = true)
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -340,7 +361,7 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp)
     val breathing = agent.phase == AgentPhase.LISTENING || agent.phase == AgentPhase.THINKING
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (breathing) pulse else 1f)), Alignment.Center) {
-            QsIcon(icon, Color.White, 28.dp, strokeWidth = 2.4f, filled = agent.phase == AgentPhase.ACTING)
+            QsIcon(icon, Color.White, tile * (28f / 48f), strokeWidth = 2.4f, filled = agent.phase == AgentPhase.ACTING)
         }
         Spacer(Modifier.width(10.dp))
         Column {
@@ -372,7 +393,7 @@ private fun ScrollingLines(text: String, lines: Int = 2) {
 @Composable
 private fun Stat(icon: String, tint: Color, value: String?, sub: String?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        QsIcon(icon, tint, 24.dp)
+        QsIcon(icon, tint, besideText(24))
         Spacer(Modifier.width(5.dp))
         Column {
             QsText(value ?: "–", 20.sp, tint, FontWeight.SemiBold)

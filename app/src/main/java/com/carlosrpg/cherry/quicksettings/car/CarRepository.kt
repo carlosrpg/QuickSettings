@@ -10,10 +10,7 @@ import app.jconfig.carbus.carinfo.WriteCare
 import app.jconfig.carbus.carinfo.ClimatePanelSpec
 import app.jconfig.carbus.carinfo.ClimateSwitch
 import com.carlosrpg.cherry.quicksettings.nav.DebugLog
-import app.jconfig.carbus.carinfo.EnergyFlow
-import app.jconfig.carbus.carinfo.EnergyFlowIds
 import app.jconfig.carbus.carinfo.FcwLevel
-import app.jconfig.carbus.carinfo.ReadOnlyCounters
 import app.jconfig.carbus.carinfo.FanSpec
 import app.jconfig.carbus.carinfo.HudIds
 import app.jconfig.carbus.carinfo.NewEnergyIds
@@ -64,14 +61,6 @@ data class CarState(
     val autoClimate: Boolean? = null,
     val recirculation: Boolean? = null,
     val sync: Boolean? = null,
-    /** What the drive train is doing (the stock power-flow animation), decoded for [fourWheel]. */
-    val energyFlow: EnergyFlow? = null,
-    /** Odometer, whole km. */
-    val odometerKm: Double? = null,
-    /** The car's running total of fuel burned, 0.1 L steps; it only rises (or resets). */
-    val fuelUsedL: Double? = null,
-    /** Drive form: true = 4WD, false = 2WD, null = not known (energy flow then uses the 2WD numbering). */
-    val fourWheel: Boolean? = null,
 )
 
 /**
@@ -152,7 +141,6 @@ class CarRepository(
         fun percent(module: Int, id: Int): Int? = int(module, id)?.takeIf { it in 0..100 }
         fun assist(id: Int) = AssistIds.isOn(id, int(AssistIds.MODULE, id))
         fun climate(switch: ClimateSwitch) = switch.isOn(int(HVAC, switch.item))
-        val flowMode = int(ENERGY, EnergyFlowIds.ITEM_ENERGY_FLOW_MODE)
         val fast = previous.copy(
             speedKmh = int(READONLY, TelemetryIds.ITEM_CAR_SPEED),
             cabinTempC = int(HVAC, CabinTempSpec.ITEM_READ)
@@ -165,22 +153,10 @@ class CarRepository(
             autoClimate = climate(ClimateSwitch.AUTO),
             recirculation = climate(ClimateSwitch.RECIRCULATION),
             sync = climate(ClimateSwitch.SYNC),
-            // Read every beat: the consumption log samples on each flow change and each km.
             batterySoc = percent(ENERGY, TelemetryIds.ITEM_BATTERY_SOC),
-            energyFlow = EnergyFlow.of(flowMode, previous.fourWheel),
-            odometerKm = ReadOnlyCounters.odometerKm(bus)?.takeIf { it > 0 },
-            fuelUsedL = ReadOnlyCounters.fuelL(bus),
         )
         if (!full) return fast
-        val driveForm = int(EnergyFlowIds.MODULE_CAR_SETTING, EnergyFlowIds.ITEM_CAR_SETTING_DRIVE_FORM)
-        val fourWheel = when (driveForm) {
-            in EnergyFlowIds.DRIVE_FORM_4WD -> true
-            in EnergyFlowIds.DRIVE_FORM_2WD -> false
-            else -> previous.fourWheel
-        }
         return fast.copy(
-            fourWheel = fourWheel,
-            energyFlow = EnergyFlow.of(flowMode, fourWheel),
             outsideTempC = int(HVAC, OutsideTempSpec.ITEM_ID)?.takeIf { it > 0 }
                 ?.let(OutsideTempSpec::toCelsius),
             // Unavailable / ignored statuses keep the last known value, as the stock UI does.

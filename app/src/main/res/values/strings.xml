@@ -336,6 +336,8 @@
     <string name="top_bar_margin_left">Left margin</string>
     <string name="top_bar_margin_right">Right margin</string>
     <string name="top_bar_margin_hint">Room left for the car’s own icons at that end. The bar at the top moves as you drag.</string>
+    <string name="top_bar_text_size">Text size</string>
+    <string name="top_bar_text_size_hint">How large the bar’s text is. The bar at the top changes as you drag.</string>
     <string name="top_bar_panel">Info bar</string>
     <string name="top_bar_full_screen">Show over full-screen apps</string>
     <string name="top_bar_full_screen_hint">Keep the info bar, on a glass strip, when a full-screen app hides the car\'s bar, instead of stepping aside. The apps below never show it.</string>
@@ -345,19 +347,6 @@
     <string name="top_bar_hidden_none">No apps</string>
     <string name="top_bar_hidden_choose">Choose apps</string>
     <string name="done">Done</string>
-    <string name="experimental">Experimental</string>
-    <string name="widget_consumption">Consumption</string>
-    <string name="widget_consumption_sub">Range, battery and fuel use over time (wide card)</string>
-    <string name="consumption_empty">No samples yet: the chart fills in as you drive</string>
-    <string name="consumption_reset">Back to the last month</string>
-    <string name="desc_consumption">Consumption: electric %1$s kWh per 100 km, fuel %2$s km per litre</string>
-    <string name="consumption_panel">Consumption</string>
-    <string name="consumption_keep">Keep history for</string>
-    <string name="consumption_keep_hint">Older samples are deleted.</string>
-    <string name="battery_capacity">Battery capacity</string>
-    <string name="battery_capacity_hint">The car reports the charge only as a percentage; this turns it into kWh.</string>
-    <string name="tank_size">Fuel tank</string>
-    <string name="tank_size_hint">The car reports the fuel level only as a percentage; this turns it into litres.</string>
     <string name="agent_panel">Voice assistant</string>
     <string name="agent_enable">Assistant</string>
     <string name="agent_enable_hint">A button in the open drawer starts it. It answers aloud, controls the car and can use any app on the screen for you. What you say and what is on screen go to Google\'s Gemini.</string>
@@ -365,10 +354,12 @@
     <string name="agent_overlay_hint">While you talk to the assistant, a panel at the top left shows what it heard and is doing, with a button that ends the conversation.</string>
     <string name="agent_overlay_close">End the conversation</string>
     <string name="agent_wake">Wake phrase</string>
-    <string name="agent_wake_hint">Say “Hi Car” and what you want in one breath, no pause needed. The phrase is detected on the car itself and nothing is sent anywhere until it is heard; music keeps playing until then. A voice model (about 40 MB) is downloaded once.</string>
-    <string name="agent_wake_phrases" translatable="false">hi car|hey car|hello car</string>
+    <string name="agent_wake_hint">Say “Jarvis” and what you want in one breath, no pause needed. The phrase is detected on the car itself and nothing is sent anywhere until it is heard; music keeps playing until then. A voice model (about 40 MB) is downloaded once.</string>
+    <string name="agent_wake_phrases" translatable="false">jarvis</string>
+    <!-- When the voice model lacks the name. -->
+    <string name="agent_wake_fallback" translatable="false">hi car|hey car|hello car</string>
     <string name="agent_wake_custom">Your own wake phrase</string>
-    <string name="agent_wake_custom_hint">Empty = “Hi Car”. Use everyday words of the system language (a made-up name cannot be recognized); two words or more work best. Several phrases: separate them with commas.</string>
+    <string name="agent_wake_custom_hint">Empty = “Jarvis” (or “Hi Car” if the voice model does not know the name). Use everyday words of the system language (a made-up name cannot be recognized); two words or more work best. Several phrases: separate them with commas.</string>
     <string name="agent_wake_unknown">Not in the voice model: %1$s. Use everyday words; until then the usual phrase is used.</string>
     <string name="agent_wake_downloading">Downloading the voice model… %1$d%%</string>
     <string name="agent_wake_failed">The wake phrase is not working: %1$s</string>
@@ -418,8 +409,4 @@
     <string name="agent_error_network">I could not reach Gemini. Check the car\'s internet connection.</string>
     <string name="agent_done">Done.</string>
     <string name="agent_too_long">That took too many steps, so I stopped.</string>
-    <plurals name="days">
-        <item quantity="one">%1$d day</item>
-        <item quantity="other">%1$d days</item>
-    </plurals>
 </resources>

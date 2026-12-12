@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, CONSUMPTION }
+enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER }
 
 enum class Side { LEFT, RIGHT }
 
@@ -43,10 +43,7 @@ enum class Side { LEFT, RIGHT }
  * @property topBarHiddenApps packages whose screen never shows the top bar, full screen or not.
  * @property topBarStartDp the top bar's left margin, in dp: the room the car's own icons take at that end. Same for
  *   [topBarEndDp] on the right, where the car draws its clock.
- * @property consumptionDays how long the consumption log keeps its samples.
- * @property batteryKwh usable battery capacity: the car reports only the state of charge in %,
- *   so energy is that share of this. The firmware exposes no capacity an app can read.
- * @property tankLitres fuel tank size: the car reports the fuel level in % only.
+ * @property topBarTextScale the top bar's text size, as a multiple of the standard size.
  * @property hideVoiceAvatar keep the car's voice avatar, the figure in the top-left corner, off the screen. It comes
  *   back with each voice session, so it is hidden again whenever it shows. Off by default.
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
@@ -72,28 +69,19 @@ data class QsConfig(
     val topBarHiddenApps: Set<String> = DEFAULT_HIDDEN_APPS,
     val semiOrder: List<WidgetType> = withHidden(semi),
     val openOrder: List<WidgetType> = withHidden(open),
-    val consumptionDays: Int = DEFAULT_CONSUMPTION_DAYS,
-    val batteryKwh: Float = DEFAULT_BATTERY_KWH,
-    val tankLitres: Int = DEFAULT_TANK_LITRES,
     val navApp: String? = null,
     val topBarStartDp: Int = DEFAULT_TOP_BAR_START_DP,
     val topBarEndDp: Int = DEFAULT_TOP_BAR_END_DP,
+    val topBarTextScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE,
     val hideVoiceAvatar: Boolean = false,
 )
 
 /** Clear of the J7's own status icons on the left and its clock and icons on the right. */
 const val DEFAULT_TOP_BAR_START_DP = 230
 const val DEFAULT_TOP_BAR_END_DP = 340
+const val DEFAULT_TOP_BAR_TEXT_SCALE = 1.25f
 
-/** About three months of consumption history. */
-const val DEFAULT_CONSUMPTION_DAYS = 90
-/** Jaecoo 7 PHEV battery, per the maker's spec. */
-const val DEFAULT_BATTERY_KWH = 18.3f
-/** Jaecoo 7 PHEV fuel tank, per the maker's spec. */
-const val DEFAULT_TANK_LITRES = 60
-
-/** Every widget but the consumption chart, which needs the open drawer's width. */
-val DEFAULT_SEMI = WidgetType.entries - WidgetType.CONSUMPTION
+val DEFAULT_SEMI = WidgetType.entries.toList()
 
 /** [shown] followed by every widget it leaves out: the list order before any was saved. */
 fun withHidden(shown: List<WidgetType>): List<WidgetType> = shown + WidgetType.entries.filter { it !in shown }
@@ -146,12 +134,10 @@ class SettingsStore(context: Context) {
             .putStringSet(KEY_TOP_BAR_HIDDEN, next.topBarHiddenApps)
             .putString(KEY_SEMI_ORDER, encode(next.semiOrder))
             .putString(KEY_OPEN_ORDER, encode(next.openOrder))
-            .putInt(KEY_CONSUMPTION_DAYS, next.consumptionDays)
-            .putFloat(KEY_BATTERY_KWH, next.batteryKwh)
-            .putInt(KEY_TANK_LITRES, next.tankLitres)
             .putString(KEY_NAV_APP, next.navApp)
             .putInt(KEY_TOP_BAR_START, next.topBarStartDp)
             .putInt(KEY_TOP_BAR_END, next.topBarEndDp)
+            .putFloat(KEY_TOP_BAR_TEXT_SCALE, next.topBarTextScale)
             .putBoolean(KEY_HIDE_VOICE_AVATAR, next.hideVoiceAvatar)
             .apply()
     }
@@ -185,12 +171,10 @@ class SettingsStore(context: Context) {
             // A saved order may predate a widget; withHidden appends whatever it lacks.
             semiOrder = withHidden(decode(prefs.getString(KEY_SEMI_ORDER, null)) ?: semi),
             openOrder = withHidden(savedOpenOrder?.let(::addWeatherBesideRange) ?: open),
-            consumptionDays = prefs.getInt(KEY_CONSUMPTION_DAYS, DEFAULT_CONSUMPTION_DAYS),
-            batteryKwh = prefs.getFloat(KEY_BATTERY_KWH, DEFAULT_BATTERY_KWH),
-            tankLitres = prefs.getInt(KEY_TANK_LITRES, DEFAULT_TANK_LITRES),
             navApp = prefs.getString(KEY_NAV_APP, null),
             topBarStartDp = prefs.getInt(KEY_TOP_BAR_START, DEFAULT_TOP_BAR_START_DP),
             topBarEndDp = prefs.getInt(KEY_TOP_BAR_END, DEFAULT_TOP_BAR_END_DP),
+            topBarTextScale = prefs.getFloat(KEY_TOP_BAR_TEXT_SCALE, DEFAULT_TOP_BAR_TEXT_SCALE),
             hideVoiceAvatar = prefs.getBoolean(KEY_HIDE_VOICE_AVATAR, false),
         )
     }
@@ -216,12 +200,10 @@ class SettingsStore(context: Context) {
         private const val KEY_TOP_BAR_HIDDEN = "top_bar_hidden_apps"
         private const val KEY_SEMI_ORDER = "semi_order"
         private const val KEY_OPEN_ORDER = "open_order"
-        private const val KEY_CONSUMPTION_DAYS = "consumption_days"
-        private const val KEY_BATTERY_KWH = "battery_kwh"
-        private const val KEY_TANK_LITRES = "tank_litres"
         private const val KEY_NAV_APP = "nav_app"
         private const val KEY_TOP_BAR_START = "top_bar_start_dp"
         private const val KEY_TOP_BAR_END = "top_bar_end_dp"
+        private const val KEY_TOP_BAR_TEXT_SCALE = "top_bar_text_scale"
         private const val KEY_HIDE_VOICE_AVATAR = "hide_voice_avatar"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }

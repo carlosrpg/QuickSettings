@@ -39,6 +39,10 @@ class AgentTools(
 ) {
     private val car = context.app.car
 
+    /** This conversation has looked a place up (find_places, web_search); [navSentBack]: a nav.search was sent back to do so. */
+    private var lookedUp = false
+    private var navSentBack = false
+
     val declarations: JSONArray = JSONArray()
         .put(tool("car_state", "Current state of the car and of what the drawer shows: climate, battery and fuel, range, regeneration, driver assist, speed, media being played and its volume, navigation route, weather."))
         .put(
@@ -50,7 +54,7 @@ class AgentTools(
                     "energy.setHoldTarget (percent), assist.toggle (${names<Assist>()}), assist.cycleCollisionWarning, " +
                     "media.playPause, media.next, media.previous, media.search (what to play; app = the media app to play it in, default the remembered audio_app), media.playRecent (package of a recent media app), " +
                     "media.setVolume (level; channel ${names<VolumeChannel>()}; see car_state for the maximum), media.toggleMute, " +
-                    "nav.search (destination, opens in the navigation app), nav.stop (ends the route), nav.toggleCluster (map to or from the instrument cluster), " +
+                    "nav.search (a destination whose address is known: from find_places, web_search, the driver's own words or a saved place; starts guidance in the navigation app), nav.stop (ends the route), nav.toggleCluster (map to or from the instrument cluster), " +
                     "app.bringToFront (MEDIA or NAV). Answers ok, or blocked with the reason.",
                 listOf(
                     Param("action", "string", "One of the actions above."),
@@ -222,12 +226,16 @@ class AgentTools(
                 .put("fixAgeSeconds", (System.currentTimeMillis() - fix.time) / 1000).put("speedKmh", if (fix.hasSpeed()) (fix.speed * 3.6f).toInt() else JSONObject.NULL)
         }
         "web_search" -> {
+            lookedUp = true
             val question = a.optString("question").trim()
             if (question.isEmpty()) return fail("question missing")
             val keywords = a.optString("keywords").split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_KEYWORD_SEARCHES).ifEmpty { listOf(question) }
             online("web_search", JSONObject().put("objective", question).put("search_queries", JSONArray(keywords))) { JSONObject().put("ok", true).put("pages", webPages(it)) }
         }
-        "find_places" -> findPlaces(a)
+        "find_places" -> {
+            lookedUp = true
+            findPlaces(a)
+        }
         "read_page" -> {
             val url = a.optString("url").trim()
             if (!url.startsWith("http")) return fail("url missing")
@@ -263,6 +271,15 @@ class AgentTools(
         val value = a.optString("value").trim()
         if (action == "nav.stop") return JSONObject().put("ok", NavStore.stopRoute())
         if (action == "media.search") return mediaSearch(value, a.optString("app"))
+        // The model reached for the navigation app to find places; it is for driving to one whose address is known.
+        if (action == "nav.search" && !navSearchAllowed(value, lookedUp, navSentBack)) {
+            navSentBack = true
+            return fail(
+                "look the place up first: find_places, then web_search if it finds nothing. When several fit, show_options and " +
+                    "let the driver choose. Then nav.search the chosen place with its full address. Only an address the driver " +
+                    "gave in full, or one of their saved places (home, work), goes as it is: then send the same nav.search again.",
+            )
+        }
         val args = JSONObject()
         ARG[action]?.let { args.put(it, value.toIntOrNull() ?: value) }
         if (action == "media.setVolume") args.put("channel", a.optString("channel").ifBlank { VolumeChannel.MEDIA.name })
@@ -426,6 +443,12 @@ internal fun matchApp(name: String, apps: List<Pair<String, String>>): String? {
         ?: apps.firstOrNull { plain(it.first) == wanted }?.second
         ?: apps.firstOrNull { plain(it.first).contains(wanted) }?.second
 }
+
+/**
+ * Whether a nav.search may go to the navigation app: a place was looked up in this conversation, the [query] has a
+ * house number or postcode (an address), or it was sent back once already and the model insists (a saved place).
+ */
+internal fun navSearchAllowed(query: String, lookedUp: Boolean, sentBack: Boolean) = lookedUp || sentBack || query.any(Char::isDigit)
 
 /** Web search and place search for every session: Parallel's public MCP server, which needs no key for personal use. */
 private const val SEARCH_SERVER = "https://mcp.parallel.ai/mcp"

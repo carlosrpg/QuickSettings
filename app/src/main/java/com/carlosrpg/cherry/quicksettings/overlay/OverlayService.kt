@@ -559,7 +559,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val pending by AppUpdater.pending.collectAsState()
                         val agent by Assistant.state.collectAsState()
                         // Over a full-screen app only for the assistant, on glass so it reads over the video.
-                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent)
+                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent, config.topBarTextScale)
                         SideEffect {
                             drawnCar = car
                             drawnMedia = media

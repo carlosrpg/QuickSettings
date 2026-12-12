@@ -69,7 +69,7 @@ class CarRepositoryTest {
         bus.sendItemValue(VDEventCarInfo.MODULE_HVAC, CabinTempSpec.ITEM_WRITE, CabinTempSpec.toRaw(27))
         repo.refresh(full = false)
         assertThat(repo.state.value.cabinTempC).isEqualTo(27)
-        // The charge follows every beat (the consumption log samples it); the limit waits for a full read.
+        // The charge follows every beat; the limit waits for a full read.
         assertThat(repo.state.value.batterySoc).isEqualTo(40)
         assertThat(repo.state.value.chargeLimit).isEqualTo(90)
         repo.refresh()
