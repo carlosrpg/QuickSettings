@@ -11,11 +11,18 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -98,28 +105,92 @@ import kotlin.math.sign
  * trip settings.
  */
 @Composable
-fun TripsCard(recorder: TripRecorder, shown: Int, modifier: Modifier = Modifier) {
+fun TripsCard(recorder: TripRecorder, shown: Int, onOpen: (Trip) -> Unit, modifier: Modifier = Modifier) {
     // Each opening of the drawer starts on the trips, not on the settings.
     var settingsOpen by remember(shown) { mutableStateOf(false) }
     val live by recorder.live.collectAsState()
-    QsCard(modifier) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CardLabel(stringResource(R.string.trips_title))
-            ExperimentalTag()
-            live?.let { RecordingMark(it) }
-            Spacer(Modifier.weight(1f))
+    BoxWithConstraints(modifier) {
+        // A short card (a small landscape screen): the deck takes the header's and the date scale's room, the header
+        // shrinks to a strip of buttons down the side.
+        val compact = maxHeight < COMPACT_CARD
+        val settingsButton = @Composable {
             GlassButton(
                 if (settingsOpen) Icons.Close else Icons.Tune, stringResource(R.string.trips_settings), { settingsOpen = !settingsOpen },
                 size = 30.dp, iconSize = 14.dp,
             )
         }
-        if (settingsOpen) TripSettingsPanel(recorder) else TripPages(recorder, shown)
+        QsCard(Modifier.fillMaxSize(), padding = if (compact) 8.dp else 18.dp) {
+            if (compact) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (settingsOpen) TripSettingsPanel(recorder) else TripPages(recorder, shown.toLong(), onOpen, compact = true) { t, settings -> TripPage(recorder, t, settings) }
+                    }
+                    Column(Modifier.fillMaxHeight(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                        settingsButton()
+                        live?.let { RecordingMark(it, dotOnly = true) }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CardLabel(stringResource(R.string.trips_title))
+                    ExperimentalTag()
+                    live?.let { RecordingMark(it) }
+                    Spacer(Modifier.weight(1f))
+                    settingsButton()
+                }
+                if (settingsOpen) TripSettingsPanel(recorder) else TripPages(recorder, shown.toLong(), onOpen, compact = false) { t, settings -> TripPage(recorder, t, settings) }
+            }
+        }
+    }
+}
+
+/** Below this the card has no room for its header, the deck and the date scale together. */
+private val COMPACT_CARD = 300.dp
+/** Below this a trip's page drops the captions and puts time and speed in one line under the figures. */
+private val COMPACT_PAGE = 210.dp
+
+/**
+ * A trip held down on the card, large over the drawer: the same deck and date scale, starting on that trip,
+ * with each card in the detailed layout ([TripDetail]). A tap outside the panel or on the close button puts
+ * it away; it closes by itself once no trip is left.
+ */
+@Composable
+fun TripPopup(recorder: TripRecorder, trip: Trip, onClose: () -> Unit) {
+    val empty = recorder.store.trips.collectAsState().value.isEmpty()
+    LaunchedEffect(empty) { if (empty) onClose() }
+    if (empty) return
+    val shape = RoundedCornerShape(Qs.TileRadius)
+    val noRipple = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(Qs.DrawerRadius)).background(Color(0xB3000000))
+            .clickable(interactionSource = noRipple, indication = null, onClick = onClose)
+            .padding(16.dp),
+        Alignment.Center,
+    ) {
+        Column(
+            // Taps on the panel stay on it.
+            Modifier.fillMaxSize().clip(shape).background(Color(0xFF151C28)).border(1.dp, Qs.Hairline, shape)
+                .clickable(interactionSource = noRipple, indication = null) {}
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CardLabel(stringResource(R.string.trips_title))
+                Spacer(Modifier.weight(1f))
+                GlassButton(Icons.Close, stringResource(R.string.close), onClose)
+            }
+            TripPages(recorder, trip.id, onOpen = null, compact = false) { t, settings ->
+                Column(Modifier.fillMaxSize().background(Color(0xFF151C28)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TripDetail(recorder, t, settings)
+                }
+            }
+        }
     }
 }
 
 /** A red dot that breathes while driving (grey while parked), with the distance and time so far. */
 @Composable
-private fun RecordingMark(live: LiveTrip) {
+private fun RecordingMark(live: LiveTrip, dotOnly: Boolean = false) {
     val locale = locale()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(live.startMs) {
@@ -129,6 +200,10 @@ private fun RecordingMark(live: LiveTrip) {
         }
     }
     val pulse by rememberInfiniteTransition(label = "rec").animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "rec")
+    if (dotOnly) {
+        Box(Modifier.size(10.dp).alpha(if (live.parked) 1f else pulse).clip(CircleShape).background(if (live.parked) Qs.Muted else Qs.EnergyCritical))
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(8.dp).alpha(if (live.parked) 1f else pulse).clip(CircleShape).background(if (live.parked) Qs.Muted else Qs.EnergyCritical))
         val state = stringResource(if (live.parked) R.string.trips_parked else R.string.trips_recording)
@@ -136,8 +211,15 @@ private fun RecordingMark(live: LiveTrip) {
     }
 }
 
+/**
+ * The deck and its date scale. [start] resets it: the drawer's opening count (the card starts on the newest
+ * trip) or, in the popup, the id of the trip to start on. [page] draws the trip in front.
+ */
 @Composable
-private fun ColumnScope.TripPages(recorder: TripRecorder, shown: Int) {
+private fun ColumnScope.TripPages(
+    recorder: TripRecorder, start: Long, onOpen: ((Trip) -> Unit)?, compact: Boolean,
+    page: @Composable (Trip, TripSettings) -> Unit,
+) {
     val newestFirst by recorder.store.trips.collectAsState()
     val settings by recorder.store.settings.collectAsState()
     if (newestFirst.isEmpty()) {
@@ -147,12 +229,13 @@ private fun ColumnScope.TripPages(recorder: TripRecorder, shown: Int) {
         }
         return
     }
-    // Time runs left to right; each opening of the drawer starts on the newest trip.
+    // Time runs left to right; the deck starts on the trip [start] names, else the newest.
     val trips = remember(newestFirst) { newestFirst.asReversed() }
+    fun startIndex() = trips.indexOfFirst { it.id == start }.takeIf { it >= 0 } ?: trips.lastIndex
     val scope = rememberCoroutineScope()
     // The trip in front, as a fraction while the deck moves.
-    val pos = remember { Animatable(trips.lastIndex.toFloat()) }
-    LaunchedEffect(shown, trips.size) { pos.snapTo(trips.lastIndex.toFloat()) }
+    val pos = remember { Animatable(startIndex().toFloat()) }
+    LaunchedEffect(start, trips.size) { pos.snapTo(startIndex().toFloat()) }
     val last = trips.lastIndex.toFloat()
     fun goTo(i: Int, velocity: Float = 0f) {
         scope.launch { pos.animateTo(i.coerceIn(0, trips.lastIndex).toFloat(), spring(stiffness = Spring.StiffnessMediumLow), velocity) }
@@ -161,10 +244,12 @@ private fun ColumnScope.TripPages(recorder: TripRecorder, shown: Int) {
         scope.launch { pos.snapTo(p.coerceIn(0f, last)) }
     }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
-        val cardWidth = maxWidth - STACK_PEEK * STACK_LAYERS * 2
+        // A short card is often a narrow one too: the stack behind peeks out less, the trip in front gets the width.
+        val peek = if (compact) STACK_PEEK_COMPACT else STACK_PEEK
+        val cardWidth = maxWidth - peek * STACK_LAYERS * 2
         val density = LocalDensity.current
         val stepPx = with(density) { cardWidth.toPx() } * STEP_SHARE
-        val peekPx = with(density) { STACK_PEEK.toPx() }
+        val peekPx = with(density) { peek.toPx() }
         Box(
             // Consumes the horizontal drag, so the open drawer's swipe-to-close doesn't take it.
             Modifier.fillMaxSize().pointerInput(trips.size, stepPx) {
@@ -197,15 +282,16 @@ private fun ColumnScope.TripPages(recorder: TripRecorder, shown: Int) {
                         StackedCard(
                             i, pos, cardWidth, stepPx, peekPx,
                             onTap = if (i == front) null else ({ goTo(i) }),
+                            onLongPress = onOpen?.let { open -> { open(trips[i]) } },
                         ) {
                             // Only a card on its way to or from the front shows its trip; the rest are plain backs.
-                            if (abs(i - p) < 1f) TripPage(recorder, trips[i], settings)
+                            if (abs(i - p) < 1f) page(trips[i], settings)
                         }
                     }
                 }
         }
     }
-    DateScale(trips, { pos.value }, ::scrubTo, { goTo(pos.value.roundToInt()) }, { goTo(it) }, Modifier.fillMaxWidth().padding(top = 6.dp, start = 6.dp, end = 6.dp))
+    if (!compact) DateScale(trips, { pos.value }, ::scrubTo, { goTo(pos.value.roundToInt()) }, { goTo(it) }, Modifier.fillMaxWidth().padding(top = 6.dp, start = 6.dp, end = 6.dp))
 }
 
 /**
@@ -215,8 +301,13 @@ private fun ColumnScope.TripPages(recorder: TripRecorder, shown: Int) {
  * each a little shorter and darker, like a fanned deck seen from above.
  */
 @Composable
-private fun StackedCard(i: Int, pos: Animatable<Float, *>, width: Dp, stepPx: Float, peekPx: Float, onTap: (() -> Unit)?, content: @Composable () -> Unit) {
+private fun StackedCard(
+    i: Int, pos: Animatable<Float, *>, width: Dp, stepPx: Float, peekPx: Float,
+    onTap: (() -> Unit)?, onLongPress: (() -> Unit)?, content: @Composable () -> Unit,
+) {
     val shape = RoundedCornerShape(18.dp)
+    val tap by rememberUpdatedState(onTap)
+    val longPress by rememberUpdatedState(onLongPress)
     Box(
         Modifier.width(width).fillMaxHeight()
             .graphicsLayer {
@@ -245,11 +336,13 @@ private fun StackedCard(i: Int, pos: Animatable<Float, *>, width: Dp, stepPx: Fl
                 drawRect(Color.Black, alpha = (a * 0.12f).coerceAtMost(0.4f))
                 drawRoundRect(Qs.Hairline, cornerRadius = CornerRadius(18.dp.toPx()), style = Stroke(1.dp.toPx()))
             }
-            .then(if (onTap != null) Modifier.pointerInput(i) { detectTapGestures { onTap() } } else Modifier),
+            // A tap brings a peeking card forward; holding any card opens its trip large. A drag cancels both.
+            .pointerInput(i) { detectTapGestures(onTap = { tap?.invoke() }, onLongPress = { longPress?.invoke() }) },
     ) { content() }
 }
 
 private val STACK_PEEK = 22.dp
+private val STACK_PEEK_COMPACT = 8.dp
 private val CARD_BACK = Color(0xFF232833)
 private const val STACK_LAYERS = 2
 private const val STACK_SHRINK = 0.09f
@@ -398,9 +491,12 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
     val locale = locale()
     // The list carries a thinned route; the full one is read from disk for the map.
     val trip by produceState(listed, listed.id) { value = recorder.store.full(listed.id) ?: listed }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Too short for the full figures: a smaller header, one line per source, time and speed in one line.
+    val compact = maxHeight < COMPACT_PAGE
     Row(
-        Modifier.fillMaxSize().background(Color(0xFF161A22)).padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().background(Color(0xFF161A22)).padding(if (compact) 6.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
     ) {
         if (trip.path.size >= 2) {
             TripMap(trip.path, Modifier.weight(0.8f).fillMaxHeight(), stringResource(R.string.trips_map_attribution))
@@ -409,6 +505,25 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
                 Text(stringResource(R.string.trips_no_route), color = Qs.Muted, fontSize = 13.sp)
             }
         }
+        if (compact) {
+            Column(Modifier.weight(2.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            QsText(dateTime(trip.startMs, locale), 13.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                            if (trip.sample) SampleTag()
+                        }
+                        QsText(route(trip), 11.sp, Qs.Muted)
+                    }
+                    QsText(km(trip.distanceKm, locale), 15.sp, weight = FontWeight.Bold)
+                    trip.cost(settings)?.let { QsText(money(it, locale), 13.sp, Qs.TextSoft, FontWeight.SemiBold) }
+                    DeleteButton(30.dp) { recorder.delete(trip.id) }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Qs.Hairline))
+                KeyFigures(trip, settings, locale, Modifier.weight(1f).fillMaxWidth(), compact = true)
+                OtherFiguresLine(trip, Modifier.fillMaxWidth())
+            }
+        } else
         Column(Modifier.weight(2.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -429,6 +544,7 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
             }
         }
     }
+    }
 }
 
 /**
@@ -436,7 +552,7 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
  * beside it, a bar for the share of the battery or tank it used (of the capacities in the settings), and the distance driven on that source.
  */
 @Composable
-private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modifier: Modifier) {
+private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modifier: Modifier, compact: Boolean = false) {
     val none = "—"
     val est = if (trip.energyEstimated) "≈ " else ""
     val kmPerL = trip.fuelL?.takeIf { it > 0 && trip.distanceKm >= Trip.MIN_RATE_KM }?.let { trip.distanceKm / it }
@@ -450,15 +566,16 @@ private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modif
     val electricKm = trip.electricKm?.let { stringResource(R.string.trip_km_electric, km(it, locale)) }
     val engineKm = trip.engineKm?.let { stringResource(R.string.trip_km_engine, km(it, locale)) }
     val out = trip.batteryOutKwh
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val valueSize = if (compact) 20.sp else 24.sp
+    val electricity: @Composable (Modifier) -> Unit = { m ->
         // With the battery's own split, the electricity bar is its balance: what was used, and what braking
         // and the engine put back, as shares of what the battery delivered. Without it, the share of the battery.
         if (out != null && out > 0) {
             val regen = trip.regenKwh ?: 0.0
             val engine = trip.engineChargeKwh ?: 0.0
             SourceRow(
-                Qs.Energy, trip.energyPer100?.let { number(it, 1, locale) } ?: none, "kWh/100km", trip.energyKwh?.let { kwh(it, false, locale) },
-                weight = 1.2f,
+                m, Qs.Energy, trip.energyPer100?.let { number(it, 1, locale) } ?: none, "kWh/100km", trip.energyKwh?.let { kwh(it, false, locale) },
+                valueSize,
                 bar = {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         listOf((out - regen - engine).coerceAtLeast(0.0) to Qs.Energy, regen to REGEN, engine to Qs.Fuel)
@@ -467,7 +584,7 @@ private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modif
                     }
                 },
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (!compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     QsText(stringResource(R.string.trip_of_out, number(out, 2, locale)), 11.sp, Qs.Muted)
                     QsText(stringResource(R.string.trip_regen_back, number(regen, 2, locale)), 11.sp, REGEN)
                     QsText(stringResource(R.string.trip_engine_back, number(engine, 2, locale)), 11.sp, Qs.Fuel)
@@ -475,15 +592,22 @@ private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modif
             }
         } else {
             SourceRow(
-                Qs.Energy, trip.energyPer100?.let { est + number(it, 1, locale) } ?: none, "kWh/100km",
-                trip.energyKwh?.let { est + kwh(it, false, locale) },
+                m, Qs.Energy, trip.energyPer100?.let { est + number(it, 1, locale) } ?: none, "kWh/100km",
+                trip.energyKwh?.let { est + kwh(it, false, locale) }, valueSize,
                 bar = { ShareBar(socUsed, Qs.Energy) },
-            ) { Caption(listOfNotNull(battery, electricKm).joinToString(" · ")) }
+            ) { if (!compact) Caption(listOfNotNull(battery, electricKm).joinToString(" · ")) }
         }
+    }
+    val fuel: @Composable (Modifier) -> Unit = { m ->
         SourceRow(
-            Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: none, "km/L", trip.fuelL?.let { litres(it, locale) },
+            m, Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: none, "km/L", trip.fuelL?.let { litres(it, locale) }, valueSize,
             bar = { ShareBar(fuelUsed, Qs.Fuel) },
-        ) { Caption(listOfNotNull(tank, engineKm).joinToString(" · ")) }
+        ) { if (!compact) Caption(listOfNotNull(tank, engineKm).joinToString(" · ")) }
+    }
+    // Compact: no captions, both sources the same height (the popup shows the rest).
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
+        electricity(Modifier.weight(if (!compact && out != null && out > 0) 1.2f else 1f).fillMaxWidth())
+        fuel(Modifier.weight(1f).fillMaxWidth())
     }
 }
 
@@ -502,15 +626,15 @@ private fun Caption(text: String) {
 
 /** One energy source: its consumption large in its colour, what the trip spent beside it, a bar, and a caption. */
 @Composable
-private fun ColumnScope.SourceRow(
-    color: Color, value: String, unit: String, spent: String?, weight: Float = 1f,
+private fun SourceRow(
+    modifier: Modifier, color: Color, value: String, unit: String, spent: String?, valueSize: TextUnit,
     bar: @Composable () -> Unit, caption: @Composable () -> Unit,
 ) {
-    Row(Modifier.weight(weight).fillMaxWidth()) {
+    Row(modifier) {
         Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(color))
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             Row(verticalAlignment = Alignment.Bottom) {
-                QsText(value, 24.sp, color, FontWeight.Bold)
+                QsText(value, valueSize, color, FontWeight.Bold)
                 QsText(" $unit", 12.sp, Qs.Muted, modifier = Modifier.padding(bottom = 4.dp))
                 Spacer(Modifier.weight(1f))
                 spent?.let { QsText(it, 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 3.dp)) }
@@ -521,18 +645,142 @@ private fun ColumnScope.SourceRow(
     }
 }
 
+/**
+ * The popup's trip (layout C3): when and where on top; the map on the left, its line green on the battery
+ * and amber on the engine; on the right distance, time and cost, then a ledger for combustion and one for
+ * electricity, each with its rate, amounts and cost on one line and its before-and-after underneath.
+ */
+@Composable
+private fun ColumnScope.TripDetail(recorder: TripRecorder, listed: Trip, settings: TripSettings) {
+    val locale = locale()
+    val trip by produceState(listed, listed.id) { value = recorder.store.full(listed.id) ?: listed }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        QsText(dateTime(trip.startMs, locale), 17.sp, weight = FontWeight.SemiBold)
+        if (trip.sample) SampleTag()
+        QsText("· ${route(trip)}", 14.sp, Qs.Muted, modifier = Modifier.weight(1f))
+        DeleteButton { recorder.delete(trip.id) }
+    }
+    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.weight(0.44f).fillMaxHeight()) {
+            if (trip.path.size >= 2) {
+                TripMap(trip.path, Modifier.fillMaxSize(), stringResource(R.string.trips_map_attribution))
+                if (trip.path.any { it.engine != null }) RouteLegend(Modifier.align(Alignment.BottomStart).padding(8.dp))
+            } else {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color(0xFF1A1D24)), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.trips_no_route), color = Qs.Muted, fontSize = 13.sp)
+                }
+            }
+        }
+        // Natural heights, top to bottom: the totals, how the distance split, each source, then the driving.
+        Column(Modifier.weight(0.56f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val tile = Modifier.weight(1f).fillMaxHeight()
+                StatTile(stringResource(R.string.trip_distance), km(trip.distanceKm, locale), tile,
+                    trip.avgSpeedKmh?.let { stringResource(R.string.trip_avg_short, "$it km/h") })
+                StatTile(stringResource(R.string.trip_duration), tripDuration(trip.durationMs), tile,
+                    stringResource(R.string.trip_driving_short, tripDuration(trip.drivingMs)))
+                StatTile(stringResource(R.string.trip_max_speed), trip.maxSpeedKmh?.let { "$it km/h" } ?: "—", tile)
+                StatTile(stringResource(R.string.trip_cost), trip.cost(settings)?.let { money(it, locale) } ?: stringResource(R.string.trips_price_unset), tile)
+            }
+            DistanceSplit(trip, locale)
+            FuelLedger(trip, settings, locale)
+            ElectricLedger(trip, settings, locale)
+        }
+    }
+}
+
+/** The distance on the battery and on the engine, as one bar in the map's colours; nothing when the car never said. */
+@Composable
+private fun DistanceSplit(trip: Trip, locale: Locale) {
+    val engine = trip.engineKm ?: return
+    val electric = trip.electricKm ?: return
+    val total = (engine + electric).takeIf { it > 0 } ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(electric to routeColor(false), engine to routeColor(true)).filter { it.first > 0 }
+                .forEach { (k, c) -> Box(Modifier.weight((k / total).toFloat()).fillMaxHeight().background(c)) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            QsText("${stringResource(R.string.trip_km_electric, km(electric, locale))} · ${(electric / total * 100).roundToInt()}%", 12.sp, routeColor(false))
+            QsText("${(engine / total * 100).roundToInt()}% · ${stringResource(R.string.trip_km_engine, km(engine, locale))}", 12.sp, routeColor(true))
+        }
+    }
+}
+
+@Composable
+private fun RouteLegend(modifier: Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xCC0E121A)).padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(false to R.string.trip_battery, true to R.string.trip_legend_engine).forEach { (engine, label) ->
+            Box(Modifier.width(14.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(routeColor(engine)))
+            QsText(stringResource(label), 11.sp, Qs.TextSoft, modifier = Modifier.padding(end = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, modifier: Modifier, sub: String? = null) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF161A22)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        QsText(label, 11.sp, Qs.Muted)
+        QsText(value, 19.sp, weight = FontWeight.SemiBold)
+        sub?.let { QsText(it, 11.sp, Qs.TextSoft) }
+    }
+}
+
+/** Combustion: km/L large, then the litres and the km on the engine, the fuel cost; the tank before and after, and what the engine charged. */
+@Composable
+private fun FuelLedger(trip: Trip, settings: TripSettings, locale: Locale) {
+    val kmPerL = trip.fuelL?.takeIf { it > 0 && trip.distanceKm >= Trip.MIN_RATE_KM }?.let { trip.distanceKm / it }
+    Ledger(
+        Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: "—",
+        listOfNotNull("km/L", trip.fuelL?.let { litres(it, locale) }, trip.engineKm?.let { km(it, locale) }).joinToString(" · "),
+        settings.fuelPrice?.let { p -> trip.fuelL?.let { money(it * p, locale) } },
+        left = if (trip.fuelPctStart != null && trip.fuelPctEnd != null) "${stringResource(R.string.trip_fuel_level)} ${trip.fuelPctStart}% → ${trip.fuelPctEnd}%" else null,
+        right = trip.engineChargeKwh?.takeIf { it > 0 }?.let { stringResource(R.string.trip_engine_charged, kwh(it, false, locale)) },
+        rightColor = Qs.Fuel,
+    )
+}
+
+/** Electricity: kWh/100 km large, then the energy and the km on the battery, its cost; the charge before and after, and what braking put back. */
+@Composable
+private fun ElectricLedger(trip: Trip, settings: TripSettings, locale: Locale) {
+    val est = if (trip.energyEstimated) "≈ " else ""
+    Ledger(
+        Qs.Energy, trip.energyPer100?.let { est + number(it, 1, locale) } ?: "—",
+        listOfNotNull("kWh/100km", trip.energyKwh?.let { est + kwh(it, false, locale) }, trip.electricKm?.let { km(it, locale) }).joinToString(" · "),
+        settings.energyPrice?.let { p -> trip.energyKwh?.let { money(maxOf(0.0, it) * p, locale) } },
+        left = if (trip.socStart != null && trip.socEnd != null) "${stringResource(R.string.trip_battery)} ${trip.socStart}% → ${trip.socEnd}%" else null,
+        right = trip.regenKwh?.takeIf { it > 0 }?.let { stringResource(R.string.trip_regen_back, kwh(it, false, locale)) },
+        rightColor = REGEN,
+    )
+}
+
+/** One source: a stripe in its colour; the rate large, the units and amounts beside it, the cost at the end; two notes underneath. */
+@Composable
+private fun Ledger(color: Color, value: String, amounts: String, cost: String?, left: String?, right: String?, rightColor: Color) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)).background(Color(0xFF161A22))) {
+        Box(Modifier.width(4.dp).fillMaxHeight().background(color))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                QsText(value, 30.sp, color, FontWeight.Bold)
+                QsText(" $amounts", 13.sp, Qs.Muted, modifier = Modifier.weight(1f).padding(bottom = 5.dp))
+                cost?.let { QsText(it, 17.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp)) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                QsText(left.orEmpty(), 12.sp, Qs.Muted)
+                right?.let { QsText(it, 12.sp, rightColor) }
+            }
+        }
+    }
+}
+
 /** Time and speed, then the battery's charge at the start and the end, as label-and-value lines. */
 @Composable
 private fun OtherFigures(trip: Trip, modifier: Modifier) {
-    val lines = buildList {
-        add(R.string.trip_duration to tripDuration(trip.durationMs))
-        add(R.string.trip_driving_time to tripDuration(trip.drivingMs))
-        trip.avgSpeedKmh?.let { add(R.string.trip_avg_speed to "$it km/h") }
-        trip.maxSpeedKmh?.let { add(R.string.trip_max_speed to "$it km/h") }
-        if (trip.socStart != null && trip.socEnd != null) add(R.string.trip_battery to "${trip.socStart}% → ${trip.socEnd}%")
-    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
-        lines.forEach { (label, value) ->
+        otherLines(trip).forEach { (label, value) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 QsText(stringResource(label), 12.sp, Qs.Muted, modifier = Modifier.weight(1f))
                 QsText(value, 14.sp, weight = FontWeight.SemiBold)
@@ -540,6 +788,28 @@ private fun OtherFigures(trip: Trip, modifier: Modifier) {
         }
     }
 }
+
+/** The same figures in one line that scrolls sideways, for a short card. */
+@Composable
+private fun OtherFiguresLine(trip: Trip, modifier: Modifier) {
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        otherLines(trip).forEach { (label, value) ->
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                QsText(stringResource(label), 11.sp, Qs.Muted)
+                QsText(value, 13.sp, weight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+private fun otherLines(trip: Trip) =
+    buildList {
+        add(R.string.trip_duration to tripDuration(trip.durationMs))
+        add(R.string.trip_driving_time to tripDuration(trip.drivingMs))
+        trip.avgSpeedKmh?.let { add(R.string.trip_avg_speed to "$it km/h") }
+        trip.maxSpeedKmh?.let { add(R.string.trip_max_speed to "$it km/h") }
+        if (trip.socStart != null && trip.socEnd != null) add(R.string.trip_battery to "${trip.socStart}% → ${trip.socEnd}%")
+    }
 
 /** A small "experimental" mark for a widget still being tried on the car. */
 @Composable
@@ -562,7 +832,7 @@ private fun route(trip: Trip): String {
 
 /** Deleting asks for a second tap; the confirmation lapses after a few seconds. */
 @Composable
-private fun DeleteButton(onDelete: () -> Unit) {
+private fun DeleteButton(size: Dp = 36.dp, onDelete: () -> Unit) {
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(armed) {
         if (armed) {
@@ -576,7 +846,7 @@ private fun DeleteButton(onDelete: () -> Unit) {
         label = if (armed) text else null,
         tint = if (armed) Qs.EnergyCritical else Qs.Muted,
         background = if (armed) Qs.EnergyCritical.copy(alpha = 0.22f) else Qs.Button,
-        size = 36.dp, iconSize = 14.dp,
+        size = size, iconSize = 14.dp,
     )
 }
 

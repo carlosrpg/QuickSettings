@@ -472,6 +472,9 @@ class SettingsActivity : ComponentActivity() {
         SecondsSlider(R.string.open_idle, R.string.open_idle_hint, R.string.never, config.openIdleSeconds) { s ->
             store.update { it.copy(openIdleSeconds = s) }
         }
+        ValueSlider(R.string.open_opacity, R.string.open_opacity_hint, config.openOpacity, 0.5f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }) { v ->
+            store.update { it.copy(openOpacity = (v * 20).roundToInt() / 20f) }
+        }
     }
 
     /** A 0 to [MAX_SECONDS] slider in whole seconds; 0 reads as [zero] ("never", "immediately"). */

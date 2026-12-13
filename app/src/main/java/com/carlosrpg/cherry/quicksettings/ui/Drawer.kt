@@ -76,6 +76,7 @@ import app.jconfig.carbus.carinfo.CabinTempSpec
 import app.jconfig.carbus.carinfo.FanSpec
 import app.jconfig.carbus.carinfo.RegenLevel
 import com.carlosrpg.cherry.quicksettings.R
+import com.carlosrpg.cherry.quicksettings.trip.Trip
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
@@ -756,10 +757,12 @@ private fun OpenDrawer(
     val serverUp by PhoneLink.running.collectAsState()
     val phoneReady = config.phoneControl && (PhoneLink.relayConfigured || serverUp)
     val qr = showQr && phoneReady
+    // A trip held down on the trips card, shown large over the drawer.
+    var bigTrip by remember(shown) { mutableStateOf<Trip?>(null) }
     Box(Modifier.fillMaxSize()) {
     Row(
         Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
-            .clip(shape).background(Qs.GlassOpen).border(1.dp, Qs.Hairline, shape).padding(24.dp),
+            .clip(shape).background(Qs.GlassOpen.copy(alpha = config.openOpacity)).border(1.dp, Qs.Hairline, shape).padding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (driverRight) VolumeSliders(car, actions) else ClimateSliders(car, actions)
@@ -842,7 +845,7 @@ private fun OpenDrawer(
                             WidgetType.CAR_MODE -> DriveEnergyCard(car, actions, m, wide)
                             WidgetType.AUTONOMY -> RangeCard(car, m)
                             WidgetType.WEATHER -> WeatherCard(actions.weather, m)
-                            WidgetType.TRIPS -> TripsCard(actions.trips, shown, m)
+                            WidgetType.TRIPS -> TripsCard(actions.trips, shown, { bigTrip = it }, m)
                         }
                     }
                     val used = row.sumOf { it.span().coerceAtMost(columns) }
@@ -853,5 +856,6 @@ private fun OpenDrawer(
         if (driverRight) ClimateSliders(car, actions) else VolumeSliders(car, actions)
     }
     if (qr) PhoneQr { showQr = false }
+    bigTrip?.let { TripPopup(actions.trips, it) { bigTrip = null } }
     }
 }

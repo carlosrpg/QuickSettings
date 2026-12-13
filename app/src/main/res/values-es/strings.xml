@@ -327,6 +327,8 @@
     <string name="car_gesture_hint">El propio deslizamiento de dos dedos hacia abajo del auto abre el panel completo, sin app de gestos. Mantén los dedos juntos y empieza a moverlos de inmediato: el auto interpreta un cambio en su separación como un pellizco y una pausa como una pulsación larga.</string>
     <string name="open_idle">Cerrar el panel abierto tras</string>
     <string name="open_idle_hint">Cuánto tiempo el panel completo queda abierto sin tocarlo. Nunca: queda hasta que lo deslices para cerrarlo o el auto empiece a moverse.</string>
+    <string name="open_opacity">Opacidad del panel</string>
+    <string name="open_opacity_hint">Cuánto se ve a través del panel completo. 100%: totalmente opaco.</string>
     <string name="never">Nunca</string>
     <string name="seconds">%1$d s</string>
     <string name="auto_wifi_delay">Esperar antes de abrir</string>
@@ -427,6 +429,8 @@
     <string name="trip_driving_time">Tiempo de conducción</string>
     <string name="trip_avg_speed">Velocidad media</string>
     <string name="trip_max_speed">Velocidad máxima</string>
+    <string name="trip_avg_short">prom. %1$s</string>
+    <string name="trip_driving_short">al volante %1$s</string>
     <string name="trip_fuel">Combustible</string>
     <string name="trip_fuel_per_100">L/100 km</string>
     <string name="trip_energy">Energía eléctrica usada</string>
@@ -440,6 +444,8 @@
     <string name="trip_of_out">de %1$s entregados</string>
     <string name="trip_regen_back">frenado +%1$s</string>
     <string name="trip_engine_back">motor +%1$s</string>
+    <string name="trip_legend_engine">Motor</string>
+    <string name="trip_engine_charged">Cargó la batería +%1$s</string>
     <string name="trip_electric_km">km eléctricos</string>
     <string name="trip_engine_km">km con el motor</string>
     <string name="trip_battery">Batería</string>

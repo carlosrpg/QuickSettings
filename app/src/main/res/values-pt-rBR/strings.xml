@@ -317,6 +317,8 @@
     <string name="car_gesture_hint">O gesto de dois dedos para baixo do próprio carro abre a gaveta completa, sem app de gestos. Mantenha os dedos juntos e comece a mover logo: o carro entende uma mudança na distância entre eles como pinça, e uma pausa como toque longo.</string>
     <string name="open_idle">Fechar a gaveta aberta após</string>
     <string name="open_idle_hint">Quanto tempo a gaveta completa fica aberta sem um toque. Nunca: fica até você deslizá-la para fora ou o carro começar a andar.</string>
+    <string name="open_opacity">Opacidade da gaveta</string>
+    <string name="open_opacity_hint">Quanto a gaveta completa deixa ver o que está atrás. 100%: totalmente opaca.</string>
     <string name="never">Nunca</string>
     <string name="seconds">%1$d s</string>
     <string name="auto_wifi_delay">Esperar antes de abrir</string>
@@ -417,6 +419,8 @@
     <string name="trip_driving_time">Tempo de condução</string>
     <string name="trip_avg_speed">Velocidade média</string>
     <string name="trip_max_speed">Velocidade máxima</string>
+    <string name="trip_avg_short">méd. %1$s</string>
+    <string name="trip_driving_short">rodando %1$s</string>
     <string name="trip_fuel">Combustível</string>
     <string name="trip_fuel_per_100">L/100km</string>
     <string name="trip_energy">Energia elétrica usada</string>
@@ -430,6 +434,8 @@
     <string name="trip_of_out">de %1$s entregues</string>
     <string name="trip_regen_back">frenagem +%1$s</string>
     <string name="trip_engine_back">motor +%1$s</string>
+    <string name="trip_legend_engine">Motor</string>
+    <string name="trip_engine_charged">Carregou a bateria +%1$s</string>
     <string name="trip_electric_km">Km elétricos</string>
     <string name="trip_engine_km">Km com o motor</string>
     <string name="trip_battery">Bateria</string>
