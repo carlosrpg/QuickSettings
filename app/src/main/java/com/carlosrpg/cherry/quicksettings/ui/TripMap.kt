@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -52,8 +54,8 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.tan
 
-/** One map tile: zoom, column, row; [hiDpi] asks for the 512-pixel version. */
-data class TileKey(val z: Int, val x: Int, val y: Int, val hiDpi: Boolean)
+/** One map tile: zoom, column, row. */
+data class TileKey(val z: Int, val x: Int, val y: Int)
 
 /**
  * Web Mercator in "world pixels": at zoom z the world is 2^z tiles of [tile] pixels a side.
@@ -80,19 +82,25 @@ object Mercator {
 }
 
 /**
- * Map tiles: CARTO's dark basemap, drawn from OpenStreetMap data, which suits the drawer's night glass.
- * Kept in memory for the session and on disk in the app's cache, so a trip opened again (or one in
- * the same area) draws offline; with no tile at all the route still draws on a plain background.
+ * Map tiles: OpenStreetMap's standard map, which needs no key, drawn dark ([DarkMap]) to suit the
+ * drawer's night glass. (CARTO's dark basemap, used before, now answers every request without an API key
+ * with a picture saying so.) Kept in memory for the session and on disk in the app's cache, as the tile
+ * policy asks, so a trip opened again (or one in the same area) draws offline; with no tile at all the
+ * route still draws on a plain background.
  */
 object MapTiles {
     private const val TAG = "QsTiles"
+    private const val DIR = "osm-tiles"
     private val memory = LruCache<TileKey, ImageBitmap>(96)
     private val fetching = Mutex()
+    @Volatile private var cleaned = false
 
     suspend fun load(context: Context, key: TileKey): ImageBitmap? {
         memory.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val file = File(context.cacheDir, "tiles/${key.z}_${key.x}_${key.y}${if (key.hiDpi) "@2x" else ""}.png")
+            // The CARTO tiles cached before are "API key required" pictures: drop them once.
+            if (!cleaned) { File(context.cacheDir, "tiles").deleteRecursively(); cleaned = true }
+            val file = File(context.cacheDir, "$DIR/${key.z}_${key.x}_${key.y}.png")
             val bytes = if (file.exists()) file.readBytes() else fetch(key)?.also { b ->
                 file.parentFile?.mkdirs()
                 runCatching { file.writeBytes(b) }
@@ -101,11 +109,10 @@ object MapTiles {
         }
     }
 
-    /** One download at a time: a map is a dozen tiles, and the tile server asks clients to go easy. */
+    /** One download at a time, named by the app: a map is a dozen tiles, and the tile policy asks clients to go easy. */
     private suspend fun fetch(key: TileKey): ByteArray? = fetching.withLock {
         runCatching {
-            val sub = "abcd"[(key.x + key.y) % 4]
-            val url = URL("https://$sub.basemaps.cartocdn.com/dark_all/${key.z}/${key.x}/${key.y}${if (key.hiDpi) "@2x" else ""}.png")
+            val url = URL("https://tile.openstreetmap.org/${key.z}/${key.x}/${key.y}.png")
             (url.openConnection() as HttpURLConnection).run {
                 connectTimeout = 5_000
                 readTimeout = 8_000
@@ -121,6 +128,22 @@ object MapTiles {
 }
 
 private val MapBackground = Color(0xFF1A1D24)
+
+/**
+ * OpenStreetMap's light map turned into the drawer's dark one: inverted to grey and squeezed into a dark range
+ * with a cool tint. Land comes out near the card's background, roads a shade darker with lighter edges, labels
+ * light; water ends up a muted grey, lighter than land (one linear filter can't keep it both blue and dark).
+ */
+private val DarkMap = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            -0.299f * 0.68f, -0.587f * 0.68f, -0.114f * 0.68f, 0f, 0.68f * 255 + 16f,
+            -0.299f * 0.70f, -0.587f * 0.70f, -0.114f * 0.70f, 0f, 0.70f * 255 + 18f,
+            -0.299f * 0.76f, -0.587f * 0.76f, -0.114f * 0.76f, 0f, 0.76f * 255 + 24f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    ),
+)
 private const val TILE_DP = 256
 
 /** The route on the map, fitted to the view: blue line, green start, red end. */
@@ -132,7 +155,6 @@ fun TripMap(path: List<GeoPoint>, modifier: Modifier = Modifier, attribution: St
         val w = constraints.maxWidth.toDouble()
         val h = constraints.maxHeight.toDouble()
         val tile = TILE_DP * density.toDouble()
-        val hiDpi = density >= 1.5f
         val pad = 28 * density.toDouble()
         val z = remember(path, w, h) { Mercator.fitZoom(path, w, h, pad, tile) }
         val (originX, originY) = remember(path, z, w, h) {
@@ -142,14 +164,14 @@ fun TripMap(path: List<GeoPoint>, modifier: Modifier = Modifier, attribution: St
                 ((xs.min() + xs.max()) / 2 - w / 2) to ((ys.min() + ys.max()) / 2 - h / 2)
             }
         }
-        val keys = remember(z, originX, originY, w, h, hiDpi) {
+        val keys = remember(z, originX, originY, w, h) {
             if (path.isEmpty()) emptyList() else {
                 val count = 1 shl z
                 val x0 = floor(originX / tile).toInt()
                 val x1 = floor((originX + w) / tile).toInt()
                 val y0 = max(0, floor(originY / tile).toInt())
                 val y1 = min(count - 1, floor((originY + h) / tile).toInt())
-                (y0..y1).flatMap { y -> (x0..x1).map { x -> Triple(x, y, TileKey(z, Math.floorMod(x, count), y, hiDpi)) } }
+                (y0..y1).flatMap { y -> (x0..x1).map { x -> Triple(x, y, TileKey(z, Math.floorMod(x, count), y)) } }
             }
         }
         val images = remember(keys) { mutableStateMapOf<TileKey, ImageBitmap>() }
@@ -160,7 +182,7 @@ fun TripMap(path: List<GeoPoint>, modifier: Modifier = Modifier, attribution: St
             val size = IntSize(tile.toInt() + 1, tile.toInt() + 1)
             keys.forEach { (x, y, key) ->
                 images[key]?.let { img ->
-                    drawImage(img, dstOffset = IntOffset((x * tile - originX).toInt(), (y * tile - originY).toInt()), dstSize = size)
+                    drawImage(img, dstOffset = IntOffset((x * tile - originX).toInt(), (y * tile - originY).toInt()), dstSize = size, colorFilter = DarkMap)
                 }
             }
             drawRoute(path.map { Offset((Mercator.x(it.lon, z, tile) - originX).toFloat(), (Mercator.y(it.lat, z, tile) - originY).toFloat()) }, 4.dp.toPx(), 7.dp.toPx())

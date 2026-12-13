@@ -421,7 +421,7 @@
     <string name="trips_unknown_place">Lugar desconocido</string>
     <string name="trips_back">Atrás</string>
     <string name="trips_no_route">Sin recorrido grabado</string>
-    <string name="trips_map_attribution">© colaboradores de OpenStreetMap © CARTO</string>
+    <string name="trips_map_attribution">© colaboradores de OpenStreetMap</string>
     <string name="trip_distance">Distancia</string>
     <string name="trip_duration">Duración</string>
     <string name="trip_driving_time">Tiempo de conducción</string>
