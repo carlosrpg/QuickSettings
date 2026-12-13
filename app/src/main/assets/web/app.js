@@ -21,7 +21,7 @@ const T = lang === "pt" ? {
   aeb: "Frenagem de emergência", autoHold: "Auto hold", lane: "Prevenção de saída de faixa", fcw: "Alerta de colisão",
   on: "Ligado", off: "Desligado", near: "Perto", standard: "Padrão", far: "Longe", confirmOff: "Toque de novo para desligar",
   mediaVol: "Volume da mídia", navVol: "Voz da navegação", mute: "Mudo",
-  experimental: "Experimental", trips: "Viagens", recording: "Gravando", parked: "Estacionado", noTrips: "Nenhuma viagem gravada ainda", unknownPlace: "Local desconhecido", batteryUsed: "Bateria %s% usada", batteryGained: "Bateria +%s%", tankUsed: "Tanque %s% usado", kmElectric: "%s elétricos", kmEngine: "%s com o motor", duration: "Duração", driving: "Condução", avgSpeed: "Média", topSpeed: "Máxima", sample: "EXEMPLO",
+  experimental: "Experimental", ofOut: "de %s entregues", regenBack: "frenagem +%s", engineBack: "motor +%s", trips: "Viagens", recording: "Gravando", parked: "Estacionado", noTrips: "Nenhuma viagem gravada ainda", unknownPlace: "Local desconhecido", batteryUsed: "Bateria %s% usada", batteryGained: "Bateria +%s%", tankUsed: "Tanque %s% usado", kmElectric: "%s elétricos", kmEngine: "%s com o motor", duration: "Duração", driving: "Condução", avgSpeed: "Média", topSpeed: "Máxima", sample: "EXEMPLO",
   blocked: { IGNITION_OFF: "Ligue a ignição", TOO_FAST: "Só abaixo de 10 km/h", UNAVAILABLE: "Indisponível agora", NOT_SPLIT: "Zonas sincronizadas",
     NOT_CONNECTED: "Carro sem dados", REMOTE_DISABLED: "Só no Wi-Fi do carro", RATE_LIMIT: "Devagar", BAD_ARGS: "Valor inválido" },
 } : lang === "es" ? {
@@ -41,7 +41,7 @@ const T = lang === "pt" ? {
   aeb: "Frenado de emergencia", autoHold: "Auto hold", lane: "Prevención de salida de carril", fcw: "Alerta de colisión",
   on: "Activado", off: "Desactivado", near: "Cerca", standard: "Estándar", far: "Lejos", confirmOff: "Toca de nuevo para desactivar",
   mediaVol: "Volumen de medios", navVol: "Voz de navegación", mute: "Silencio",
-  experimental: "Experimental", trips: "Viajes", recording: "Grabando", parked: "Estacionado", noTrips: "Aún no hay viajes grabados", unknownPlace: "Lugar desconocido", batteryUsed: "Batería %s% usada", batteryGained: "Batería +%s%", tankUsed: "Depósito %s% usado", kmElectric: "%s eléctricos", kmEngine: "%s con el motor", duration: "Duración", driving: "Conducción", avgSpeed: "Media", topSpeed: "Máxima", sample: "EJEMPLO",
+  experimental: "Experimental", ofOut: "de %s entregados", regenBack: "frenado +%s", engineBack: "motor +%s", trips: "Viajes", recording: "Grabando", parked: "Estacionado", noTrips: "Aún no hay viajes grabados", unknownPlace: "Lugar desconocido", batteryUsed: "Batería %s% usada", batteryGained: "Batería +%s%", tankUsed: "Depósito %s% usado", kmElectric: "%s eléctricos", kmEngine: "%s con el motor", duration: "Duración", driving: "Conducción", avgSpeed: "Media", topSpeed: "Máxima", sample: "EJEMPLO",
   blocked: { IGNITION_OFF: "Activa el encendido", TOO_FAST: "Solo por debajo de 10 km/h", UNAVAILABLE: "No disponible ahora", NOT_SPLIT: "Zonas sincronizadas",
     NOT_CONNECTED: "Sin datos del auto", REMOTE_DISABLED: "Solo en el Wi-Fi del auto", RATE_LIMIT: "Más despacio", BAD_ARGS: "Valor no válido" },
 } : lang === "fr" ? {
@@ -61,7 +61,7 @@ const T = lang === "pt" ? {
   aeb: "Freinage d’urgence", autoHold: "Auto hold", lane: "Prévention de sortie de voie", fcw: "Alerte de collision",
   on: "Activé", off: "Désactivé", near: "Proche", standard: "Standard", far: "Loin", confirmOff: "Appuyez encore pour désactiver",
   mediaVol: "Volume multimédia", navVol: "Voix de navigation", mute: "Muet",
-  experimental: "Expérimental", trips: "Trajets", recording: "Enregistrement", parked: "Stationné", noTrips: "Aucun trajet enregistré pour l’instant", unknownPlace: "Lieu inconnu", batteryUsed: "Batterie %s% utilisée", batteryGained: "Batterie +%s%", tankUsed: "Réservoir %s% utilisé", kmElectric: "%s électriques", kmEngine: "%s au moteur", duration: "Durée", driving: "Conduite", avgSpeed: "Moyenne", topSpeed: "Max", sample: "EXEMPLE",
+  experimental: "Expérimental", ofOut: "sur %s fournis", regenBack: "freinage +%s", engineBack: "moteur +%s", trips: "Trajets", recording: "Enregistrement", parked: "Stationné", noTrips: "Aucun trajet enregistré pour l’instant", unknownPlace: "Lieu inconnu", batteryUsed: "Batterie %s% utilisée", batteryGained: "Batterie +%s%", tankUsed: "Réservoir %s% utilisé", kmElectric: "%s électriques", kmEngine: "%s au moteur", duration: "Durée", driving: "Conduite", avgSpeed: "Moyenne", topSpeed: "Max", sample: "EXEMPLE",
   blocked: { IGNITION_OFF: "Mettez le contact", TOO_FAST: "Seulement sous 10 km/h", UNAVAILABLE: "Indisponible pour l’instant", NOT_SPLIT: "Zones synchronisées",
     NOT_CONNECTED: "Pas de données de la voiture", REMOTE_DISABLED: "Seulement sur le Wi-Fi de la voiture", RATE_LIMIT: "Moins vite", BAD_ARGS: "Valeur non valide" },
 } : {
@@ -81,7 +81,7 @@ const T = lang === "pt" ? {
   aeb: "Emergency braking", autoHold: "Auto hold", lane: "Lane departure prevention", fcw: "Collision warning",
   on: "On", off: "Off", near: "Near", standard: "Standard", far: "Far", confirmOff: "Tap again to switch off",
   mediaVol: "Media volume", navVol: "Navigation voice", mute: "Mute",
-  experimental: "Experimental", trips: "Trips", recording: "Recording", parked: "Parked", noTrips: "No trips recorded yet", unknownPlace: "Unknown place", batteryUsed: "Battery %s% used", batteryGained: "Battery +%s%", tankUsed: "Tank %s% used", kmElectric: "%s electric", kmEngine: "%s on the engine", duration: "Duration", driving: "Driving", avgSpeed: "Average", topSpeed: "Top", sample: "SAMPLE",
+  experimental: "Experimental", ofOut: "of %s out", regenBack: "braking +%s", engineBack: "engine +%s", trips: "Trips", recording: "Recording", parked: "Parked", noTrips: "No trips recorded yet", unknownPlace: "Unknown place", batteryUsed: "Battery %s% used", batteryGained: "Battery +%s%", tankUsed: "Tank %s% used", kmElectric: "%s electric", kmEngine: "%s on the engine", duration: "Duration", driving: "Driving", avgSpeed: "Average", topSpeed: "Top", sample: "SAMPLE",
   blocked: { IGNITION_OFF: "Turn the ignition on", TOO_FAST: "Only below 10 km/h", UNAVAILABLE: "Not available now", NOT_SPLIT: "Zones are synced",
     NOT_CONNECTED: "No car data", REMOTE_DISABLED: "Only on the car's Wi-Fi", RATE_LIMIT: "Slow down", BAD_ARGS: "Invalid value" },
 };
@@ -454,11 +454,24 @@ function routeSvg(path) {
     <circle cx="${a[0]}" cy="${a[1]}" r="6" fill="#3DDC97"/><circle cx="${b[0]}" cy="${b[1]}" r="6" fill="#FF5A5F"/></svg>`;
 }
 
-/** Electricity or fuel: consumption large in its colour, what was spent, the share of battery or tank, the km on it. */
-function sourceRow(color, value, unit, spent, pct, caption) {
+/** Electricity or fuel: consumption large in its colour, what was spent, a bar and a caption (both already HTML). */
+function sourceRow(color, value, unit, spent, bar, caption) {
   return `<div class="source" style="--c:${color}"><div class="row"><b class="val">${esc(value)}</b><span class="muted">${esc(unit)}</span><span class="grow"></span><b>${esc(spent ?? "")}</b></div>
-    <div class="bar thin"><div style="width:${Math.min(100, Math.max(0, pct ?? 0))}%;background:${color}"></div></div>
-    ${caption ? `<div class="muted small">${esc(caption)}</div>` : ""}</div>`;
+    <div class="bar thin">${bar}</div>${caption ? `<div class="muted small cap">${caption}</div>` : ""}</div>`;
+}
+const share = (pct, color) => `<div style="width:${Math.min(100, Math.max(0, pct ?? 0))}%;background:${color}"></div>`;
+const REGEN = "#7FD4C1";
+
+/** With the battery's split the bar is its balance (used, back from braking, back from the engine), else its share. */
+function elecRow(t, est, caption) {
+  const out = t.batteryOutKwh;
+  if (!(out > 0)) return sourceRow("#3DDC97", t.kwhPer100 == null ? "—" : est + num(t.kwhPer100, 1), "kWh/100km",
+    t.energyKwh == null ? null : `${est}${num(t.energyKwh, 2)} kWh`, share(t.batteryUsedPct, "#3DDC97"), esc(caption));
+  const regen = t.regenKwh || 0, engine = t.engineChargeKwh || 0;
+  const bar = [[Math.max(0, out - regen - engine), "#3DDC97"], [regen, REGEN], [engine, "#F2B84B"]]
+    .filter(([v]) => v > 0).map(([v, c]) => `<div style="flex:${v / out};background:${c}"></div>`).join("");
+  const cap = `<span>${esc(T.ofOut.replace("%s", num(out, 2)))}</span><span style="color:${REGEN}">${esc(T.regenBack.replace("%s", num(regen, 2)))}</span><span style="color:#F2B84B">${esc(T.engineBack.replace("%s", num(engine, 2)))}</span>`;
+  return sourceRow("#3DDC97", num(t.kwhPer100, 1), "kWh/100km", t.energyKwh == null ? null : `${num(t.energyKwh, 2)} kWh`, `<div class="split">${bar}</div>`, cap);
 }
 
 function tripSlide(t, currency) {
@@ -474,9 +487,9 @@ function tripSlide(t, currency) {
     <div class="row spread"><div class="grow"><div class="row"><b class="ellipsis">${esc(when)}</b>${t.sample ? `<span class="tag">${esc(T.sample)}</span>` : ""}</div>
       <div class="muted ellipsis">${esc(t.from || T.unknownPlace)} → ${esc(t.to || T.unknownPlace)}</div></div>
       <div class="dist"><b>${esc(km(t.distanceKm))}</b>${cost}</div></div>
-    ${sourceRow("#3DDC97", t.kwhPer100 == null ? "—" : est + num(t.kwhPer100, 1), "kWh/100km", t.energyKwh == null ? null : `${est}${num(t.energyKwh, 2)} kWh`, t.batteryUsedPct, elec)}
-    ${sourceRow("#F2B84B", num(t.kmPerL, 1), "km/L", t.fuelL == null ? null : `${num(t.fuelL, 2)} L`, t.tankUsedPct, fuel)}
-    <div class="figs">${fig(T.duration, hm(t.endMs - t.startMs))}${fig(T.driving, hm(t.drivingMs))}${fig(T.avgSpeed, t.avgSpeedKmh == null ? "—" : `${t.avgSpeedKmh} km/h`)}${fig(T.topSpeed, t.maxSpeedKmh == null ? "—" : `${t.maxSpeedKmh} km/h`)}</div>
+    ${elecRow(t, est, elec)}
+    ${sourceRow("#F2B84B", num(t.kmPerL, 1), "km/L", t.fuelL == null ? null : `${num(t.fuelL, 2)} L`, share(t.tankUsedPct, "#F2B84B"), esc(fuel))}
+    <div class="figs">${fig(T.duration, hm(t.endMs - t.startMs))}${fig(T.driving, hm(t.drivingMs))}${fig(T.avgSpeed, t.avgSpeedKmh == null ? "—" : `${t.avgSpeedKmh} km/h`)}${fig(T.topSpeed, t.maxSpeedKmh == null ? "—" : `${t.maxSpeedKmh} km/h`)}${t.socStart == null || t.socEnd == null ? "" : fig(T.battery, `${t.socStart}% → ${t.socEnd}%`)}</div>
   </article>`;
 }
 

@@ -32,7 +32,8 @@ fun demoTrips(nowMs: Long): List<Trip> {
     return listOf(
         Trip(
             id = t1, startMs = t1, endMs = t1 + 47 * min, distanceKm = pathKm(loop), drivingMs = 39 * min,
-            maxSpeedKmh = 92, fuelL = 0.0, energyKwh = 4.1, engineKm = 0.0,
+            maxSpeedKmh = 92, fuelL = 0.0, energyKwh = 3.29, energyEstimated = false, engineKm = 0.0,
+            batteryOutKwh = 4.94, regenKwh = 1.65, engineChargeKwh = 0.0,
             socStart = 81, socEnd = 63, fuelPctStart = 40, fuelPctEnd = 40,
             start = Place("Sample Street, 1", "Sample Street, 1 - Sample Town"),
             end = Place("Sample Street, 1", "Sample Street, 1 - Sample Town"),
@@ -48,7 +49,8 @@ fun demoTrips(nowMs: Long): List<Trip> {
         ),
         Trip(
             id = t3, startMs = t3, endMs = t3 + 4 * hour + 42 * min, distanceKm = pathKm(long), drivingMs = 3 * hour + 22 * min,
-            maxSpeedKmh = 128, fuelL = 17.8, energyKwh = 5.87, engineKm = pathKm(long) * 0.78,
+            maxSpeedKmh = 128, fuelL = 17.8, energyKwh = 2.01, energyEstimated = false, engineKm = pathKm(long) * 0.78,
+            batteryOutKwh = 8.42, regenKwh = 2.56, engineChargeKwh = 3.85,
             socStart = 55, socEnd = 44, fuelPctStart = 60, fuelPctEnd = 24,
             start = Place("Home Avenue, 12", "Home Avenue, 12 - Sample Town"),
             end = Place("Beach Road, 5", "Beach Road, 5 - Far Town"),

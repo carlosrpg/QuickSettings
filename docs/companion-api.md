@@ -172,7 +172,11 @@ moves the progress bar itself from `positionAtMs`.
 with routes thinned to about 60 points. The page fetches it again when the state's `tripsVersion`
 changes. Shares of the battery and tank are the trip's kWh and litres over the capacities set on
 the car (18.3 kWh and 60 L by default), else the drop in the car's gauges; negative battery means it
-ended with more charge than it started with.
+ended with more charge than it started with. Electric energy comes from the battery's charge times
+its capacity: `batteryOutKwh` is every drop, `regenKwh` and `engineChargeKwh` the rises the car's
+energy-flow mode put down to braking or the engine (a plug's rise is not counted), and `energyKwh`
+their difference. With no charge readings it is the car's average consumption times the distance,
+and `energyEstimated` is true.
 
 ```jsonc
 {
@@ -180,8 +184,9 @@ ended with more charge than it started with.
   "trips": [{
     "id": 1732100000000, "startMs": 1732100000000, "endMs": 1732103600000,
     "distanceKm": 42.1, "drivingMs": 3000000, "avgSpeedKmh": 50, "maxSpeedKmh": 110,
-    "energyKwh": 5.9, "energyEstimated": true, "kwhPer100": 14.0, "fuelL": 1.2, "kmPerL": 35.1,
-    "batteryUsedPct": 32, "tankUsedPct": 2, "electricKm": 30.0, "engineKm": 12.1,
+    "energyKwh": 5.9, "energyEstimated": false, "kwhPer100": 14.0, "fuelL": 1.2, "kmPerL": 35.1,
+    "batteryOutKwh": 7.3, "regenKwh": 1.1, "engineChargeKwh": 0.3,  // null on estimated trips
+    "batteryUsedPct": 32, "tankUsedPct": 2, "socStart": 80, "socEnd": 48, "electricKm": 30.0, "engineKm": 12.1,
     "cost": 12.5, "from": "Home Avenue, 12", "to": "Office Road, 300", "sample": false,
     "path": [[-23.55, -46.63], [-23.56, -46.64]]
   }]

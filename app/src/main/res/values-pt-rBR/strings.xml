@@ -427,6 +427,9 @@
     <string name="trip_tank_used">Tanque %1$d%% usado</string>
     <string name="trip_km_electric">%1$s elétricos</string>
     <string name="trip_km_engine">%1$s com o motor</string>
+    <string name="trip_of_out">de %1$s entregues</string>
+    <string name="trip_regen_back">frenagem +%1$s</string>
+    <string name="trip_engine_back">motor +%1$s</string>
     <string name="trip_electric_km">Km elétricos</string>
     <string name="trip_engine_km">Km com o motor</string>
     <string name="trip_battery">Bateria</string>

@@ -58,7 +58,9 @@ Strings: `widget_trips*`, `trips_*`, `trip_*` in all four languages.
 3. Check map tiles load on the car's internet and the deck (peek 22 dp × 2 layers, 9 % shorter per layer, one card per 30 % of a card's width of drag) reads well at 160 dpi.
 4. Drive once and compare distance, fuel and consumption against the car's own trip computer. The
    `ReadOnlyCounters` formats are static-analysis only, and item 74 (engine running) is unverified.
-5. Energy split like jconfig (delivered by battery / recovered braking / charged by engine): likely
+5. ~~Energy split like jconfig~~ done: from the charge % (new-energy 10) × capacity, rises sorted by the
+   energy-flow mode (new-energy 8), engine km from the same mode. Check on a drive that the flow modes
+   match (engine charging 5/11/12, braking 13/16). Old plan, kept for the record: energy split like jconfig (delivered by battery / recovered braking / charged by engine): likely
    from `ID_BATTERY_CURRENT` (204) and `ID_BATTERY_VOLTAGE` (205) in `READONLY_INFO`, produced in native
    code so their encoding is unknown. Add them to jconfig-carbus, log raw values on a drive, decode,
    then integrate power in the tracker and drop the "estimated" mark.

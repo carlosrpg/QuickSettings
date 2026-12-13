@@ -707,25 +707,30 @@ private fun ColumnScope.NavCardContent(
 @Composable
 fun AssistCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modifier, wide: Boolean = false) = QsCard(modifier) {
     CardLabel(stringResource(R.string.driver_assist))
-    if (wide) {
-        // Landscape: too short for four rows, so the four switches stand side by side as icons.
-        Row(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val cell = Modifier.weight(1f)
-            AssistRow(Assist.AEB, car.aeb, Icons.Brake, stringResource(R.string.assist_aeb), actions, cell, tile = true)
-            CollisionWarningRow(car.collisionWarning, actions, cell, tile = true)
-            AssistRow(Assist.AUTO_HOLD, car.autoHold, Icons.AutoHold, stringResource(R.string.assist_auto_hold), actions, cell, tile = true)
-            AssistRow(Assist.LANE, car.laneKeep, Icons.Lane, stringResource(R.string.assist_lane), actions, cell, tile = true)
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp)) {
+        if (wide || maxHeight < ASSIST_ROWS_MIN) {
+            // Too short for four rows (landscape, or a short row in portrait): the four switches stand side by side as icons.
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cell = Modifier.weight(1f)
+                AssistRow(Assist.AEB, car.aeb, Icons.Brake, stringResource(R.string.assist_aeb), actions, cell, tile = true)
+                CollisionWarningRow(car.collisionWarning, actions, cell, tile = true)
+                AssistRow(Assist.AUTO_HOLD, car.autoHold, Icons.AutoHold, stringResource(R.string.assist_auto_hold), actions, cell, tile = true)
+                AssistRow(Assist.LANE, car.laneKeep, Icons.Lane, stringResource(R.string.assist_lane), actions, cell, tile = true)
+            }
+        } else {
+            // Fills the card: the gap between the rows grows with it.
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                AssistRow(Assist.AEB, car.aeb, Icons.Brake, stringResource(R.string.assist_aeb), actions)
+                CollisionWarningRow(car.collisionWarning, actions)
+                AssistRow(Assist.AUTO_HOLD, car.autoHold, Icons.AutoHold, stringResource(R.string.assist_auto_hold), actions)
+                AssistRow(Assist.LANE, car.laneKeep, Icons.Lane, stringResource(R.string.assist_lane), actions)
+            }
         }
-        return@QsCard
-    }
-    // Fills the card: the gap between the rows grows with it.
-    Column(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
-        AssistRow(Assist.AEB, car.aeb, Icons.Brake, stringResource(R.string.assist_aeb), actions)
-        CollisionWarningRow(car.collisionWarning, actions)
-        AssistRow(Assist.AUTO_HOLD, car.autoHold, Icons.AutoHold, stringResource(R.string.assist_auto_hold), actions)
-        AssistRow(Assist.LANE, car.laneKeep, Icons.Lane, stringResource(R.string.assist_lane), actions)
     }
 }
+
+/** Four 60 dp rows and the least gap between them; below this the switches go side by side. */
+private val ASSIST_ROWS_MIN = 252.dp
 
 @StringRes
 private fun AssistBlock.messageRes(): Int = when (this) {
@@ -860,6 +865,10 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
     var fan by remember { mutableStateOf<Int?>(null) }
     val shownTemp = temp ?: car.cabinTempC
     val shownFan = fan ?: car.fanLevel
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+    // A short row in portrait keeps the seat and the buttons and drops the sliders: the side sliders set both.
+    val sliders = wide || maxHeight >= CLIMATE_SLIDERS_MIN
+    Column(Modifier.fillMaxSize()) {
     // Landscape: no room for the seat, so the five buttons share one row above the sliders.
     if (wide) Row(Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val cell = Modifier.weight(1f).fillMaxHeight()
@@ -903,10 +912,17 @@ fun ClimateCard(car: CarState, actions: DrawerActions, modifier: Modifier = Modi
             modifier = m,
         )
     }
-    tempSlider(Modifier)
-    Spacer(Modifier.height(8.dp))
-    fanSlider(Modifier)
+    if (sliders) {
+        tempSlider(Modifier)
+        Spacer(Modifier.height(8.dp))
+        fanSlider(Modifier)
+    }
+    }
+    }
 }
+
+/** The seat row with its two buttons a side, plus both sliders; below this the sliders are left out. */
+private val CLIMATE_SLIDERS_MIN = 250.dp
 
 /** The temperature slider's fill: the scale walked from the coldest setting, so its end shows the chosen one. */
 private fun tempScale(temp: Int?, outside: Int?): List<Color> =

@@ -1,5 +1,6 @@
 package com.carlosrpg.cherry.quicksettings.trip
 
+import app.jconfig.carbus.carinfo.EnergyFlow
 import com.google.common.truth.Truth.assertThat
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
@@ -170,5 +171,64 @@ class TripTrackerTest {
         t.onReading(off(111 * min))
         val trip = t.onReading(off(50 * min))!!
         assertThat(trip.endMs).isEqualTo(111 * min)
+    }
+
+    private fun soc(t: Long, soc: Int, flow: EnergyFlow?, runKm: Double) =
+        TripReading(t, ignitionOn = true, speedKmh = 50, runKm = runKm, soc = soc, flow = flow)
+
+    @Test
+    fun `given charge readings, when the trip ends, then its energy is split by what moved the charge`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        val electric = EnergyFlow.ELECTRIC
+        t.onReading(soc(0, 80, electric, 0.0))
+        t.onReading(soc(60_000, 75, electric, 2.0)) // 5 % out
+        t.onReading(soc(62_000, 75, EnergyFlow.REGEN_BRAKE, 2.1))
+        t.onReading(soc(64_000, 77, electric, 2.2)) // 2 % back from braking (the charging flow seen before the rise)
+        t.onReading(soc(120_000, 77, EnergyFlow.RUNNING_GENERATE, 5.0))
+        t.onReading(soc(180_000, 80, EnergyFlow.RUNNING_GENERATE, 8.0)) // 3 % from the engine, which also ran 3 km
+        val trip = t.onReading(off(200_000))!!
+
+        assertThat(trip.batteryOutKwh).isWithin(1e-9).of(1.0)
+        assertThat(trip.regenKwh).isWithin(1e-9).of(0.4)
+        assertThat(trip.engineChargeKwh).isWithin(1e-9).of(0.6)
+        assertThat(trip.energyKwh).isWithin(1e-9).of(0.0)
+        assertThat(trip.energyEstimated).isFalse()
+        assertThat(trip.engineKm).isWithin(1e-6).of(5.8) // from 2.2 to 8.0 with the engine running
+    }
+
+    @Test
+    fun `given a plug while parked, when the trip ends, then that charge is not the trip's`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10, batteryKwh = 20.0))
+        t.onReading(soc(0, 50, EnergyFlow.ELECTRIC, 0.0))
+        t.onReading(soc(600_000, 40, EnergyFlow.ELECTRIC, 10.0))
+        t.onReading(TripReading(610_000, ignitionOn = false, soc = 40, flow = EnergyFlow.CHARGE))
+        t.onReading(TripReading(900_000, ignitionOn = false, soc = 60, flow = EnergyFlow.CHARGE))
+        val trip = t.onReading(off(1_300_000))!!
+
+        assertThat(trip.batteryOutKwh).isWithin(1e-9).of(2.0)
+        assertThat(trip.regenKwh).isWithin(1e-9).of(0.0)
+        assertThat(trip.engineChargeKwh).isWithin(1e-9).of(0.0)
+    }
+
+    @Test
+    fun `given no charge readings, when the trip ends, then energy falls back to the estimate`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.drive(0, 30, 0.0, 30.0, avg = 16.0)
+        val trip = t.onReading(off(31 * min))!!
+        assertThat(trip.energyEstimated).isTrue()
+        assertThat(trip.batteryOutKwh).isNull()
+        assertThat(trip.energyKwh).isWithin(1e-6).of(4.8)
+    }
+
+    @Test
+    fun `given an open trip with a split, when saved and read back, then the split survives`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10, batteryKwh = 20.0))
+        t.onReading(soc(0, 80, EnergyFlow.ELECTRIC, 0.0))
+        t.onReading(soc(2_000, 79, EnergyFlow.ELECTRIC, 1.0))
+        t.onReading(soc(4_000, 79, EnergyFlow.REGEN_BRAKE, 1.1)) // braking, the charge not yet up a step
+        val back = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString()))
+        assertThat(back.socOutPct).isEqualTo(1)
+        assertThat(back.lastSoc).isEqualTo(79)
+        assertThat(back.chargingFlow).isEqualTo(EnergyFlow.REGEN_BRAKE)
     }
 }
