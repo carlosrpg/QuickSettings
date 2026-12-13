@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,6 +145,8 @@ fun TripsCard(recorder: TripRecorder, shown: Int, onOpen: (Trip) -> Unit, modifi
     }
 }
 
+/** The popup's height cap: its header, a detail card and the date scale, with a little room to spare. */
+private val POPUP_MAX_HEIGHT = 560.dp
 /** Below this the card has no room for its header, the deck and the date scale together. */
 private val COMPACT_CARD = 300.dp
 /** Below this a trip's page drops the captions and puts time and speed in one line under the figures. */
@@ -168,8 +171,8 @@ fun TripPopup(recorder: TripRecorder, trip: Trip, onClose: () -> Unit) {
         Alignment.Center,
     ) {
         Column(
-            // Taps on the panel stay on it.
-            Modifier.fillMaxSize().clip(shape).background(Color(0xFF151C28)).border(1.dp, Qs.Hairline, shape)
+            // Taps on the panel stay on it. As tall as the content needs, centred: a portrait drawer is far taller.
+            Modifier.fillMaxWidth().heightIn(max = POPUP_MAX_HEIGHT).fillMaxHeight().clip(shape).background(Color(0xFF151C28)).border(1.dp, Qs.Hairline, shape)
                 .clickable(interactionSource = noRipple, indication = null) {}
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -672,7 +675,7 @@ private fun ColumnScope.TripDetail(recorder: TripRecorder, listed: Trip, setting
             }
         }
         // Natural heights, top to bottom: the totals, how the distance split, each source, then the driving.
-        Column(Modifier.weight(0.56f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(0.56f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val tile = Modifier.weight(1f).fillMaxHeight()
                 StatTile(stringResource(R.string.trip_distance), km(trip.distanceKm, locale), tile,
