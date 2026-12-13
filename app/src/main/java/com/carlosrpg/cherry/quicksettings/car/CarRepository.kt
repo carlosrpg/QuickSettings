@@ -1,5 +1,7 @@
 package com.carlosrpg.cherry.quicksettings.car
 
+import app.jconfig.carbus.carinfo.EnergyFlow
+import app.jconfig.carbus.carinfo.EnergyFlowIds
 import app.jconfig.carbus.carinfo.AssistIds
 import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.CabinTempSpec
@@ -460,6 +462,11 @@ class CarRepository(
                     ),
                     // 1 = engine running (unverified on the car); anything else read counts as off.
                     engineOn = int(READONLY, TelemetryIds.ITEM_ENGINE_STATE)?.let { it == 1 },
+                    // What moves energy right now (engine charging, braking, plug), as the stock power-flow page draws it.
+                    flow = EnergyFlow.of(
+                        int(ENERGY, EnergyFlowIds.ITEM_ENERGY_FLOW_MODE),
+                        int(EnergyFlowIds.MODULE_CAR_SETTING, EnergyFlowIds.ITEM_CAR_SETTING_DRIVE_FORM)?.let { it in EnergyFlowIds.DRIVE_FORM_4WD },
+                    ),
                 )
             } catch (e: LinkageError) {
                 null

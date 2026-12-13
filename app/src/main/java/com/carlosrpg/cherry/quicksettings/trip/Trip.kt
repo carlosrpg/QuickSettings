@@ -21,8 +21,9 @@ data class Place(val short: String, val full: String)
  * chosen time ([TripSettings.endAfterMinutes]), so it can span several ignition cycles: [durationMs] is
  * the whole span, [drivingMs] only the time the car was moving.
  *
- * Energy is the car's own per-ignition average consumption times the distance of each ignition cycle,
- * an estimate ([energyEstimated]); the battery's own energy counters are not decoded yet.
+ * Energy comes from the battery's charge times its capacity, split into what the battery delivered and
+ * what braking and the engine put back; with no charge readings it is the car's average consumption
+ * times each ignition cycle's distance, an estimate ([energyEstimated]).
  */
 data class Trip(
     val id: Long,
@@ -46,6 +47,10 @@ data class Trip(
     val path: List<GeoPoint> = emptyList(),
     /** A made-up trip ([demoTrips]), not a recorded one. */
     val sample: Boolean = false,
+    /** From the battery's charge: delivered by it, recharged by braking, recharged by the engine (kWh). */
+    val batteryOutKwh: Double? = null,
+    val regenKwh: Double? = null,
+    val engineChargeKwh: Double? = null,
 ) {
     val durationMs: Long get() = endMs - startMs
 
@@ -81,6 +86,7 @@ data class Trip(
         put("km", distanceKm); put("driving", drivingMs)
         putOpt("maxSpeed", maxSpeedKmh); putOpt("fuelL", fuelL); putOpt("kwh", energyKwh)
         put("estimated", energyEstimated); putOpt("engineKm", engineKm)
+        putOpt("out", batteryOutKwh); putOpt("regen", regenKwh); putOpt("engineCharge", engineChargeKwh)
         putOpt("socStart", socStart); putOpt("socEnd", socEnd)
         putOpt("fuelStart", fuelPctStart); putOpt("fuelEnd", fuelPctEnd)
         start?.let { put("from", placeJson(it)) }
@@ -103,6 +109,9 @@ data class Trip(
             fuelL = o.doubleOrNull("fuelL"),
             energyKwh = o.doubleOrNull("kwh"),
             energyEstimated = o.optBoolean("estimated", true),
+            batteryOutKwh = o.doubleOrNull("out"),
+            regenKwh = o.doubleOrNull("regen"),
+            engineChargeKwh = o.doubleOrNull("engineCharge"),
             engineKm = o.doubleOrNull("engineKm"),
             socStart = o.intOrNull("socStart"),
             socEnd = o.intOrNull("socEnd"),

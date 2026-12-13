@@ -449,21 +449,64 @@ private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modif
     val tank = fuelUsed?.takeIf { it >= 0 }?.let { stringResource(R.string.trip_tank_used, it) }
     val electricKm = trip.electricKm?.let { stringResource(R.string.trip_km_electric, km(it, locale)) }
     val engineKm = trip.engineKm?.let { stringResource(R.string.trip_km_engine, km(it, locale)) }
+    val out = trip.batteryOutKwh
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // With the battery's own split, the electricity bar is its balance: what was used, and what braking
+        // and the engine put back, as shares of what the battery delivered. Without it, the share of the battery.
+        if (out != null && out > 0) {
+            val regen = trip.regenKwh ?: 0.0
+            val engine = trip.engineChargeKwh ?: 0.0
+            SourceRow(
+                Qs.Energy, trip.energyPer100?.let { number(it, 1, locale) } ?: none, "kWh/100km", trip.energyKwh?.let { kwh(it, false, locale) },
+                weight = 1.2f,
+                bar = {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf((out - regen - engine).coerceAtLeast(0.0) to Qs.Energy, regen to REGEN, engine to Qs.Fuel)
+                            .filter { it.first > 0 }
+                            .forEach { (kwh, c) -> Box(Modifier.weight((kwh / out).toFloat()).fillMaxHeight().background(c)) }
+                    }
+                },
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    QsText(stringResource(R.string.trip_of_out, number(out, 2, locale)), 11.sp, Qs.Muted)
+                    QsText(stringResource(R.string.trip_regen_back, number(regen, 2, locale)), 11.sp, REGEN)
+                    QsText(stringResource(R.string.trip_engine_back, number(engine, 2, locale)), 11.sp, Qs.Fuel)
+                }
+            }
+        } else {
+            SourceRow(
+                Qs.Energy, trip.energyPer100?.let { est + number(it, 1, locale) } ?: none, "kWh/100km",
+                trip.energyKwh?.let { est + kwh(it, false, locale) },
+                bar = { ShareBar(socUsed, Qs.Energy) },
+            ) { Caption(listOfNotNull(battery, electricKm).joinToString(" · ")) }
+        }
         SourceRow(
-            Qs.Energy, trip.energyPer100?.let { est + number(it, 1, locale) } ?: none, "kWh/100km",
-            trip.energyKwh?.let { est + kwh(it, false, locale) }, socUsed, listOfNotNull(battery, electricKm).joinToString(" · "),
-        )
-        SourceRow(
-            Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: none, "km/L",
-            trip.fuelL?.let { litres(it, locale) }, fuelUsed, listOfNotNull(tank, engineKm).joinToString(" · "),
-        )
+            Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: none, "km/L", trip.fuelL?.let { litres(it, locale) },
+            bar = { ShareBar(fuelUsed, Qs.Fuel) },
+        ) { Caption(listOfNotNull(tank, engineKm).joinToString(" · ")) }
     }
 }
 
+/** Energy braking put back into the battery: a pale green, between the battery's and the route's. */
+private val REGEN = Color(0xFF7FD4C1)
+
 @Composable
-private fun ColumnScope.SourceRow(color: Color, value: String, unit: String, spent: String?, usedPct: Int?, caption: String) {
-    Row(Modifier.weight(1f).fillMaxWidth()) {
+private fun ShareBar(pct: Int?, color: Color) {
+    pct?.let { Box(Modifier.fillMaxWidth((it / 100f).coerceIn(0f, 1f)).fillMaxHeight().background(color)) }
+}
+
+@Composable
+private fun Caption(text: String) {
+    if (text.isNotEmpty()) QsText(text, 11.sp, Qs.Muted)
+}
+
+/** One energy source: its consumption large in its colour, what the trip spent beside it, a bar, and a caption. */
+@Composable
+private fun ColumnScope.SourceRow(
+    color: Color, value: String, unit: String, spent: String?, weight: Float = 1f,
+    bar: @Composable () -> Unit, caption: @Composable () -> Unit,
+) {
+    Row(Modifier.weight(weight).fillMaxWidth()) {
         Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(color))
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -472,15 +515,13 @@ private fun ColumnScope.SourceRow(color: Color, value: String, unit: String, spe
                 Spacer(Modifier.weight(1f))
                 spent?.let { QsText(it, 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 3.dp)) }
             }
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x14FFFFFF))) {
-                usedPct?.let { Box(Modifier.fillMaxWidth((it / 100f).coerceIn(0f, 1f)).fillMaxHeight().background(color)) }
-            }
-            if (caption.isNotEmpty()) QsText(caption, 11.sp, Qs.Muted)
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x14FFFFFF))) { bar() }
+            caption()
         }
     }
 }
 
-/** Time and speed, as label-and-value lines. */
+/** Time and speed, then the battery's charge at the start and the end, as label-and-value lines. */
 @Composable
 private fun OtherFigures(trip: Trip, modifier: Modifier) {
     val lines = buildList {
@@ -488,6 +529,7 @@ private fun OtherFigures(trip: Trip, modifier: Modifier) {
         add(R.string.trip_driving_time to tripDuration(trip.drivingMs))
         trip.avgSpeedKmh?.let { add(R.string.trip_avg_speed to "$it km/h") }
         trip.maxSpeedKmh?.let { add(R.string.trip_max_speed to "$it km/h") }
+        if (trip.socStart != null && trip.socEnd != null) add(R.string.trip_battery to "${trip.socStart}% → ${trip.socEnd}%")
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
         lines.forEach { (label, value) ->

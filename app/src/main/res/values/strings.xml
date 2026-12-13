@@ -440,6 +440,9 @@
     <string name="trip_tank_used">Tank %1$d%% used</string>
     <string name="trip_km_electric">%1$s electric</string>
     <string name="trip_km_engine">%1$s on the engine</string>
+    <string name="trip_of_out">of %1$s out</string>
+    <string name="trip_regen_back">braking +%1$s</string>
+    <string name="trip_engine_back">engine +%1$s</string>
     <string name="trip_electric_km">Electric km</string>
     <string name="trip_engine_km">Km on the engine</string>
     <string name="trip_battery">Battery</string>

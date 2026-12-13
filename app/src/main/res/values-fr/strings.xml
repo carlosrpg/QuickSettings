@@ -437,6 +437,9 @@
     <string name="trip_tank_used">Réservoir %1$d%% utilisé</string>
     <string name="trip_km_electric">%1$s électriques</string>
     <string name="trip_km_engine">%1$s au moteur</string>
+    <string name="trip_of_out">sur %1$s fournis</string>
+    <string name="trip_regen_back">freinage +%1$s</string>
+    <string name="trip_engine_back">moteur +%1$s</string>
     <string name="trip_electric_km">Km électriques</string>
     <string name="trip_engine_km">Km au moteur</string>
     <string name="trip_battery">Batterie</string>
