@@ -49,6 +49,7 @@ enum class Side { LEFT, RIGHT }
  * @property topBarTextScale the top bar's text size, as a multiple of the standard size.
  * @property hideVoiceAvatar keep the car's voice avatar, the figure in the top-left corner, off the screen. It comes
  *   back with each voice session, so it is hidden again whenever it shows. Off by default.
+ * @property openOpacity how opaque the fully open drawer's glass is, 0.5 to 1 (fully opaque).
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
  */
 data class QsConfig(
@@ -77,12 +78,14 @@ data class QsConfig(
     val topBarEndDp: Int = DEFAULT_TOP_BAR_END_DP,
     val topBarTextScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE,
     val hideVoiceAvatar: Boolean = false,
+    val openOpacity: Float = DEFAULT_OPEN_OPACITY,
 )
 
 /** Clear of the J7's own status icons on the left and its clock and icons on the right. */
 const val DEFAULT_TOP_BAR_START_DP = 230
 const val DEFAULT_TOP_BAR_END_DP = 340
 const val DEFAULT_TOP_BAR_TEXT_SCALE = 1.25f
+const val DEFAULT_OPEN_OPACITY = 0.9f
 
 /** Trips need the open drawer's room: off the half drawer unless picked. */
 val DEFAULT_SEMI = WidgetType.entries.filter { it != WidgetType.TRIPS }
@@ -147,6 +150,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_TOP_BAR_END, next.topBarEndDp)
             .putFloat(KEY_TOP_BAR_TEXT_SCALE, next.topBarTextScale)
             .putBoolean(KEY_HIDE_VOICE_AVATAR, next.hideVoiceAvatar)
+            .putFloat(KEY_OPEN_OPACITY, next.openOpacity)
             .apply()
     }
 
@@ -185,6 +189,7 @@ class SettingsStore(context: Context) {
             topBarEndDp = prefs.getInt(KEY_TOP_BAR_END, DEFAULT_TOP_BAR_END_DP),
             topBarTextScale = prefs.getFloat(KEY_TOP_BAR_TEXT_SCALE, DEFAULT_TOP_BAR_TEXT_SCALE),
             hideVoiceAvatar = prefs.getBoolean(KEY_HIDE_VOICE_AVATAR, false),
+            openOpacity = prefs.getFloat(KEY_OPEN_OPACITY, DEFAULT_OPEN_OPACITY),
         )
     }
 
@@ -214,6 +219,7 @@ class SettingsStore(context: Context) {
         private const val KEY_TOP_BAR_END = "top_bar_end_dp"
         private const val KEY_TOP_BAR_TEXT_SCALE = "top_bar_text_scale"
         private const val KEY_HIDE_VOICE_AVATAR = "hide_voice_avatar"
+        private const val KEY_OPEN_OPACITY = "open_opacity"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }
 

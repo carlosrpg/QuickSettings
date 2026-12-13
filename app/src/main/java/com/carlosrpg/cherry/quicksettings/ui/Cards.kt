@@ -109,6 +109,7 @@ fun QsCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
+    padding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
@@ -116,7 +117,7 @@ fun QsCard(
         modifier.clip(shape).background(Qs.Tile).border(1.dp, Color(0x14FFFFFF), shape)
             // A tap anywhere a button doesn't take (buttons handle their own).
             .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier)
-            .padding(18.dp),
+            .padding(padding),
         content = content,
     )
 }

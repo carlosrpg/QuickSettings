@@ -10,8 +10,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** A place on the route, in degrees. */
-data class GeoPoint(val lat: Double, val lon: Double)
+/**
+ * A place on the route, in degrees.
+ * @property engine whether the engine was running when the fix came; null = not known (older trips, or the car didn't say).
+ */
+data class GeoPoint(val lat: Double, val lon: Double, val engine: Boolean? = null)
 
 /** Where a trip started or ended: the street line for the list, the full address for the detail. */
 data class Place(val short: String, val full: String)
@@ -91,7 +94,7 @@ data class Trip(
         putOpt("fuelStart", fuelPctStart); putOpt("fuelEnd", fuelPctEnd)
         start?.let { put("from", placeJson(it)) }
         end?.let { put("to", placeJson(it)) }
-        put("path", encodePath(path))
+        putPath(path)
         if (sample) put("sample", true)
     }
 
@@ -119,7 +122,7 @@ data class Trip(
             fuelPctEnd = o.intOrNull("fuelEnd"),
             start = o.optJSONObject("from")?.let(::place),
             end = o.optJSONObject("to")?.let(::place),
-            path = o.optJSONArray("path")?.let(::decodePath).orEmpty(),
+            path = o.readPath(),
             sample = o.optBoolean("sample"),
         )
 
@@ -137,6 +140,21 @@ fun encodePath(path: List<GeoPoint>): JSONArray = JSONArray().apply {
 }
 
 fun decodePath(a: JSONArray): List<GeoPoint> = (0 until a.length() / 2).map { GeoPoint(a.getLong(2 * it) / 1e5, a.getLong(2 * it + 1) / 1e5) }
+
+/** The route under "path", and beside it under "engine" one character per point (1 running, 0 off, - unknown), when any is known. */
+internal fun JSONObject.putPath(path: List<GeoPoint>): JSONObject {
+    put("path", encodePath(path))
+    if (path.any { it.engine != null }) put("engine", path.joinToString("") { when (it.engine) { true -> "1"; false -> "0"; null -> "-" } })
+    return this
+}
+
+/** Reads [putPath]'s route; an "engine" string that doesn't match the points is ignored. */
+internal fun JSONObject.readPath(): List<GeoPoint> {
+    val points = optJSONArray("path")?.let(::decodePath).orEmpty()
+    val modes = optString("engine")
+    if (modes.length != points.size) return points
+    return points.mapIndexed { i, p -> p.copy(engine = when (modes[i]) { '1' -> true; '0' -> false; else -> null }) }
+}
 
 /**
  * How a trip ends and what it costs.
@@ -160,6 +178,8 @@ data class TripSettings(
 }
 
 private const val EARTH_RADIUS_M = 6_371_000.0
+/** Wider than the Earth: past this nothing but the fixed points is left. */
+private const val MAX_TOLERANCE_M = 4e7
 
 /** Great-circle distance in metres. */
 fun distanceM(a: GeoPoint, b: GeoPoint): Double {
@@ -175,12 +195,14 @@ fun pathKm(path: List<GeoPoint>): Double = path.zipWithNext { a, b -> distanceM(
 /**
  * Douglas–Peucker: drops points closer than [toleranceM] to the line through their neighbours, so a
  * straight road keeps its two ends and a bend keeps its shape. Iterative, so a long trip can't overflow
- * the stack.
+ * the stack. Both points either side of an engine switch always stay, so the map's colour changes where it did.
  */
 fun simplify(path: List<GeoPoint>, toleranceM: Double): List<GeoPoint> {
     if (path.size < 3) return path
     val keep = BooleanArray(path.size).also { it[0] = true; it[path.lastIndex] = true }
-    val stack = ArrayDeque<Pair<Int, Int>>().apply { add(0 to path.lastIndex) }
+    for (i in 1 until path.size) if (path[i].engine != path[i - 1].engine) { keep[i - 1] = true; keep[i] = true }
+    val fixed = keep.indices.filter { keep[it] }
+    val stack = ArrayDeque<Pair<Int, Int>>().apply { fixed.zipWithNext().forEach { add(it) } }
     // Flat metres around the route's first point: plenty accurate over a trip's extent.
     val cosLat = cos(Math.toRadians(path[0].lat))
     fun x(p: GeoPoint) = Math.toRadians(p.lon) * EARTH_RADIUS_M * cosLat
@@ -212,7 +234,8 @@ fun simplify(path: List<GeoPoint>, toleranceM: Double): List<GeoPoint> {
 fun simplifyTo(path: List<GeoPoint>, maxPoints: Int, startToleranceM: Double = 5.0): List<GeoPoint> {
     var tolerance = startToleranceM
     var out = simplify(path, tolerance)
-    while (out.size > maxPoints) {
+    // The engine switches always stay, so a route with more of them than the budget stops at them.
+    while (out.size > maxPoints && tolerance < MAX_TOLERANCE_M) {
         tolerance *= 2
         out = simplify(path, tolerance)
     }

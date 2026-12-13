@@ -17,15 +17,16 @@ fun demoTrips(nowMs: Long): List<Trip> {
     val loop = (0..120).map { i ->
         val a = 2 * PI * i / 120
         val r = 0.011 + 0.002 * sin(5 * a)
-        GeoPoint(center.lat + r * sin(a), center.lon + 1.1 * r * cos(a))
+        GeoPoint(center.lat + r * sin(a), center.lon + 1.1 * r * cos(a), engine = false)
     }
     val commute = (0..60).map { i ->
         val f = i / 60.0
-        GeoPoint(-23.5614 - 0.006 * f + 0.0015 * sin(f * 9), -46.6560 - 0.037 * f + 0.001 * cos(f * 7))
+        GeoPoint(-23.5614 - 0.006 * f + 0.0015 * sin(f * 9), -46.6560 - 0.037 * f + 0.001 * cos(f * 7), engine = false)
     }
     val long = (0..200).map { i ->
         val f = i / 200.0
-        GeoPoint(-23.5614 + 0.66 * f + 0.05 * sin(f * 12), -46.6560 + 3.45 * f + 0.08 * sin(f * 5))
+        // On the engine for the highway stretches, on the battery out of town and in it.
+        GeoPoint(-23.5614 + 0.66 * f + 0.05 * sin(f * 12), -46.6560 + 3.45 * f + 0.08 * sin(f * 5), engine = f in 0.08..0.5 || f in 0.56..0.92)
     }
     val t1 = nowMs - 3 * hour
     val t2 = nowMs - 26 * hour

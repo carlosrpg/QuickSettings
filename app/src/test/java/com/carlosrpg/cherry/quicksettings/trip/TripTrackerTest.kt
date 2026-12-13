@@ -119,6 +119,21 @@ class TripTrackerTest {
     }
 
     @Test
+    fun `given the energy flow, when fixes come in, then each point carries whether the engine ran`() {
+        val t = TripTracker()
+        t.onReading(TripReading(0, ignitionOn = true, speedKmh = 50, runKm = 0.0))
+        t.onLocation(GeoPoint(38.0, -9.0), 5f) // the car hasn't said yet
+        t.onReading(TripReading(1_000, ignitionOn = true, speedKmh = 50, runKm = 0.1, flow = EnergyFlow.ELECTRIC))
+        t.onLocation(GeoPoint(38.001, -9.0), 5f)
+        t.onReading(TripReading(2_000, ignitionOn = true, speedKmh = 50, runKm = 0.2, flow = EnergyFlow.RUNNING_GENERATE))
+        t.onLocation(GeoPoint(38.002, -9.0), 5f)
+        assertThat(t.open!!.path.map { it.engine }).containsExactly(null, false, true).inOrder()
+        val back = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString()))
+        assertThat(back.path.map { it.engine }).containsExactly(null, false, true).inOrder()
+        assertThat(back.engineNow).isTrue()
+    }
+
+    @Test
     fun `given a trip in progress, when saved and read back, then it resumes where it was`() {
         val t = TripTracker()
         t.drive(0, 3, 0.0, 2.0, avg = 15.0)

@@ -55,6 +55,8 @@ data class OpenTrip(
     var fuelPctEnd: Int? = null,
     var startPlace: Place? = null,
     val path: MutableList<GeoPoint> = mutableListOf(),
+    /** The engine at the last poll, stamped on each new route point; null until the car says. */
+    var engineNow: Boolean? = null,
     /** Charge %: the last reading, and the drops and rises summed by what caused them. */
     var lastSoc: Int? = null,
     var socOutPct: Int = 0,
@@ -95,7 +97,8 @@ data class OpenTrip(
         put("engineKm", engineKm); put("engineSeen", engineSeen)
         putOpt("socStart", socStart); putOpt("socEnd", socEnd); putOpt("fuelStart", fuelPctStart); putOpt("fuelEnd", fuelPctEnd)
         startPlace?.let { put("from", JSONObject().put("short", it.short).put("full", it.full)) }
-        put("path", encodePath(path))
+        putPath(path)
+        putOpt("engineNow", engineNow)
         putOpt("lastSoc", lastSoc); put("socOut", socOutPct); put("socRegen", socRegenPct); put("socEngine", socEnginePct)
         put("socSeen", socSeen); putOpt("chargingFlow", chargingFlow?.name)
     }
@@ -126,7 +129,8 @@ data class OpenTrip(
             fuelPctStart = o.intOrNull("fuelStart"),
             fuelPctEnd = o.intOrNull("fuelEnd"),
             startPlace = o.optJSONObject("from")?.let { Place(it.optString("short"), it.optString("full")) },
-            path = o.optJSONArray("path")?.let(::decodePath).orEmpty().toMutableList(),
+            path = o.readPath().toMutableList(),
+            engineNow = if (o.has("engineNow")) o.optBoolean("engineNow") else null,
             lastSoc = o.intOrNull("lastSoc"),
             socOutPct = o.optInt("socOut"),
             socRegenPct = o.optInt("socRegen"),
@@ -220,7 +224,7 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return false
         val last = trip.path.lastOrNull()
         if (last != null && distanceM(last, point) < MIN_STEP_M) return false
-        trip.path += point
+        trip.path += point.copy(engine = trip.engineNow)
         if (trip.path.size > MAX_RAW_POINTS) {
             val simpler = simplifyTo(trip.path, MAX_RAW_POINTS / 2)
             trip.path.clear()
@@ -264,10 +268,13 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             }
             trip.runKm += delta
             trip.segKm += delta
-            if (r.flow?.engineRunning ?: (r.engineOn == true)) trip.engineKm += delta
+            if (engineRunning(r)) trip.engineKm += delta
             trip.lastRunKm = km
         }
-        if (r.engineOn != null || r.flow != null) trip.engineSeen = true
+        if (r.engineOn != null || r.flow != null) {
+            trip.engineSeen = true
+            trip.engineNow = engineRunning(r)
+        }
         r.runKwhPer100?.let { trip.segKwhPer100 = it }
         r.odometerKm?.let { if (trip.odoStart == null) trip.odoStart = it; trip.odoLast = it }
         r.fuelUsedL?.let { l ->
@@ -284,6 +291,9 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         r.fuelPct?.let { if (trip.fuelPctStart == null) trip.fuelPctStart = it; trip.fuelPctEnd = it }
         charge(trip, r)
     }
+
+    /** The energy-flow mode when the car gives one, else the engine-state item. */
+    private fun engineRunning(r: TripReading) = r.flow?.engineRunning ?: (r.engineOn == true)
 
     /** Sorts a change in the battery's charge by what caused it (see the class notes). */
     private fun charge(trip: OpenTrip, r: TripReading) {

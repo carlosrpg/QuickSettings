@@ -146,7 +146,7 @@ private val DarkMap = ColorFilter.colorMatrix(
 )
 private const val TILE_DP = 256
 
-/** The route on the map, fitted to the view: blue line, green start, red end. */
+/** The route on the map, fitted to the view: white start, red end; the line green on battery, amber on the engine, blue where not known. */
 @Composable
 fun TripMap(path: List<GeoPoint>, modifier: Modifier = Modifier, attribution: String) {
     val context = LocalContext.current
@@ -185,7 +185,7 @@ fun TripMap(path: List<GeoPoint>, modifier: Modifier = Modifier, attribution: St
                     drawImage(img, dstOffset = IntOffset((x * tile - originX).toInt(), (y * tile - originY).toInt()), dstSize = size, colorFilter = DarkMap)
                 }
             }
-            drawRoute(path.map { Offset((Mercator.x(it.lon, z, tile) - originX).toFloat(), (Mercator.y(it.lat, z, tile) - originY).toFloat()) }, 4.dp.toPx(), 7.dp.toPx())
+            drawRoute(path.map { Offset((Mercator.x(it.lon, z, tile) - originX).toFloat(), (Mercator.y(it.lat, z, tile) - originY).toFloat()) }, path.map { it.engine }, 4.dp.toPx(), 7.dp.toPx())
         }
         Text(
             attribution, Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -209,20 +209,31 @@ fun RouteThumb(path: List<GeoPoint>, modifier: Modifier = Modifier) {
             val offX = (size.width - spanX * scale) / 2
             val offY = (size.height - spanY * scale) / 2
             val points = xs.indices.map { i -> Offset(((xs[i] - xs.min()) * scale + offX).toFloat(), ((ys[i] - ys.min()) * scale + offY).toFloat()) }
-            drawRoute(points, 2.5.dp.toPx(), 4.dp.toPx())
+            drawRoute(points, path.map { it.engine }, 2.5.dp.toPx(), 4.dp.toPx())
         }
     }
 }
 
-private fun DrawScope.drawRoute(points: List<Offset>, width: Float, dot: Float) {
+/** The leg into each point takes that point's [engine] colour: one stroke per run of the same mode. */
+private fun DrawScope.drawRoute(points: List<Offset>, engine: List<Boolean?>, width: Float, dot: Float) {
     if (points.isEmpty()) return
-    if (points.size > 1) {
+    val stroke = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    var from = 0
+    for (i in 1..points.lastIndex) {
+        if (i < points.lastIndex && engine[i + 1] == engine[i]) continue
         val line = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            points.drop(1).forEach { lineTo(it.x, it.y) }
+            moveTo(points[from].x, points[from].y)
+            for (j in from + 1..i) lineTo(points[j].x, points[j].y)
         }
-        drawPath(line, Qs.Route, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(line, routeColor(engine[i]), style = stroke)
+        from = i
     }
-    drawCircle(Qs.Energy, dot, points.first())
+    drawCircle(Qs.Text, dot, points.first())
     drawCircle(Qs.EnergyCritical, dot, points.last())
+}
+
+fun routeColor(engine: Boolean?): Color = when (engine) {
+    true -> Qs.Fuel
+    false -> Qs.Energy
+    null -> Qs.Route
 }

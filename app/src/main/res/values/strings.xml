@@ -328,6 +328,8 @@
     <string name="car_gesture_hint">The car\'s own two-finger swipe down opens the full drawer, with no gesture app. Keep the fingers together and start moving at once: the car reads a change in their spread as a pinch, and a pause as a long press.</string>
     <string name="open_idle">Close the open drawer after</string>
     <string name="open_idle_hint">How long the full drawer stays open without a touch. Never: it stays until you swipe it away or the car moves off.</string>
+    <string name="open_opacity">Drawer opacity</string>
+    <string name="open_opacity_hint">How see-through the full drawer is. 100%: fully opaque.</string>
     <string name="never">Never</string>
     <string name="seconds">%1$d s</string>
     <string name="auto_wifi_delay">Wait before opening</string>
@@ -430,6 +432,8 @@
     <string name="trip_driving_time">Driving time</string>
     <string name="trip_avg_speed">Average speed</string>
     <string name="trip_max_speed">Top speed</string>
+    <string name="trip_avg_short">avg %1$s</string>
+    <string name="trip_driving_short">driving %1$s</string>
     <string name="trip_fuel">Fuel</string>
     <string name="trip_fuel_per_100">L/100 km</string>
     <string name="trip_energy">Electric energy used</string>
@@ -443,6 +447,8 @@
     <string name="trip_of_out">of %1$s out</string>
     <string name="trip_regen_back">braking +%1$s</string>
     <string name="trip_engine_back">engine +%1$s</string>
+    <string name="trip_legend_engine">Engine</string>
+    <string name="trip_engine_charged">Charged the battery +%1$s</string>
     <string name="trip_electric_km">Electric km</string>
     <string name="trip_engine_km">Km on the engine</string>
     <string name="trip_battery">Battery</string>

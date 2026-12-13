@@ -35,6 +35,27 @@ class TripPathTest {
     }
 
     @Test
+    fun `given a straight road where the engine switches, when simplified, then both sides of each switch stay`() {
+        val line = (0..100).map { GeoPoint(38.0 + it * 0.001, -9.0, engine = it in 40..69) }
+        val kept = simplify(line, 5.0).map { line.indexOf(it) }
+        assertThat(kept).containsExactly(0, 39, 40, 69, 70, 100).inOrder()
+    }
+
+    @Test
+    fun `given more engine switches than the budget, when simplified to it, then it stops at the switches`() {
+        val flicker = (0..400).map { GeoPoint(38.0 + it * 0.001, -9.0, engine = it % 2 == 0) }
+        assertThat(simplifyTo(flicker, 50)).hasSize(401)
+    }
+
+    @Test
+    fun `given a route with drive modes, when written and read, then each point keeps its mode`() {
+        val path = listOf(GeoPoint(38.1, -9.1, false), GeoPoint(38.2, -9.2, true), GeoPoint(38.3, -9.3, null))
+        val trip = Trip(7, 1, 2, 12.5, 600_000, 97, 1.2, 3.3, path = path)
+        assertThat(Trip.fromJson(JSONObject(trip.toJson().toString())).path.map { it.engine }).containsExactly(false, true, null).inOrder()
+        assertThat(Trip(7, 1, 2, 12.5, 600_000, 97, 1.2, 3.3, path = path.map { it.copy(engine = null) }).toJson().has("engine")).isFalse()
+    }
+
+    @Test
     fun `given one degree of latitude, when measured, then it is about 111 km`() {
         assertThat(distanceM(GeoPoint(0.0, 0.0), GeoPoint(1.0, 0.0))).isWithin(200.0).of(111_195.0)
     }

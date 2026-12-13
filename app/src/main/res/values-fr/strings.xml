@@ -327,6 +327,8 @@
     <string name="car_gesture_hint">Le balayage à deux doigts vers le bas de la voiture ouvre le volet complet, sans application de gestes. Gardez les doigts serrés et bougez tout de suite : la voiture lit un changement de leur écartement comme un pincement, et une pause comme un appui long.</string>
     <string name="open_idle">Fermer le volet ouvert après</string>
     <string name="open_idle_hint">Durée pendant laquelle le volet complet reste ouvert sans appui. Jamais : il reste jusqu’à ce que vous le balayiez ou que la voiture démarre.</string>
+    <string name="open_opacity">Opacité du volet</string>
+    <string name="open_opacity_hint">La transparence du volet complet. 100 % : totalement opaque.</string>
     <string name="never">Jamais</string>
     <string name="seconds">%1$d s</string>
     <string name="auto_wifi_delay">Attendre avant d’ouvrir</string>
@@ -427,6 +429,8 @@
     <string name="trip_driving_time">Temps de conduite</string>
     <string name="trip_avg_speed">Vitesse moyenne</string>
     <string name="trip_max_speed">Vitesse maximale</string>
+    <string name="trip_avg_short">moy. %1$s</string>
+    <string name="trip_driving_short">au volant %1$s</string>
     <string name="trip_fuel">Carburant</string>
     <string name="trip_fuel_per_100">L/100 km</string>
     <string name="trip_energy">Énergie électrique utilisée</string>
@@ -440,6 +444,8 @@
     <string name="trip_of_out">sur %1$s fournis</string>
     <string name="trip_regen_back">freinage +%1$s</string>
     <string name="trip_engine_back">moteur +%1$s</string>
+    <string name="trip_legend_engine">Moteur</string>
+    <string name="trip_engine_charged">A rechargé la batterie +%1$s</string>
     <string name="trip_electric_km">Km électriques</string>
     <string name="trip_engine_km">Km au moteur</string>
     <string name="trip_battery">Batterie</string>
