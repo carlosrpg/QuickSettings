@@ -5,44 +5,45 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Made-up trips to see the card with before any real drive: an electric loop around town, a short
- * commute and a long hybrid trip. Marked [Trip.sample], so the card labels them and can remove them all
+ * Made-up trips to see the card with before any real drive, in central São Paulo so the map shows city
+ * streets: an electric loop round the Paulista area, a short commute west to Pinheiros and a long hybrid
+ * trip out to Rio. Marked [Trip.sample], so the card labels them and can remove them all
  * at once; they never mix with recorded ones.
  */
 fun demoTrips(nowMs: Long): List<Trip> {
     val hour = 3_600_000L
     val min = 60_000L
-    val center = GeoPoint(38.7223, -9.1393)
+    val center = GeoPoint(-23.5614, -46.6560)
     val loop = (0..120).map { i ->
         val a = 2 * PI * i / 120
-        val r = 0.03 + 0.006 * sin(5 * a)
-        GeoPoint(center.lat + r * sin(a), center.lon + 1.4 * r * cos(a))
+        val r = 0.011 + 0.002 * sin(5 * a)
+        GeoPoint(center.lat + r * sin(a), center.lon + 1.1 * r * cos(a))
     }
     val commute = (0..60).map { i ->
         val f = i / 60.0
-        GeoPoint(38.70 + 0.05 * f + 0.004 * sin(f * 9), -9.20 + 0.07 * f + 0.003 * cos(f * 7))
+        GeoPoint(-23.5614 - 0.006 * f + 0.0015 * sin(f * 9), -46.6560 - 0.037 * f + 0.001 * cos(f * 7))
     }
     val long = (0..200).map { i ->
         val f = i / 200.0
-        GeoPoint(38.72 + 2.4 * f + 0.05 * sin(f * 12), -9.14 + 0.6 * f + 0.08 * sin(f * 5))
+        GeoPoint(-23.5614 + 0.66 * f + 0.05 * sin(f * 12), -46.6560 + 3.45 * f + 0.08 * sin(f * 5))
     }
     val t1 = nowMs - 3 * hour
     val t2 = nowMs - 26 * hour
     val t3 = nowMs - 5 * 24 * hour
     return listOf(
         Trip(
-            id = t1, startMs = t1, endMs = t1 + 47 * min, distanceKm = pathKm(loop), drivingMs = 39 * min,
-            maxSpeedKmh = 92, fuelL = 0.0, energyKwh = 3.29, energyEstimated = false, engineKm = 0.0,
-            batteryOutKwh = 4.94, regenKwh = 1.65, engineChargeKwh = 0.0,
-            socStart = 81, socEnd = 63, fuelPctStart = 40, fuelPctEnd = 40,
+            id = t1, startMs = t1, endMs = t1 + 41 * min, distanceKm = pathKm(loop), drivingMs = 33 * min,
+            maxSpeedKmh = 62, fuelL = 0.0, energyKwh = 1.46, energyEstimated = false, engineKm = 0.0,
+            batteryOutKwh = 2.2, regenKwh = 0.73, engineChargeKwh = 0.0,
+            socStart = 81, socEnd = 73, fuelPctStart = 40, fuelPctEnd = 40,
             start = Place("Sample Street, 1", "Sample Street, 1 - Sample Town"),
             end = Place("Sample Street, 1", "Sample Street, 1 - Sample Town"),
             path = loop, sample = true,
         ),
         Trip(
             id = t2, startMs = t2, endMs = t2 + 22 * min, distanceKm = pathKm(commute), drivingMs = 18 * min,
-            maxSpeedKmh = 71, fuelL = 0.0, energyKwh = 1.6, engineKm = 0.0,
-            socStart = 95, socEnd = 88, fuelPctStart = 40, fuelPctEnd = 40,
+            maxSpeedKmh = 58, fuelL = 0.0, energyKwh = 0.62, engineKm = 0.0,
+            socStart = 95, socEnd = 92, fuelPctStart = 40, fuelPctEnd = 40,
             start = Place("Home Avenue, 12", "Home Avenue, 12 - Sample Town"),
             end = Place("Office Road, 300", "Office Road, 300 - Sample City"),
             path = commute, sample = true,
