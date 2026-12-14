@@ -113,7 +113,8 @@ async function api(path, body) {
     cache: "no-store",
   });
   if (res.status === 401) { store.set(null); token = null; showUnpaired(true); throw new Error("unpaired"); }
-  return { status: res.status, json: await res.json().catch(() => ({})) };
+  // kept: the relay answered with the car's copy; the header says when the car was last seen.
+  return { status: res.status, json: await res.json().catch(() => ({})), kept: res.headers.get("x-qs-kept") };
 }
 
 // --- pairing -------------------------------------------------------------------------
@@ -147,7 +148,7 @@ function showPairForm(code, heading) {
         start();
         return;
       }
-      msg.textContent = { DENIED: T.denied, TIMEOUT: T.timeout }[r.json.error] || T.badCode;
+      msg.textContent = r.json.blocked === "CAR_OFFLINE" ? T.carOffline : { DENIED: T.denied, TIMEOUT: T.timeout }[r.json.error] || T.badCode;
     } catch (e) {
       msg.textContent = T.offline;
     }
@@ -167,13 +168,30 @@ async function poll() {
   clearTimeout(timer);
   try {
     const r = await api("/api/state");
-    if (r.status === 200) { state = r.json; lastOk = Date.now(); carOffline = null; loadTrips(); }
+    if (r.status === 200 && r.kept == null) { state = r.json; lastOk = Date.now(); carOffline = null; loadTrips(); }
+    // The car is away and the relay has its last state: shown as it was, greyed out, without the pictures.
+    else if (r.status === 200) {
+      state = noImages(r.json);
+      if (state.media) state.media.playing = false;
+      carOffline = +r.kept || state.asOfMs || 0;
+      loadTrips();
+    }
     else if (r.json && r.json.blocked === "CAR_OFFLINE") carOffline = r.json.lastSeenMs || 0;
   } catch (e) {
     if (!token) return;
   }
   render();
-  if (!document.hidden) timer = setTimeout(poll, 2000);
+  // With the car away there is nothing new to fetch, only its return to notice.
+  if (!document.hidden) timer = setTimeout(poll, carOffline != null ? 10000 : 2000);
+}
+
+/** Drops every `/img/...` reference: the relay keeps no pictures. */
+function noImages(o) {
+  for (const k in o) {
+    if (typeof o[k] === "string" && o[k].startsWith("/img/")) o[k] = null;
+    else if (o[k] && typeof o[k] === "object") noImages(o[k]);
+  }
+  return o;
 }
 
 async function loadTrips() {
@@ -209,9 +227,10 @@ function render(force) {
   document.body.classList.toggle("ready", true);
   const cards = { MEDIA: media, CLIMATE: climate, CAR_MODE: carMode, AUTONOMY: autonomy, NAVIGATION: nav, ASSIST: assist, WEATHER: weather, TRIPS: tripsCard };
   const order = (state.layout && state.layout.open) || Object.keys(cards);
-  // The trips strip keeps its place across redraws; the first time it opens on the newest trip, at the right.
+  // The trips strip keeps its place across redraws; it opens on the newest trip, at the right, and stays
+  // there while it is shown (a trip may arrive before the list it joins).
   const strip = main.querySelector(".strip");
-  const scroll = strip ? strip.scrollLeft : null;
+  const scroll = strip && strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2 ? strip.scrollLeft : null;
   main.innerHTML = order.filter(k => cards[k]).map(k => cards[k]()).join("");
   const next = main.querySelector(".strip");
   if (next) next.scrollLeft = scroll ?? next.scrollWidth;
@@ -495,10 +514,12 @@ function tripSlide(t, currency) {
 
 function tripsCard() {
   const live = state.trip;
-  const mark = live ? `<span class="rec${live.parked ? " parked" : ""}"><i></i>${esc(live.parked ? T.parked : T.recording)} · ${esc(km(live.distanceKm))} · ${esc(hm(Date.now() - live.startMs))}</span>` : "";
-  const list = (trips && trips.trips) || [];
+  // In the relay's copy the trip in progress comes in full (it has an endMs): it gets a slide of its own, the newest.
+  const mark = live ? `<span class="rec${live.parked ? " parked" : ""}"><i></i>${esc(live.parked ? T.parked : T.recording)} · ${esc(km(live.distanceKm))} · ${esc(hm((live.endMs || Date.now()) - live.startMs))}</span>` : "";
+  const list = ((trips && trips.trips) || []).slice().reverse();
+  if (live && live.endMs && !list.some(t => t.id === live.id)) list.push(live);
   const body = list.length
-    ? `<div class="strip">${list.slice().reverse().map(t => tripSlide(t, trips.currency)).join("")}</div>`
+    ? `<div class="strip">${list.map(t => tripSlide(t, trips && trips.currency)).join("")}</div>`
     : `<div class="where"><span class="muted">${esc(T.noTrips)}</span></div>`;
   return card(T.trips, body, "trips wide", `<div class="row"><span class="tag exp">${esc(T.experimental)}</span>${mark}</div>`);
 }

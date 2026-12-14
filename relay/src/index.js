@@ -2,6 +2,8 @@
 // The car keeps one outbound WebSocket to its Durable Object; a phone's https request to
 // /c/<carId>/... is forwarded over it and the car answers it like a LAN request. The car checks
 // the phone's token; the relay only forwards. Design: docs/companion-api.md.
+// While it is connected the car also leaves a copy of its page, state and trips here, with the
+// hashes of its phones' tokens, so a paired phone still reads them when the car is away.
 // Each car proves itself with a secret of its own: the first one a car id connects with is kept
 // (as its SHA-256) and from then on only that secret may take the id. No shared key, so the
 // relay's address can ship in public builds.
@@ -15,6 +17,12 @@ const PAIR_ANSWER_MS = 70_000;
 // The car pings every 30 s; after this long without one it counts as offline.
 const ONLINE_MS = 75_000;
 const MAX_BODY = 64 * 1024;
+// What one car may leave here: its page, state and trips come to about ten small answers.
+const KEPT_PATH = /^\/[A-Za-z0-9_.\/-]{0,63}$/;
+const TOKEN_HASH = /^[0-9a-f]{64}$/;
+const MAX_KEPT = 24;
+const MAX_KEPT_BODY = 512 * 1024; // base64
+const MAX_PHONES = 32;
 
 export default {
   async fetch(req, env) {
@@ -87,8 +95,13 @@ export class Car extends DurableObject {
     const path = url.pathname.slice(`/c/${carId}`.length);
     const ws = this.car();
     const lastSeenMs = ws ? this.seen(ws) : (await this.ctx.storage.get("lastSeen")) || 0;
-    if (path === "/api/ping") return json(200, { carId, online: !!ws, lastSeenMs, path: "relay" });
-    if (!ws) return json(503, { ok: false, blocked: "CAR_OFFLINE", lastSeenMs });
+    // kept: there is a copy here for the car's phones, so the page opens with the car away.
+    if (path === "/api/ping") {
+      return json(200, { carId, online: !!ws, lastSeenMs, path: "relay", kept: !!(await this.ctx.storage.get("phones")) });
+    }
+    const offline = async status =>
+      (await this.kept(req, url, path, lastSeenMs)) || json(status, { ok: false, blocked: "CAR_OFFLINE", lastSeenMs });
+    if (!ws) return offline(503);
 
     const body = req.method === "POST" ? await req.text() : "";
     if (body.length > MAX_BODY) return json(413, { error: "TOO_LARGE" });
@@ -104,13 +117,33 @@ export class Car extends DurableObject {
       }));
     } catch (e) {
       this.pending.delete(id);
-      return json(503, { ok: false, blocked: "CAR_OFFLINE", lastSeenMs });
+      return offline(503);
     }
     const r = await answer;
-    if (!r) return json(504, { ok: false, blocked: "CAR_OFFLINE", lastSeenMs });
+    if (!r) return offline(504);
     const bytes = Uint8Array.from(atob(r.body || ""), c => c.charCodeAt(0));
     const headers = { "content-type": r.type || "application/octet-stream", "cache-control": r.cache || "no-store" };
     return new Response(r.status === 204 ? null : bytes, { status: r.status || 502, headers });
+  }
+
+  /**
+   * The car's kept answer to this request, marked with when the car was last seen; null when it
+   * left none, or the request is not from one of its phones (the car isn't here to check the
+   * token, so its hash must be among those the car left).
+   */
+  async kept(req, url, path, lastSeenMs) {
+    if (req.method !== "GET") return null;
+    const f = await this.ctx.storage.get("f:" + path);
+    if (!f) return null;
+    if (!f.open) {
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer /, "").trim() || url.searchParams.get("t") || "";
+      const digest = await sha256(token);
+      const phones = (await this.ctx.storage.get("phones")) || [];
+      if (!phones.some(p => sameDigest(p, digest))) return null;
+    }
+    const bytes = Uint8Array.from(atob(f.body), c => c.charCodeAt(0));
+    const headers = { "content-type": f.type || "application/octet-stream", "cache-control": "no-store", "x-qs-kept": String(lastSeenMs) };
+    return new Response(bytes, { status: 200, headers });
   }
 
   /**
@@ -122,6 +155,7 @@ export class Car extends DurableObject {
     for (const s of this.ctx.getWebSockets()) if (!ws || opened(s) > opened(ws)) ws = s;
     if (!ws) return null;
     if (Date.now() - this.seen(ws) > ONLINE_MS) {
+      this.ctx.storage.put("lastSeen", this.seen(ws)); // its close can be long in coming
       try { ws.close(1001, "silent"); } catch (e) { /* already closing */ }
       return null;
     }
@@ -136,8 +170,29 @@ export class Car extends DurableObject {
   async webSocketMessage(ws, message) {
     let r;
     try { r = JSON.parse(message); } catch (e) { return; }
+    if (typeof r.keep === "string") return this.keep(r);
+    if (Array.isArray(r.phones)) return this.setPhones(r.phones);
     const resolve = this.pending.get(r.id);
     if (resolve) { this.pending.delete(r.id); resolve(r); }
+  }
+
+  /** One answer the car leaves for its phones: {keep: path, type, body (base64), open: no token needed}. */
+  async keep(r) {
+    if (!KEPT_PATH.test(r.keep) || typeof r.body !== "string" || r.body.length > MAX_KEPT_BODY) return;
+    const paths = (await this.ctx.storage.get("kept")) || [];
+    if (!paths.includes(r.keep)) {
+      if (paths.length >= MAX_KEPT) return;
+      await this.ctx.storage.put("kept", [...paths, r.keep]);
+    }
+    await this.ctx.storage.put("f:" + r.keep, { type: String(r.type || ""), body: r.body, open: r.open === true });
+  }
+
+  /** The hashes of the paired phones' tokens. A car with no phone keeps nothing here: its copy is dropped. */
+  async setPhones(phones) {
+    const hashes = phones.filter(p => TOKEN_HASH.test(p)).slice(0, MAX_PHONES);
+    if (hashes.length) return this.ctx.storage.put("phones", hashes);
+    const paths = (await this.ctx.storage.get("kept")) || [];
+    await this.ctx.storage.delete(["kept", "phones", ...paths.map(p => "f:" + p)]);
   }
 
   async webSocketClose(ws, code) {

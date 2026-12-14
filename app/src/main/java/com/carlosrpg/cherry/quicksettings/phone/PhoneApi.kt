@@ -20,6 +20,9 @@ interface PhoneBackend {
 
     /** The recorded trips document of docs/companion-api.md (`GET /api/trips`). */
     fun trips(): JSONObject = JSONObject().put("trips", org.json.JSONArray())
+
+    /** The trip being recorded with its figures so far, as one of [trips]' plus `parked`; null with none. For [RelayCopy]. */
+    fun openTrip(): JSONObject? = null
 }
 
 /**

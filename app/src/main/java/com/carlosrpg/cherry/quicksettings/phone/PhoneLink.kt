@@ -8,16 +8,22 @@ import com.carlosrpg.cherry.quicksettings.BuildConfig
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
+import com.carlosrpg.cherry.quicksettings.trip.thumb
 import com.carlosrpg.cherry.quicksettings.ui.DrawerActions
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import org.json.JSONObject
 
 /**
@@ -77,6 +83,10 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
             app.trips.store.trips.value, app.trips.store.settings.value,
             runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).currencyCode }.getOrNull(),
         )
+
+        override fun openTrip() = app.trips.live.value?.let { live ->
+            live.snapshot?.let { phoneTripJson(it.thumb(), app.trips.store.settings.value).put("parked", live.parked) }
+        }
     }
 
     val api = PhoneApi(
@@ -121,7 +131,21 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
             val client = RelayClient(url, app.phones.carSecret, app.phones.carId) { api.handle(it, remote = true) }
             relay = client
             client.start()
-            relayWatch = scope.launch { client.connected.collect { _relayConnected.value = it } }
+            val copy = RelayCopy(app.phones, backend, ::pageFiles, client::push)
+            relayWatch = scope.launch {
+                launch { client.connected.collect { _relayConnected.value = it } }
+                // The relay's copy follows the car: at once when it connects, when a phone is added or removed and
+                // when a trip parks or is saved (the head unit may go off right after), and every minute in between.
+                launch(Dispatchers.IO) {
+                    merge(client.connected, app.phones.phones, app.trips.store.trips, app.trips.live.map { it?.parked }.distinctUntilChanged())
+                        .collectLatest {
+                            while (client.connected.value) {
+                                copy.sync(client.sessions)
+                                delay(COPY_MS)
+                            }
+                        }
+                }
+            }
             runCatching { connectivity?.registerDefaultNetworkCallback(networkBack) }
         } else if (url == null && relay != null) {
             relay?.stop()
@@ -132,7 +156,14 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
         }
     }
 
+    /** The page's files as a phone gets them, by path ("/" is the page itself), for the relay to keep. */
+    private fun pageFiles(): Map<String, HttpResponse> = context.assets.list("web").orEmpty()
+        .associate { name -> (if (name == "index.html") "/" else "/$name").let { it to api.handle(HttpRequest("GET", it, emptyMap(), emptyMap(), "")) } }
+        .filterValues { it.status == 200 }
+
     companion object {
+        private const val COPY_MS = 60_000L
+
         /** The relay this build dials (CI's RELAY_URL variable, or local.properties); nothing to set on the car. */
         private val RELAY_URL = BuildConfig.RELAY_URL.trim()
 

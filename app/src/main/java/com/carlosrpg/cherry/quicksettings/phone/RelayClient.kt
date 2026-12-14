@@ -42,6 +42,17 @@ class RelayClient(
 
     @Volatile private var running = false
     @Volatile private var socket: Socket? = null
+    @Volatile private var out: OutputStream? = null
+
+    /** Counts the connections: after a new one the relay may have missed anything sent on the one before. */
+    @Volatile var sessions = 0
+        private set
+
+    /** Sends the relay a message of the car's own (not an answer to a phone); false when it didn't go out. */
+    fun push(message: JSONObject): Boolean {
+        val output = out ?: return false
+        return runCatching { send(output, OP_TEXT, message.toString().toByteArray()) }.isSuccess
+    }
     private val lock = Object()
     private var thread: Thread? = null
     private val pool = ThreadPoolExecutor(0, MAX_THREADS, 30, TimeUnit.SECONDS, SynchronousQueue(), ThreadPoolExecutor.CallerRunsPolicy())
@@ -71,6 +82,7 @@ class RelayClient(
                 if (running) Log.i(TAG, "relay connection ended: $e")
             } finally {
                 _connected.value = false
+                out = null
                 runCatching { socket?.close() }
                 socket = null
             }
@@ -116,6 +128,8 @@ class RelayClient(
         val accept = head.drop(1).firstOrNull { it.lowercase().startsWith("sec-websocket-accept:") }?.substringAfter(':')?.trim()
         if (accept != acceptFor(nonce)) error("bad websocket accept")
 
+        out = output
+        sessions++
         _connected.value = true
         Log.i(TAG, "relay connected")
         val pinger = Thread({

@@ -129,28 +129,28 @@ fun tripsVersion(trips: List<Trip>): String = "${trips.size}:${trips.firstOrNull
  * thinned to thumbnails, and the figures worked out as the car's card shows them.
  */
 fun phoneTripsJson(trips: List<Trip>, settings: TripSettings, currency: String?): JSONObject {
-    fun JSONObject.opt(name: String, value: Any?) = put(name, value ?: JSONObject.NULL)
     val list = JSONArray()
-    trips.take(MAX_PHONE_TRIPS).forEach { t ->
-        val kmPerL = t.kmPerL
-        list.put(
-            JSONObject().put("id", t.id).put("startMs", t.startMs).put("endMs", t.endMs)
-                .put("distanceKm", t.distanceKm).put("drivingMs", t.drivingMs)
-                .opt("avgSpeedKmh", t.avgSpeedKmh).opt("maxSpeedKmh", t.maxSpeedKmh)
-                .opt("energyKwh", t.energyKwh).put("energyEstimated", t.energyEstimated).opt("kwhPer100", t.energyPer100)
-                .opt("batteryOutKwh", t.batteryOutKwh).opt("regenKwh", t.regenKwh).opt("engineChargeKwh", t.engineChargeKwh)
-                .opt("fuelL", t.fuelL).opt("kmPerL", kmPerL)
-                .opt("batteryUsedPct", t.batteryUsedPct(settings)).opt("tankUsedPct", t.tankUsedPct(settings))
-                .opt("socStart", t.socStart).opt("socEnd", t.socEnd)
-                .opt("electricKm", t.electricKm).opt("engineKm", t.engineKm)
-                .opt("cost", t.cost(settings))
-                .opt("from", t.start?.short?.ifBlank { null }).opt("to", t.end?.short?.ifBlank { null })
-                .put("sample", t.sample)
-                .put("path", JSONArray().apply { t.path.forEach { put(JSONArray().put(it.lat).put(it.lon)) } }),
-        )
-    }
-    return JSONObject().put("trips", list).opt("currency", currency)
+    trips.take(MAX_PHONE_TRIPS).forEach { list.put(phoneTripJson(it, settings)) }
+    return JSONObject().put("trips", list).put("currency", currency ?: JSONObject.NULL)
         .put("settings", JSONObject().put("tankL", settings.tankL).put("batteryKwh", settings.batteryKwh))
+}
+
+/** One trip of the `/api/trips` document. */
+fun phoneTripJson(t: Trip, settings: TripSettings): JSONObject {
+    fun JSONObject.opt(name: String, value: Any?) = put(name, value ?: JSONObject.NULL)
+    return JSONObject().put("id", t.id).put("startMs", t.startMs).put("endMs", t.endMs)
+        .put("distanceKm", t.distanceKm).put("drivingMs", t.drivingMs)
+        .opt("avgSpeedKmh", t.avgSpeedKmh).opt("maxSpeedKmh", t.maxSpeedKmh)
+        .opt("energyKwh", t.energyKwh).put("energyEstimated", t.energyEstimated).opt("kwhPer100", t.energyPer100)
+        .opt("batteryOutKwh", t.batteryOutKwh).opt("regenKwh", t.regenKwh).opt("engineChargeKwh", t.engineChargeKwh)
+        .opt("fuelL", t.fuelL).opt("kmPerL", t.kmPerL)
+        .opt("batteryUsedPct", t.batteryUsedPct(settings)).opt("tankUsedPct", t.tankUsedPct(settings))
+        .opt("socStart", t.socStart).opt("socEnd", t.socEnd)
+        .opt("electricKm", t.electricKm).opt("engineKm", t.engineKm)
+        .opt("cost", t.cost(settings))
+        .opt("from", t.start?.short?.ifBlank { null }).opt("to", t.end?.short?.ifBlank { null })
+        .put("sample", t.sample)
+        .put("path", JSONArray().apply { t.path.forEach { put(JSONArray().put(it.lat).put(it.lon)) } })
 }
 
 const val MAX_PHONE_TRIPS = 50

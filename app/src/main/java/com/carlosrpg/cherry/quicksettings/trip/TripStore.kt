@@ -126,15 +126,12 @@ class TripStore(context: Context) {
         }
     }
 
-    private fun Trip.thumb() = copy(path = simplifyTo(path, THUMB_POINTS))
-
     companion object {
         private const val TAG = "QsTrips"
         private const val PREFIX = "trip-"
         private const val OPEN_FILE = "open.json"
         private const val LOG_FILE = "trip-log.txt"
         private const val LOG_MAX_BYTES = 128 * 1024L
-        private const val THUMB_POINTS = 60
         private const val KEY_END_AFTER = "end_after_minutes"
         private const val KEY_FUEL_PRICE = "fuel_price"
         private const val KEY_ENERGY_PRICE = "energy_price"
@@ -143,3 +140,8 @@ class TripStore(context: Context) {
         private const val KEY_KEEP_MONTHS = "keep_months"
     }
 }
+
+/** The trip with its route thinned to a thumbnail, as the list and the phones carry it. */
+fun Trip.thumb() = copy(path = simplifyTo(path, THUMB_POINTS))
+
+private const val THUMB_POINTS = 60

@@ -119,7 +119,7 @@ Same on the LAN (`http://<car>:8080/api/...`) and through the relay
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `GET /api/ping` | none | `{carId, online, lastSeenMs, path: "lan"\|"relay"}` |
+| `GET /api/ping` | none | `{carId, online, lastSeenMs, path: "lan"\|"relay"}`; the relay adds `kept` (section 9) |
 | `POST /api/pair` | pairing code | `{code, name}` → waits for Allow on the car → `{token}` or 403 |
 | `GET /api/state` | token | the state below |
 | `POST /api/cmd` | token | `{action, args}` → `{ok}` or `{ok:false, blocked}` |
@@ -299,6 +299,24 @@ move one target.
   (`latest/QSCompanion.apk`).
 - **The relay takes the newest car socket.** One the car replaced can stay listed until its close
   completes, which takes long when the car dropped off the network without closing it.
+- **The relay keeps a copy for the car's phones.** While it is connected, a car with at least one
+  paired phone sends the relay, besides the answers, messages of its own: `{keep: <path>, type,
+  open, body}` (body base64) for the page's files (`open`: served without a token, like on the car),
+  `/api/state` and `/api/trips`, then `{phones: [<SHA-256 of each token>]}` (`RelayCopy`). It sends
+  them on connecting, when a phone is added or removed, when a trip parks or is saved, and every
+  minute, and only what changed; a new connection sends everything again. With the car away (or
+  not answering in time) the relay answers a GET it holds a copy of with that copy and
+  `x-qs-kept: <lastSeenMs>`, after checking the token against the hashes, since the car isn't there
+  to check it; anything else is `CAR_OFFLINE` as before. `api/ping` says `kept: true` while there is
+  a copy, and the app then opens the relay page with the car away. The page shows the copy greyed
+  out with "Car offline · last seen", media not playing, no pictures (the relay keeps none), and the
+  trips card as readable as ever. In the copy, `trip` is the trip in progress in full (the fields of
+  a trip in `/api/trips`, plus `parked`), because it is only saved as a trip once the car has stayed
+  parked for the chosen time, often after the head unit went off; the page shows it as the newest
+  trip. An empty phone list makes the relay delete the copy, so a car with no phone keeps nothing
+  there. A phone removed while the car is away can read the copy until the car next connects. At
+  most 24 files of 512 KiB (base64) and 32 phones per car. Unlike the forwarded traffic, this copy
+  (last state, routes, addresses) stays stored at Cloudflare.
 - **Page language** follows the phone; `?lang=en`, `?lang=pt`, `?lang=es` or `?lang=fr` overrides it.
 - **The app keeps the token** (`window.QsApp.getToken/setToken`) since the page's origin changes
   between the LAN address and the relay; a browser keeps it in `localStorage`.
