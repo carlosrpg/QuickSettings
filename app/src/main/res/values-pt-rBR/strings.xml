@@ -448,6 +448,14 @@
     <string name="trips_end_after">Encerrar a viagem após estacionar por</string>
     <string name="trips_end_at_once">Na hora</string>
     <string name="trips_minutes">%1$d min</string>
+    <string name="trips_keep_for">Manter viagens por</string>
+    <plurals name="trips_months">
+        <item quantity="one">%1$d mês</item>
+        <item quantity="other">%1$d meses</item>
+    </plurals>
+    <string name="trips_keep_forever">Sempre</string>
+    <string name="trip_pin">Fixar</string>
+    <string name="trip_unpin">Desafixar</string>
     <string name="trips_fuel_price">Preço do combustível por litro</string>
     <string name="trips_energy_price">Preço da energia por kWh</string>
     <string name="trips_tank">Tanque de combustível</string>

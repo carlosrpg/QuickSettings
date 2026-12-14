@@ -140,6 +140,8 @@ object Icons {
     const val Power = "M12 4v8M7.6 6.6a7 7 0 1 0 8.8 0"
     const val SyncZones = "M4 9h13l-3.5-3.5M20 15H7l3.5 3.5"
     const val Stop = "M7 7h10v10H7z"
+    /** A push pin: a trip kept past the retention period. */
+    const val Pushpin = "M9 3h6M10 3v6l-3 5h10l-3-5V3M12 14v7"
     const val Refresh = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val Recirculate = "M18.5 9A7 7 0 1 0 19 13.5M19 4.5V9h-4.5"
     const val Collision = "M12 4L21 19H3ZM12 10v4M12 16.5h.01"

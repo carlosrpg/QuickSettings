@@ -23,8 +23,15 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** The trip being recorded, for the card's top row. */
-data class LiveTrip(val startMs: Long, val distanceKm: Double, val parked: Boolean)
+/** The trip being recorded, for the card's top row: consumption so far per 100 km, null until known. */
+data class LiveTrip(
+    val startMs: Long,
+    val distanceKm: Double,
+    val parked: Boolean,
+    val energyPer100: Double? = null,
+    val fuelPer100: Double? = null,
+    val energyEstimated: Boolean = true,
+)
 
 /**
  * Records trips on its own loop, whether or not the drawer is out: it polls the car every 2 s while
@@ -68,6 +75,7 @@ class TripRecorder(
             lock.withLock { tracker.open = store.loadOpen() }
             store.log("start: ${tracker.open?.let { "resumed trip from ${it.startMs}${if (it.parkedSinceMs != null) ", parked" else ""}" } ?: "no open trip"}")
             scope.launch(Dispatchers.IO) { addMissingPlaces() }
+            store.prune(System.currentTimeMillis())
             while (true) {
                 val wait = runCatching { step() }.onFailure { Log.w(TAG, "trip step failed", it) }.getOrDefault(IDLE_MS)
                 delay(wait)
@@ -102,8 +110,13 @@ class TripRecorder(
                 lastPersistMs = System.currentTimeMillis()
             }
             // Built under the lock: a location fix may be adding to the route meanwhile.
-            done to now?.let { LiveTrip(it.startMs, it.distanceKm, it.parkedSinceMs != null) }
+            done to now?.let { open ->
+                val so = tracker.snapshot(System.currentTimeMillis())
+                LiveTrip(open.startMs, open.distanceKm, open.parkedSinceMs != null, so?.energyPer100, so?.fuelPer100, so?.energyEstimated ?: true)
+            }
         }
+        // A finished trip is a fine moment to drop the old ones: at most a few times a day.
+        if (finished != null) store.prune(System.currentTimeMillis())
         _live.value = live
         withContext(Dispatchers.Main) {
             listenPassive()
@@ -189,6 +202,15 @@ class TripRecorder(
     /** Takes every made-up trip out again; recorded ones stay. */
     fun removeSamples() {
         scope.launch { store.trips.value.filter { it.sample }.forEach { store.delete(it.id) } }
+    }
+
+    fun setPinned(id: Long, pinned: Boolean) {
+        scope.launch { store.setPinned(id, pinned) }
+    }
+
+    /** Applies a new [TripSettings.keepMonths] at once. */
+    fun prune() {
+        scope.launch { store.prune(System.currentTimeMillis()) }
     }
 
     /** Removes a recorded trip for good (the card asks for a second tap first). */

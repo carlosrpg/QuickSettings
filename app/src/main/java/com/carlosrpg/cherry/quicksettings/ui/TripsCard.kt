@@ -46,7 +46,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -72,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -191,26 +193,28 @@ fun TripPopup(recorder: TripRecorder, trip: Trip, onClose: () -> Unit) {
     }
 }
 
-/** A red dot that breathes while driving (grey while parked), with the distance and time so far. */
+/** A red dot that breathes while driving (grey while parked), with the trip's electric and fuel consumption so far. */
 @Composable
 private fun RecordingMark(live: LiveTrip, dotOnly: Boolean = false) {
     val locale = locale()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(live.startMs) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
+    val state = stringResource(if (live.parked) R.string.trips_parked else R.string.trips_recording)
     val pulse by rememberInfiniteTransition(label = "rec").animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "rec")
     if (dotOnly) {
         Box(Modifier.size(10.dp).alpha(if (live.parked) 1f else pulse).clip(CircleShape).background(if (live.parked) Qs.Muted else Qs.EnergyCritical))
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(8.dp).alpha(if (live.parked) 1f else pulse).clip(CircleShape).background(if (live.parked) Qs.Muted else Qs.EnergyCritical))
-        val state = stringResource(if (live.parked) R.string.trips_parked else R.string.trips_recording)
-        QsText("$state · ${km(live.distanceKm, locale)} · ${tripDuration(now - live.startMs)}", 12.sp, Qs.TextSoft)
+        Box(
+            Modifier.size(8.dp).alpha(if (live.parked) 1f else pulse).clip(CircleShape).background(if (live.parked) Qs.Muted else Qs.EnergyCritical)
+                .semantics { contentDescription = state },
+        )
+        // Under half a kilometre the rates are noise: the dot alone.
+        if (live.distanceKm < Trip.MIN_RATE_KM) return@Row
+        QsIcon(Icons.BatteryBolt, Qs.Energy, 14.dp)
+        val est = if (live.energyEstimated) "≈ " else ""
+        QsText(live.energyPer100?.let { "$est${number(it, 1, locale)} kWh/100km" } ?: "—", 12.sp, Qs.TextSoft)
+        QsIcon(Icons.Fuel, Qs.Fuel, 14.dp)
+        QsText(live.fuelPer100?.takeIf { it > 0 }?.let { "${number(100 / it, 1, locale)} km/L" } ?: "—", 12.sp, Qs.TextSoft)
     }
 }
 
@@ -577,6 +581,7 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
                     }
                     QsText(km(trip.distanceKm, locale), 15.sp, weight = FontWeight.Bold)
                     trip.cost(settings)?.let { QsText(money(it, locale), 13.sp, Qs.TextSoft, FontWeight.SemiBold) }
+                    PinButton(recorder, trip, 30.dp)
                     DeleteButton(30.dp) { recorder.delete(trip.id) }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Qs.Hairline))
@@ -595,6 +600,7 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
                 }
                 QsText(km(trip.distanceKm, locale), 17.sp, weight = FontWeight.Bold)
                 trip.cost(settings)?.let { QsText(money(it, locale), 15.sp, Qs.TextSoft, FontWeight.SemiBold) }
+                PinButton(recorder, trip)
                 DeleteButton { recorder.delete(trip.id) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Qs.Hairline))
@@ -718,6 +724,7 @@ private fun ColumnScope.TripDetail(recorder: TripRecorder, listed: Trip, setting
         QsText(dateTime(trip.startMs, locale), 17.sp, weight = FontWeight.SemiBold)
         if (trip.sample) SampleTag()
         QsText("· ${route(trip)}", 14.sp, Qs.Muted, modifier = Modifier.weight(1f))
+        PinButton(recorder, trip)
         DeleteButton { recorder.delete(trip.id) }
     }
     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -890,6 +897,21 @@ private fun route(trip: Trip): String {
     return "${trip.start?.short?.ifBlank { null } ?: unknown} → ${trip.end?.short?.ifBlank { null } ?: unknown}"
 }
 
+/**
+ * Pins the trip, so the retention period never deletes it. Reads the pin from the list, not from [trip]:
+ * the page holds the copy it read from disk, which a toggle doesn't refresh.
+ */
+@Composable
+private fun PinButton(recorder: TripRecorder, trip: Trip, size: Dp = 36.dp) {
+    val pinned = recorder.store.trips.collectAsState().value.firstOrNull { it.id == trip.id }?.pinned ?: trip.pinned
+    GlassButton(
+        Icons.Pushpin, stringResource(if (pinned) R.string.trip_unpin else R.string.trip_pin), { recorder.setPinned(trip.id, !pinned) },
+        tint = if (pinned) Qs.Route else Qs.Muted,
+        background = if (pinned) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
+        size = size, iconSize = 14.dp,
+    )
+}
+
 /** Deleting asks for a second tap; the confirmation lapses after a few seconds. */
 @Composable
 private fun DeleteButton(size: Dp = 36.dp, onDelete: () -> Unit) {
@@ -923,6 +945,21 @@ private fun ColumnScope.TripSettingsPanel(recorder: TripRecorder) {
                     null, "$minutes",
                     { recorder.store.updateSettings { it.copy(endAfterMinutes = minutes) } },
                     label = if (minutes == 0) stringResource(R.string.trips_end_at_once) else stringResource(R.string.trips_minutes, minutes),
+                    tint = if (selected) Qs.Route else Qs.Text,
+                    background = if (selected) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
+                    size = 44.dp,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QsText(stringResource(R.string.trips_keep_for), 15.sp, modifier = Modifier.weight(1f))
+            TripSettings.KEEP_MONTHS_CHOICES.forEach { months ->
+                val selected = settings.keepMonths == months
+                val label = if (months == 0) stringResource(R.string.trips_keep_forever) else pluralStringResource(R.plurals.trips_months, months, months)
+                GlassButton(
+                    null, label,
+                    { recorder.store.updateSettings { it.copy(keepMonths = months) }; recorder.prune() },
+                    label = label,
                     tint = if (selected) Qs.Route else Qs.Text,
                     background = if (selected) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
                     size = 44.dp,

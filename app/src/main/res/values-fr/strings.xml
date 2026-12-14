@@ -458,6 +458,14 @@
     <string name="trips_end_after">Terminer le trajet après un arrêt de</string>
     <string name="trips_end_at_once">Tout de suite</string>
     <string name="trips_minutes">%1$d min</string>
+    <string name="trips_keep_for">Conserver les trajets</string>
+    <plurals name="trips_months">
+        <item quantity="one">%1$d mois</item>
+        <item quantity="other">%1$d mois</item>
+    </plurals>
+    <string name="trips_keep_forever">Toujours</string>
+    <string name="trip_pin">Épingler</string>
+    <string name="trip_unpin">Désépingler</string>
     <string name="trips_fuel_price">Prix du carburant par litre</string>
     <string name="trips_energy_price">Prix de l\'électricité par kWh</string>
     <string name="trips_tank">Réservoir</string>

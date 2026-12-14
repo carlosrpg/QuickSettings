@@ -461,6 +461,14 @@
     <string name="trips_end_after">End the trip after parking for</string>
     <string name="trips_end_at_once">At once</string>
     <string name="trips_minutes">%1$d min</string>
+    <string name="trips_keep_for">Keep trips for</string>
+    <plurals name="trips_months">
+        <item quantity="one">%1$d month</item>
+        <item quantity="other">%1$d months</item>
+    </plurals>
+    <string name="trips_keep_forever">Forever</string>
+    <string name="trip_pin">Pin</string>
+    <string name="trip_unpin">Unpin</string>
     <string name="trips_fuel_price">Fuel price per litre</string>
     <string name="trips_energy_price">Electricity price per kWh</string>
     <string name="trips_tank">Fuel tank</string>
