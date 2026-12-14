@@ -16,11 +16,13 @@ class CarFinderTest {
     }
 
     @Test
-    fun `given the relay's ping, then the car counts only while it is connected to the relay`() {
+    fun `given the relay's ping, then the car counts while it is connected to the relay or left a copy there`() {
         val online = """{"carId":"abc12345","online":true,"lastSeenMs":1,"path":"relay"}"""
         val offline = """{"carId":"abc12345","online":false,"lastSeenMs":0,"path":"relay"}"""
+        val kept = """{"carId":"abc12345","online":false,"lastSeenMs":1,"path":"relay","kept":true}"""
         assertThat(CarFinder.parsePing(online, "abc12345")).isEqualTo("abc12345")
         assertThat(CarFinder.parsePing(offline, "abc12345")).isNull()
+        assertThat(CarFinder.parsePing(kept, "abc12345")).isEqualTo("abc12345")
     }
 
     @Test

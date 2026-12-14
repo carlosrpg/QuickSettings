@@ -108,7 +108,10 @@ watching while it polls, and the car is then read every 2 s as with the drawer o
 The car keeps one outbound WebSocket to it and the relay forwards each phone request; the car still
 checks every token. Pairing works only on the car's Wi-Fi, and through the relay driver assist is
 read-only unless **Settings → Phones → Driver assist over the internet** is on (it asks first).
-The relay holds no shared key: each car proves itself with a random secret of its own, and the
+While it is connected, a car with at least one paired phone also leaves the relay a copy of its
+page, last state and trips (with the hashes of its phones' tokens), so a paired phone still shows
+the car's last figures, consumption and trips when the car is off; removing the last phone makes
+the relay drop the copy. The relay holds no shared key: each car proves itself with a random secret of its own, and the
 relay binds a car id to the first secret it connects with. So the relay's address ships in the
 releases (the repository variable `RELAY_URL`), and the drawer's phone button and the settings show
 the page's QR code over the internet. To run your own:

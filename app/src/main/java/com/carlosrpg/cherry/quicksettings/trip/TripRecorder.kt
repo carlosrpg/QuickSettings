@@ -31,6 +31,8 @@ data class LiveTrip(
     val energyPer100: Double? = null,
     val fuelPer100: Double? = null,
     val energyEstimated: Boolean = true,
+    /** The whole trip as it stands, as it would be saved now. */
+    val snapshot: Trip? = null,
 )
 
 /**
@@ -112,7 +114,7 @@ class TripRecorder(
             // Built under the lock: a location fix may be adding to the route meanwhile.
             done to now?.let { open ->
                 val so = tracker.snapshot(System.currentTimeMillis())
-                LiveTrip(open.startMs, open.distanceKm, open.parkedSinceMs != null, so?.energyPer100, so?.fuelPer100, so?.energyEstimated ?: true)
+                LiveTrip(open.startMs, open.distanceKm, open.parkedSinceMs != null, so?.energyPer100, so?.fuelPer100, so?.energyEstimated ?: true, so)
             }
         }
         // A finished trip is a fine moment to drop the old ones: at most a few times a day.
