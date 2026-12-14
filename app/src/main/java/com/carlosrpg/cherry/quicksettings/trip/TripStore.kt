@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Trips on disk: one JSON file per trip in `files/trips/`, the trip being recorded in `open.json` (so a
@@ -22,6 +25,9 @@ class TripStore(context: Context) {
     private val dir = File(context.filesDir, "trips").apply { mkdirs() }
     private val openFile = File(dir, OPEN_FILE)
     private val prefs = context.getSharedPreferences("trips", Context.MODE_PRIVATE)
+    /** Outside the private folder on purpose: `adb shell cat /sdcard/Android/data/<package>/files/trip-log.txt` reads it. No places in it. */
+    private val logFile: File? = context.getExternalFilesDir(null)?.let { File(it, LOG_FILE) }
+    private val logTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
 
     private val _trips = MutableStateFlow<List<Trip>>(emptyList())
     /** Newest first, routes thinned to [THUMB_POINTS]. */
@@ -75,6 +81,20 @@ class TripStore(context: Context) {
         batteryKwh = prefs.getString(KEY_BATTERY, null)?.toDoubleOrNull() ?: TripSettings.DEFAULT_BATTERY_KWH,
     )
 
+    /** One line in the trip log, timestamped; the oldest half goes once it passes [LOG_MAX_BYTES]. */
+    @Synchronized
+    fun log(line: String) {
+        Log.i(TAG, line)
+        val file = logFile ?: return
+        runCatching {
+            if (file.length() > LOG_MAX_BYTES) {
+                val keep = file.readLines().let { it.drop(it.size / 2) }
+                file.writeText(keep.joinToString("\n", postfix = "\n"))
+            }
+            file.appendText("${logTime.format(Date())} $line\n")
+        }
+    }
+
     private fun fileOf(id: Long) = File(dir, "$PREFIX$id.json")
 
     private fun read(file: File): Trip? = runCatching { Trip.fromJson(JSONObject(file.readText())) }
@@ -96,6 +116,8 @@ class TripStore(context: Context) {
         private const val TAG = "QsTrips"
         private const val PREFIX = "trip-"
         private const val OPEN_FILE = "open.json"
+        private const val LOG_FILE = "trip-log.txt"
+        private const val LOG_MAX_BYTES = 128 * 1024L
         private const val THUMB_POINTS = 60
         private const val KEY_END_AFTER = "end_after_minutes"
         private const val KEY_FUEL_PRICE = "fuel_price"

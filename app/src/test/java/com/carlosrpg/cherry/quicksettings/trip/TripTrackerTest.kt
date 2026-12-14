@@ -240,10 +240,107 @@ class TripTrackerTest {
         val t = TripTracker(TripSettings(endAfterMinutes = 10, batteryKwh = 20.0))
         t.onReading(soc(0, 80, EnergyFlow.ELECTRIC, 0.0))
         t.onReading(soc(2_000, 79, EnergyFlow.ELECTRIC, 1.0))
-        t.onReading(soc(4_000, 79, EnergyFlow.REGEN_BRAKE, 1.1)) // braking, the charge not yet up a step
+        t.onReading(soc(24_000, 79, EnergyFlow.ELECTRIC, 1.5)) // held 20 s: counts
+        t.onReading(soc(26_000, 79, EnergyFlow.REGEN_BRAKE, 1.6)) // braking, the charge not yet up a step
+        t.onReading(soc(28_000, 80, EnergyFlow.ELECTRIC, 1.7)) // up a step, not yet held
         val back = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString()))
         assertThat(back.socOutPct).isEqualTo(1)
         assertThat(back.lastSoc).isEqualTo(79)
         assertThat(back.chargingFlow).isEqualTo(EnergyFlow.REGEN_BRAKE)
+        assertThat(back.pendingSoc).isEqualTo(80)
+        assertThat(back.pendingSinceMs).isEqualTo(28_000)
+        assertThat(back.movedSinceSoc).isTrue()
+    }
+
+    @Test
+    fun `given the car's speed reading 0 while moving, when GPS gives a speed, then driving time and top speed come from it`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        for (i in 0..300) { // 10 minutes, a reading every 2 s
+            val at = i * 2_000L
+            t.onGpsSpeed(if (i == 150) 87 else 60, at - 500)
+            t.onReading(on(at, speed = 0, runKm = i * 0.033))
+        }
+        val trip = t.onReading(off(610_000))!! // the last GPS fix is stale by now
+        assertThat(trip.maxSpeedKmh).isEqualTo(87)
+        assertThat(trip.drivingMs).isEqualTo(10 * min)
+        assertThat(trip.avgSpeedKmh).isEqualTo(59)
+    }
+
+    @Test
+    fun `given no speed at all, when the cycle counter goes up, then that time is driving`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        for (i in 0..300) t.onReading(on(i * 2_000L, speed = 0, runKm = i * 0.04))
+        val trip = t.onReading(off(601_000))!!
+        assertThat(trip.drivingMs).isAtLeast(9 * min)
+    }
+
+    @Test
+    fun `given a stale or crawling GPS speed, when the car reads 0, then it is not driving`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.onGpsSpeed(70, 0)
+        t.onReading(on(0, speed = 0, runKm = 0.0))
+        t.onGpsSpeed(3, 9_000) // a parked fix wandering
+        for (i in 1..60) t.onReading(on(i * 10_000L, speed = 0, runKm = 0.0))
+        // Only the step right after the moving reading counts.
+        assertThat(t.open!!.drivingMs).isAtMost(10_000L)
+    }
+
+    @Test
+    fun `given the ignition item reading off, when the car is plainly moving, then the trip opens anyway`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        t.onGpsSpeed(50, 1_000)
+        t.onReading(TripReading(1_000, ignitionOn = false, speedKmh = 0))
+        assertThat(t.open).isNotNull()
+        // The odometer going up says so too, with no speed at all.
+        val u = TripTracker(TripSettings(endAfterMinutes = 10))
+        u.onReading(TripReading(0, ignitionOn = false, odometerKm = 1000.0))
+        assertThat(u.open).isNull()
+        u.onReading(TripReading(60_000, ignitionOn = false, odometerKm = 1001.0))
+        assertThat(u.open).isNotNull()
+    }
+
+    @Test
+    fun `given the charge flickering between two percents while driving, when the trip ends, then nothing is counted for it`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        for (i in 0..60) t.onReading(soc(i * 2_000L, if (i % 3 == 1) 59 else 60, EnergyFlow.ELECTRIC, i * 0.03))
+        val trip = t.onReading(off(122_000))!!
+        assertThat(trip.batteryOutKwh).isWithin(1e-9).of(0.0)
+        assertThat(trip.regenKwh).isWithin(1e-9).of(0.0)
+    }
+
+    @Test
+    fun `given the charge rising while standing still with no plug shown, when the trip ends, then it is not braking`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        t.onReading(soc(0, 90, EnergyFlow.ELECTRIC, 0.0))
+        t.onReading(soc(30_000, 89, EnergyFlow.ELECTRIC, 1.0))
+        t.onReading(soc(55_000, 89, EnergyFlow.ELECTRIC, 2.0)) // 1 % out, held
+        // Standing for an hour with the ignition on, charging; the flow shows nothing.
+        for (i in 1..120) t.onReading(TripReading(55_000 + i * 30_000L, ignitionOn = true, speedKmh = 0, runKm = 2.0, soc = 89 + i / 20, flow = EnergyFlow.OFF))
+        val trip = t.onReading(off(3_665_000))!!
+        assertThat(trip.regenKwh).isWithin(1e-9).of(0.0)
+        assertThat(trip.engineChargeKwh).isWithin(1e-9).of(0.0)
+        assertThat(trip.energyKwh).isWithin(1e-9).of(0.2)
+    }
+
+    @Test
+    fun `given the plug-connected flow, when the charge rises, then it is not the trip's`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 30, batteryKwh = 20.0))
+        t.onReading(soc(0, 50, EnergyFlow.ELECTRIC, 0.0))
+        t.onReading(TripReading(60_000, ignitionOn = true, speedKmh = 0, runKm = 0.0, soc = 50, flow = EnergyFlow.PLUG_CONNECTED))
+        t.onReading(TripReading(600_000, ignitionOn = true, speedKmh = 0, runKm = 0.0, soc = 55, flow = EnergyFlow.PLUG_CONNECTED))
+        assertThat(t.open!!.socRegenPct).isEqualTo(0)
+        assertThat(t.open!!.socEnginePct).isEqualTo(0)
+    }
+
+    @Test
+    fun `given an engine charging flow, when the engine burnt nothing and ran no km, then the rise is braking`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        t.onReading(soc(0, 70, EnergyFlow.ELECTRIC, 0.0))
+        t.onReading(TripReading(2_000, ignitionOn = true, speedKmh = 40, runKm = 0.0, soc = 70, flow = EnergyFlow.PARKING_GENERATE))
+        t.onReading(soc(4_000, 70, EnergyFlow.ELECTRIC, 0.0))
+        t.onReading(soc(30_000, 71, EnergyFlow.ELECTRIC, 0.3))
+        t.onReading(soc(52_000, 71, EnergyFlow.ELECTRIC, 0.5))
+        assertThat(t.open!!.socEnginePct).isEqualTo(0)
+        assertThat(t.open!!.socRegenPct).isEqualTo(1)
     }
 }

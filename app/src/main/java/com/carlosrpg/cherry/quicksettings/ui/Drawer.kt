@@ -41,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -125,6 +126,8 @@ class DrawerActions(
     val foregroundApp: suspend () -> String?,
     /** The voice assistant's button: starts listening, or stops it. */
     val assistant: () -> Unit = {},
+    /** True while a panel over the drawer (a trip's popup) is open: the drawer's idle timeout waits for it. */
+    val holdOpen: (Boolean) -> Unit = {},
 ) {
     fun openMediaApp() {
         if (media.openApp()) close()
@@ -856,6 +859,13 @@ private fun OpenDrawer(
         if (driverRight) ClimateSliders(car, actions) else VolumeSliders(car, actions)
     }
     if (qr) PhoneQr { showQr = false }
-    bigTrip?.let { TripPopup(actions.trips, it) { bigTrip = null } }
+    bigTrip?.let {
+        // Read at leisure: the drawer stays out while the popup is, whatever its idle timeout.
+        DisposableEffect(Unit) {
+            actions.holdOpen(true)
+            onDispose { actions.holdOpen(false) }
+        }
+        TripPopup(actions.trips, it) { bigTrip = null }
+    }
     }
 }

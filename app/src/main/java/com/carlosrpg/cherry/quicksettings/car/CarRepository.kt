@@ -19,6 +19,7 @@ import app.jconfig.carbus.carinfo.NewEnergyIds
 import app.jconfig.carbus.carinfo.OutsideTempSpec
 import app.jconfig.carbus.carinfo.RangeCodec
 import app.jconfig.carbus.carinfo.ReadOnlyCounters
+import com.carlosrpg.cherry.quicksettings.trip.GpsSpeed
 import com.carlosrpg.cherry.quicksettings.trip.TripReading
 import app.jconfig.carbus.carinfo.RegenLevel
 import app.jconfig.carbus.carinfo.TelemetryIds
@@ -330,7 +331,8 @@ class CarRepository(
                 }
                 val current = FcwLevel.of(bus.getItemValues(AssistIds.MODULE, FcwLevel.ITEM))
                     ?: return@withLock AssistBlock.UNAVAILABLE
-                val speed = bus.getItemValueOrNull(READONLY, TelemetryIds.ITEM_CAR_SPEED)
+                // The speed item reads 0 while driving on the J7: a fresh GPS speed above it wins.
+                val speed = GpsSpeed.atLeast(bus.getItemValueOrNull(READONLY, TelemetryIds.ITEM_CAR_SPEED))
                 val slow = speed != null && speed < AssistIds.AEB_MAX_SPEED_KMH
                 if (current == FcwLevel.OFF && !slow) return@withLock AssistBlock.TOO_FAST
                 var next = FcwLevel.entries[(current.ordinal + 1) % FcwLevel.entries.size]
@@ -367,8 +369,10 @@ class CarRepository(
                     return@withLock AssistBlock.IGNITION_OFF
                 }
                 if (assist.maxSpeedKmh != null) {
-                    val speed = bus.getItemValueOrNull(READONLY, TelemetryIds.ITEM_CAR_SPEED)
+                    val carSpeed = bus.getItemValueOrNull(READONLY, TelemetryIds.ITEM_CAR_SPEED)
                         ?: return@withLock AssistBlock.UNAVAILABLE
+                    // The speed item reads 0 while driving on the J7: a fresh GPS speed above it wins.
+                    val speed = GpsSpeed.atLeast(carSpeed) ?: carSpeed
                     if (speed >= assist.maxSpeedKmh) return@withLock AssistBlock.TOO_FAST
                 }
                 val on = AssistIds.isOn(assist.item, bus.getItemValueOrNull(AssistIds.MODULE, assist.item))
@@ -447,9 +451,11 @@ class CarRepository(
         mutex.withLock {
             try {
                 fun int(module: Int, id: Int): Int? = bus.getItemValueOrNull(module, id)
+                val power = int(READONLY, AssistIds.ITEM_POWER_MODE)
                 TripReading(
                     timeMs = timeMs,
-                    ignitionOn = int(READONLY, AssistIds.ITEM_POWER_MODE)?.let(AssistIds::ignitionOn),
+                    ignitionOn = power?.let(AssistIds::ignitionOn),
+                    powerModeRaw = power,
                     speedKmh = int(READONLY, TelemetryIds.ITEM_CAR_SPEED),
                     odometerKm = ReadOnlyCounters.odometerKm(bus),
                     runKm = ReadOnlyCounters.distanceAfterRunningKm(bus),

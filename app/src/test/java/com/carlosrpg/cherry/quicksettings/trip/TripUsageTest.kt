@@ -19,4 +19,14 @@ class TripUsageTest {
         assertThat(t.tankUsedPct(settings)).isEqualTo(10)
         assertThat(t.batteryUsedPct(settings)).isEqualTo(10)
     }
+
+    @Test fun `km per litre is over the km the engine ran, when the car said`() {
+        val t = Trip(1, 1, 2, 41.6, 1, null, 0.1, 6.0, engineKm = 1.2)
+        assertThat(t.kmPerL!!).isWithin(1e-9).of(12.0)
+        assertThat(t.fuelPer100!!).isWithin(1e-9).of(0.1 / 1.2 * 100)
+        // Unknown engine km: the whole trip, as before.
+        assertThat(Trip(1, 1, 2, 40.0, 1, null, 2.0, null).kmPerL!!).isWithin(1e-9).of(20.0)
+        // Too few engine km for a rate.
+        assertThat(Trip(1, 1, 2, 40.0, 1, null, 0.1, null, engineKm = 0.2).kmPerL).isNull()
+    }
 }

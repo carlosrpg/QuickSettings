@@ -353,8 +353,8 @@ private const val STACK_SHRINK = 0.09f
 private const val STEP_SHARE = 0.3f
 
 /**
- * The scrollbar: a date scale from the first trip (or four weeks back) to today, a tiny tick per day, a taller one per week
- * and the tallest per month, with a dot per trip. The ticks swell around the trip in front, whose date is
+ * The scrollbar: a date scale over the trips ([TimeScale]: its span and ticks follow the trips, and each trip
+ * gets room on it), with a dot per trip. The ticks swell around the trip in front, whose date is
  * written above its marker. Dragging along it moves the deck; a tap jumps to that date's trip.
  */
 @Composable
@@ -383,13 +383,15 @@ private fun DateScale(trips: List<Trip>, position: () -> Float, onScrub: (Float)
         val baseY = size.height - 14.dp.toPx()
         val sel = scale.fractionAt(position()) * w
         val reach = 36.dp.toPx()
-        val dayGap = w * scale.dayFraction
         val minGap = 3.dp.toPx()
         drawLine(Qs.Hairline, Offset(0f, baseY), Offset(w, baseY), 1.dp.toPx())
         var labelEnd = -1f
+        var lastX = Float.NEGATIVE_INFINITY
         scale.ticks.forEach { tick ->
-            if (tick.kind == TICK_DAY && dayGap < minGap || tick.kind == TICK_WEEK && dayGap * 7 < minGap) return@forEach
             val x = tick.fraction * w
+            // The bar is denser in some stretches than others: thin out the small ticks where they crowd.
+            if (tick.kind != TICK_MONTH && x - lastX < minGap) return@forEach
+            lastX = x
             // Swells near the selection, like a magnifier passing over the ruler.
             val near = exp(-((x - sel) / reach).let { it * it })
             val h = TICK_HEIGHT[tick.kind].dp.toPx() * (1 + 0.9f * near)
@@ -417,50 +419,88 @@ private const val TICK_WEEK = 1
 private const val TICK_MONTH = 2
 private val TICK_HEIGHT = floatArrayOf(5f, 10f, 16f)
 private val TICK_ALPHA = floatArrayOf(0.3f, 0.5f, 0.75f)
-/** The scale always covers at least this much, so a few recent trips still sit on weeks and a month. */
-private const val MIN_SPAN_DAYS = 28
 
 /**
- * Time from the first trip's day to the end of today, laid out as fractions of the bar. A deck position
- * between two cards maps to a time between their trips, and back, so the marker glides as the deck moves.
+ * The bar from a little before the first trip to now (or the last trip), laid out so every trip gets room:
+ * a trip's place is part its time and part its rank ([TIME_WEIGHT]), so three trips in one afternoon spread
+ * over the bar instead of sitting in a sliver at the right, and a month with no driving doesn't take half of
+ * it. Between two trips the bar runs linearly in time, so the ticks stay in order and a deck position
+ * between two cards maps to a time between their trips, and back: the marker glides as the deck moves.
+ *
+ * The ticks follow the span: hours over a day or two (a day's start tallest and named), days up to
+ * [DAY_SPAN_MAX_DAYS] (weeks taller, a month's first named), weeks and months beyond (a year named in January).
+ * Ticks are 0 small, 1 medium, 2 tall and may carry a label.
  */
 internal class TimeScale(trips: List<Trip>, now: Long, locale: Locale) {
     class Tick(val fraction: Float, val kind: Int, val label: String?)
 
-    private val times = trips.map { it.startMs }
+    private val times = trips.map { it.startMs }.sorted()
     private val start: Long
     private val end: Long
+    /** Where each trip sits on the bar, oldest first; strictly increasing. */
+    val tripFractions: List<Float>
     val ticks: List<Tick>
-    val dayFraction: Float
 
     init {
-        val cal = Calendar.getInstance(locale)
-        cal.timeInMillis = minOf(times.minOrNull() ?: now, now - MIN_SPAN_DAYS * 86_400_000L)
-        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-        start = cal.timeInMillis
-        val stop = maxOf(now, times.maxOrNull() ?: now)
-        val month = SimpleDateFormat("MMM", locale)
-        val year = SimpleDateFormat("yyyy", locale)
-        val days = mutableListOf<Pair<Long, Int>>()
-        val labels = mutableListOf<String?>()
-        while (cal.timeInMillis <= stop) {
-            val kind = when {
-                cal.get(Calendar.DAY_OF_MONTH) == 1 -> TICK_MONTH
-                cal.get(Calendar.DAY_OF_WEEK) == cal.firstDayOfWeek -> TICK_WEEK
-                else -> TICK_DAY
-            }
-            days += cal.timeInMillis to kind
-            labels += if (kind == TICK_MONTH) (if (cal.get(Calendar.MONTH) == Calendar.JANUARY) year else month).format(cal.time) else null
-            cal.add(Calendar.DAY_OF_MONTH, 1)
+        val first = times.firstOrNull() ?: now
+        val last = maxOf(now, times.lastOrNull() ?: now)
+        val pad = maxOf((last - first) / 30, MIN_PAD_MS)
+        start = first - pad
+        end = last + pad
+        val n = times.size
+        tripFractions = times.mapIndexed { i, t ->
+            val byTime = (t - start).toFloat() / (end - start)
+            val byRank = EDGE + (1 - 2 * EDGE) * (if (n == 1) 0.5f else i.toFloat() / (n - 1))
+            TIME_WEIGHT * byTime + (1 - TIME_WEIGHT) * byRank
         }
-        end = cal.timeInMillis
-        ticks = days.mapIndexed { i, (t, kind) -> Tick(fraction(t), kind, labels[i]) }
-        dayFraction = 1f / days.size.coerceAtLeast(1)
+        ticks = buildTicks(locale)
     }
 
-    val tripFractions: List<Float> = times.map { fraction(it) }
+    private fun buildTicks(locale: Locale): List<Tick> {
+        val spanDays = (end - start) / DAY_MS.toDouble()
+        val cal = Calendar.getInstance(locale)
+        cal.timeInMillis = start
+        cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        val hours = spanDays <= HOUR_SPAN_MAX_DAYS
+        val weeks = spanDays > DAY_SPAN_MAX_DAYS
+        if (!hours) cal.set(Calendar.HOUR_OF_DAY, 0)
+        val dayLabel = SimpleDateFormat("d MMM", locale)
+        val month = SimpleDateFormat("MMM", locale)
+        val year = SimpleDateFormat("yyyy", locale)
+        val out = mutableListOf<Tick>()
+        while (cal.timeInMillis <= end) {
+            val t = cal.timeInMillis
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+            val weekStart = cal.get(Calendar.DAY_OF_WEEK) == cal.firstDayOfWeek
+            val january = cal.get(Calendar.MONTH) == Calendar.JANUARY
+            val tick = when {
+                hours && hour == 0 -> Tick(fraction(t), TICK_MONTH, dayLabel.format(cal.time))
+                hours -> Tick(fraction(t), if (hour % 6 == 0) TICK_WEEK else TICK_DAY, null)
+                dayOfMonth == 1 -> Tick(fraction(t), TICK_MONTH, (if (january) year else month).format(cal.time))
+                weekStart -> Tick(fraction(t), if (weeks) TICK_DAY else TICK_WEEK, null)
+                weeks -> null
+                else -> Tick(fraction(t), TICK_DAY, null)
+            }
+            if (tick != null && t >= start) out += tick
+            cal.add(if (hours) Calendar.HOUR_OF_DAY else Calendar.DAY_OF_MONTH, 1)
+        }
+        return out
+    }
 
-    private fun fraction(t: Long) = ((t - start).toDouble() / (end - start)).toFloat()
+    /** The bar's fraction for a time: linear between the trips' places, and from the ends of the bar to them. */
+    private fun fraction(t: Long): Float {
+        if (times.isEmpty()) return lerp(t, start, 0f, end, 1f)
+        val j = times.indexOfFirst { it > t }
+        return when (j) {
+            0 -> lerp(t, start, 0f, times[0], tripFractions[0])
+            -1 -> lerp(t, times.last(), tripFractions.last(), end, 1f)
+            else -> lerp(t, times[j - 1], tripFractions[j - 1], times[j], tripFractions[j])
+        }
+    }
+
+    private fun lerp(t: Long, t0: Long, f0: Float, t1: Long, f1: Float): Float =
+        if (t1 <= t0) f0 else (f0 + (f1 - f0) * ((t - t0).toDouble() / (t1 - t0)).toFloat()).coerceIn(0f, 1f)
 
     /** The time at a deck position: a trip's start, or between two of them. */
     fun timeAt(position: Float): Long {
@@ -470,18 +510,35 @@ internal class TimeScale(trips: List<Trip>, now: Long, locale: Locale) {
         return times[i] + ((times[j] - times[i]) * (position - i).coerceIn(0f, 1f)).toLong()
     }
 
-    fun fractionAt(position: Float) = fraction(timeAt(position))
+    /** The bar's fraction for a deck position. */
+    fun fractionAt(position: Float): Float {
+        if (tripFractions.isEmpty()) return 0f
+        val i = floor(position).toInt().coerceIn(0, tripFractions.lastIndex)
+        val j = (i + 1).coerceAtMost(tripFractions.lastIndex)
+        return tripFractions[i] + (tripFractions[j] - tripFractions[i]) * (position - i).coerceIn(0f, 1f)
+    }
 
     /** The deck position for a point on the bar: before the first trip is the first, after the last the last. */
     fun positionAt(fraction: Float): Float {
         if (times.size < 2) return 0f
-        val t = start + ((end - start) * fraction.coerceIn(0f, 1f)).toLong()
-        val j = times.indexOfFirst { it > t }
+        val j = tripFractions.indexOfFirst { it > fraction }
         return when (j) {
             -1 -> times.lastIndex.toFloat()
             0 -> 0f
-            else -> j - 1 + (t - times[j - 1]).toFloat() / (times[j] - times[j - 1]).coerceAtLeast(1)
+            else -> j - 1 + (fraction - tripFractions[j - 1]) / (tripFractions[j] - tripFractions[j - 1])
         }
+    }
+
+    companion object {
+        private const val DAY_MS = 86_400_000L
+        /** At least this much bar on either side of the trips. */
+        private const val MIN_PAD_MS = 30 * 60_000L
+        /** How much of a trip's place is its time; the rest is its rank. */
+        const val TIME_WEIGHT = 0.35f
+        /** The first and last trip's rank share keeps them this far in from the ends. */
+        private const val EDGE = 0.06f
+        const val HOUR_SPAN_MAX_DAYS = 2.0
+        const val DAY_SPAN_MAX_DAYS = 120.0
     }
 }
 
@@ -558,7 +615,7 @@ private fun TripPage(recorder: TripRecorder, listed: Trip, settings: TripSetting
 private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modifier: Modifier, compact: Boolean = false) {
     val none = "—"
     val est = if (trip.energyEstimated) "≈ " else ""
-    val kmPerL = trip.fuelL?.takeIf { it > 0 && trip.distanceKm >= Trip.MIN_RATE_KM }?.let { trip.distanceKm / it }
+    val kmPerL = trip.kmPerL
     val socUsed = trip.batteryUsedPct(settings)
     val fuelUsed = trip.tankUsedPct(settings)
     val battery = socUsed?.let {
@@ -735,7 +792,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier, sub: Stri
 /** Combustion: km/L large, then the litres and the km on the engine, the fuel cost; the tank before and after, and what the engine charged. */
 @Composable
 private fun FuelLedger(trip: Trip, settings: TripSettings, locale: Locale) {
-    val kmPerL = trip.fuelL?.takeIf { it > 0 && trip.distanceKm >= Trip.MIN_RATE_KM }?.let { trip.distanceKm / it }
+    val kmPerL = trip.kmPerL
     Ledger(
         Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: "—",
         listOfNotNull("km/L", trip.fuelL?.let { litres(it, locale) }, trip.engineKm?.let { km(it, locale) }).joinToString(" · "),

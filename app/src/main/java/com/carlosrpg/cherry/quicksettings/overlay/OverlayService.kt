@@ -63,6 +63,7 @@ import com.carlosrpg.cherry.quicksettings.media.EventRing
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
 import com.carlosrpg.cherry.quicksettings.nav.HudFeed
 import com.carlosrpg.cherry.quicksettings.phone.PhoneLink
+import com.carlosrpg.cherry.quicksettings.trip.GpsSpeed
 import com.carlosrpg.cherry.quicksettings.voice.VoiceInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -108,6 +109,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var semiView: ComposeView? = null
     /** The full drawer's window: always there, composed and fed, invisible and untouchable while closed. */
     private var openView: ComposeView? = null
+    /** The window managers the two drawer windows were added through (see [DrawerHost]). */
+    private var openHost: DrawerHost? = null
+    private var semiHost: DrawerHost? = null
     /** 0 while the full drawer is hidden; a new number for each showing (see [DrawerRoot]). */
     private var openShown by mutableStateOf(0)
     private var openShows = 0
@@ -149,6 +153,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var lastSpeed = 0
 
     private val autoClose = Runnable { close() }
+    /** Set while a panel over the open drawer holds it out ([holdOpen]). */
+    private var held = false
     /** The Wi-Fi monitor switching on wakes a heartbeat that sleeps (held here: prefs keep listeners weakly). */
     private val automationChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> kick.trySend(Unit) }
 
@@ -173,6 +179,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             },
             foregroundApp = { foregroundPackage() },
             assistant = { assistant.toggle() },
+            holdOpen = ::holdOpen,
         )
         phones = PhoneLink(this, actions) { kick.trySend(Unit) }
         assistant = Assistant(this, phones.backend, closeDrawer = ::close)
@@ -336,13 +343,20 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         lifecycleScope.launch {
             TapRelayService.bound.collectLatest {
                 event("tap relay ${if (it) "bound" else "not bound"}")
+                // The drawer windows move between the relay and the app's own overlays: built again where they belong.
+                if (openHost != null && openHost?.relay != it) {
+                    finishClose()
+                    dropOpen()
+                    addOpenDrawer() // built ahead again, hidden, so the next opening stays quick
+                }
                 updateEdge()
                 updateTopZone()
             }
         }
         lifecycleScope.launch {
             app.car.state.collectLatest { car ->
-                val speed = car.speedKmh ?: 0
+                // The car's speed item reads 0 while driving on the J7: the GPS speed backs it up.
+                val speed = GpsSpeed.atLeast(car.speedKmh) ?: 0
                 // Fully open covers the screen: put it away when the car starts moving.
                 if (mode == DrawerMode.OPEN && lastSpeed == 0 && speed > 0) close()
                 lastSpeed = speed
@@ -360,8 +374,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         assistant.destroy()
         voice.cancel()
         removeSemi()
-        openView?.let(wm::removeView)
-        openView = null
+        dropOpen()
         edgeView?.let { view -> gestures.post { wm.removeView(view) } }
         edgeView = null
         topBarView?.let(wm::removeView)
@@ -858,13 +871,27 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     /**
+     * Where the drawer windows go. Through the tap relay, an accessibility service, they are accessibility
+     * overlays: that type stacks above every app's overlay, whatever order they were added in, so another
+     * app's widget (jconfig's status card) can't cover the drawer. Without the relay, the app's own overlay
+     * type, as before. A window is never taken out and put back to raise it: a Compose view that leaves its
+     * window stops following the state its layers read, and the trips deck would freeze.
+     */
+    private class DrawerHost(val wm: WindowManager, val relay: Boolean)
+
+    private fun drawerHost(): DrawerHost =
+        TapRelayService.instance?.getSystemService(WindowManager::class.java)?.let { DrawerHost(it, relay = true) } ?: DrawerHost(wm, relay = false)
+
+    /**
      * Adds the full drawer's window, invisible and untouchable: it is composed, laid out and kept
      * up to date from then on, so opening it is only a visibility change and the slide.
      */
     private fun addOpenDrawer(): ComposeView? {
+        val host = drawerHost()
         val view = drawerWindow(DrawerMode.OPEN).apply { visibility = View.INVISIBLE }
         return try {
-            wm.addView(view, drawerParams(open = true, touchable = false))
+            host.wm.addView(view, drawerParams(open = true, touchable = false, relay = host.relay))
+            openHost = host
             view.also { openView = it }
         } catch (e: RuntimeException) {
             // Overlay permission gone, or the window manager refused: say so instead of dying.
@@ -873,13 +900,24 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
     }
 
+    /** Takes the full drawer's window away (its composition goes with it); the next opening builds it again. */
+    private fun dropOpen() {
+        val view = openView ?: return
+        // The relay's windows go with the relay: this one may already be gone.
+        runCatching { openHost?.wm?.removeView(view) }
+        openView = null
+        openHost = null
+        openShown = 0
+    }
+
     private fun showOpen(): Boolean {
         removeSemi()
         val view = openView ?: addOpenDrawer() ?: return false
+        val host = openHost ?: return false
         if (openShown == 0) {
             openShown = ++openShows
             view.visibility = View.VISIBLE
-            wm.updateViewLayout(view, drawerParams(open = true, touchable = true))
+            host.wm.updateViewLayout(view, drawerParams(open = true, touchable = true, relay = host.relay))
         }
         return true
     }
@@ -890,19 +928,21 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         if (openShown == 0) return
         openShown = 0
         view.visibility = View.INVISIBLE
-        wm.updateViewLayout(view, drawerParams(open = true, touchable = false))
+        openHost?.let { host -> runCatching { host.wm.updateViewLayout(view, drawerParams(open = true, touchable = false, relay = host.relay)) } }
     }
 
     private fun showSemi(): Boolean {
         hideOpen()
-        semiView?.let {
-            wm.updateViewLayout(it, drawerParams(open = false))
+        semiView?.let { view ->
+            semiHost?.let { host -> host.wm.updateViewLayout(view, drawerParams(open = false, relay = host.relay)) }
             return true
         }
+        val host = drawerHost()
         val view = drawerWindow(DrawerMode.SEMI)
         return try {
-            wm.addView(view, drawerParams(open = false))
+            host.wm.addView(view, drawerParams(open = false, relay = host.relay))
             semiView = view
+            semiHost = host
             true
         } catch (e: RuntimeException) {
             event("drawer window refused: $e")
@@ -911,13 +951,14 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     private fun removeSemi() {
-        semiView?.let(wm::removeView)
+        semiView?.let { view -> runCatching { semiHost?.wm?.removeView(view) } }
         semiView = null
+        semiHost = null
     }
 
     private fun updateDrawerLayouts() {
-        semiView?.let { wm.updateViewLayout(it, drawerParams(open = false)) }
-        openView?.let { wm.updateViewLayout(it, drawerParams(open = true, touchable = openShown != 0)) }
+        semiView?.let { view -> semiHost?.let { host -> runCatching { host.wm.updateViewLayout(view, drawerParams(open = false, relay = host.relay)) } } }
+        openView?.let { view -> openHost?.let { host -> runCatching { host.wm.updateViewLayout(view, drawerParams(open = true, touchable = openShown != 0, relay = host.relay)) } } }
     }
 
     /** Slides the drawer back into the edge; [finishClose] hides or removes the window when that ends. */
@@ -948,14 +989,22 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         updateTopZone()
     }
 
+    /** A panel over the open drawer (a trip's popup) opened or closed: no idle timeout while it is up. */
+    private fun holdOpen(on: Boolean) {
+        held = on
+        if (on) handler.removeCallbacks(autoClose) else if (mode != null) scheduleAutoClose()
+    }
+
     private fun scheduleAutoClose() {
         handler.removeCallbacks(autoClose)
+        // Moving off still closes it (see the speed watch); only the idle timer waits.
+        if (held && mode == DrawerMode.OPEN) return
         val delay = if (mode == DrawerMode.OPEN) config.openIdleSeconds * 1000L else SEMI_IDLE_MS
         // 0 s for the open drawer: it stays until swiped away (or the car moves off).
         if (delay > 0) handler.postDelayed(autoClose, delay)
     }
 
-    private fun drawerParams(open: Boolean, touchable: Boolean = true): WindowManager.LayoutParams {
+    private fun drawerParams(open: Boolean, touchable: Boolean = true, relay: Boolean = false): WindowManager.LayoutParams {
         val margin = px(DRAWER_MARGIN_DP)
         val area = usable()
         return WindowManager.LayoutParams(
@@ -963,7 +1012,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             // slide in and out runs all the way to the screen edge instead of being clipped.
             if (open) area.width() - margin else WindowManager.LayoutParams.WRAP_CONTENT,
             if (open) area.height() - 2 * margin else WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            if (relay) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Not focusable and not touch-modal: touches outside the drawer still reach the app.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or

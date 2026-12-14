@@ -4,8 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.Address
-import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -23,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** The trip being recorded, for the card's top row. */
 data class LiveTrip(val startMs: Long, val distanceKm: Double, val parked: Boolean)
@@ -32,7 +31,11 @@ data class LiveTrip(val startMs: Long, val distanceKm: Double, val parked: Boole
  * driving, every 15 s while a trip is parked and every 10 s otherwise. Only reads, never writes.
  *
  * Positions come from the passive provider: the car's own navigation and telematics services keep GPS
- * running every second, so listening costs nothing. A GPS request every 2 s while driving backs it up.
+ * running every second, so listening costs nothing, and it stays on: its speed stands in for the car's
+ * speed item ([GpsSpeed]). A GPS request every 2 s while driving backs it up.
+ *
+ * Every change of state goes to `trip-log.txt` in the app's external files folder (readable over adb),
+ * so a trip that went missing can be traced afterwards.
  */
 class TripRecorder(
     private val context: Context,
@@ -48,16 +51,23 @@ class TripRecorder(
     val live: StateFlow<LiveTrip?> = _live.asStateFlow()
 
     private var listening = false
+    private var passive = false
+    private var lastPowerRaw: Int? = null
+    private val places = PlaceLookup(context)
     private var lastPersistMs = 0L
     @Volatile private var geocodingStart = false
 
     private val listener = LocationListener { location -> scope.launch { onLocation(location) } }
+    /** A listener of its own: stopping the GPS request must not stop the passive one. */
+    private val passiveListener = LocationListener { location -> scope.launch { onLocation(location) } }
 
     fun start() {
         scope.launch(Dispatchers.IO) {
             store.load()
             if (demo && store.trips.value.isEmpty()) demoTrips(System.currentTimeMillis()).forEach { store.save(it) }
             lock.withLock { tracker.open = store.loadOpen() }
+            store.log("start: ${tracker.open?.let { "resumed trip from ${it.startMs}${if (it.parkedSinceMs != null) ", parked" else ""}" } ?: "no open trip"}")
+            scope.launch(Dispatchers.IO) { addMissingPlaces() }
             while (true) {
                 val wait = runCatching { step() }.onFailure { Log.w(TAG, "trip step failed", it) }.getOrDefault(IDLE_MS)
                 delay(wait)
@@ -68,13 +78,24 @@ class TripRecorder(
     /** One poll; returns how long to wait before the next. */
     private suspend fun step(): Long {
         val reading = car.readTrip(System.currentTimeMillis())
+        if (reading != null && reading.powerModeRaw != lastPowerRaw) {
+            store.log("power mode ${lastPowerRaw ?: "-"} -> ${reading.powerModeRaw ?: "-"} (speed ${reading.speedKmh ?: "-"}, gps ${GpsSpeed.fresh() ?: "-"}, odo ${reading.odometerKm ?: "-"}, soc ${reading.soc ?: "-"})")
+            lastPowerRaw = reading.powerModeRaw
+        }
         val (finished, live) = lock.withLock {
             tracker.settings = store.settings.value
             val before = tracker.open
+            val parkedBefore = before?.parkedSinceMs
             val done = if (reading != null) tracker.onReading(reading) else tracker.tick(System.currentTimeMillis())
             val now = tracker.open
             // The finished trip is on disk before the open one is dropped: the head unit may go off any moment now.
             done?.let { store.save(it) }
+            if (done != null) store.log("trip ${done.startMs} saved: ${"%.1f".format(Locale.ROOT, done.distanceKm)} km, driving ${done.drivingMs / 60_000} min, soc ${done.socStart}->${done.socEnd}")
+            if (before != null && now !== before && done == null) store.log("trip ${before.startMs} ended, too short to keep")
+            if (now != null && now !== before) store.log("trip ${now.startMs} opened (soc ${now.socStart ?: "-"}, odo ${now.odoStart ?: "-"})")
+            if (now != null && now === before && (now.parkedSinceMs == null) != (parkedBefore == null)) {
+                store.log("trip ${now.startMs} ${if (now.parkedSinceMs != null) "parked" else "driving again"}")
+            }
             // Saved on every change of state, and every half minute while driving.
             if (now !== before || now?.parkedSinceMs != before?.parkedSinceMs || System.currentTimeMillis() - lastPersistMs > PERSIST_MS) {
                 store.saveOpen(now)
@@ -84,7 +105,10 @@ class TripRecorder(
             done to now?.let { LiveTrip(it.startMs, it.distanceKm, it.parkedSinceMs != null) }
         }
         _live.value = live
-        withContext(Dispatchers.Main) { listen(live != null && !live.parked) }
+        withContext(Dispatchers.Main) {
+            listenPassive()
+            listen(live != null && !live.parked)
+        }
         finished?.let(::addEndPlace)
         return when {
             live == null -> IDLE_MS
@@ -96,20 +120,33 @@ class TripRecorder(
     /** Looks up where a saved trip ended (network, may be slow or fail) and saves it again with the address. */
     private fun addEndPlace(trip: Trip) {
         val last = trip.path.lastOrNull() ?: return
-        scope.launch(Dispatchers.IO) { placeOf(last)?.let { store.save(trip.copy(end = it)) } }
+        scope.launch(Dispatchers.IO) { places.placeOf(last)?.let { store.save(trip.copy(end = it)) } }
+    }
+
+    /** Recorded trips saved without an address (no geocoder then, or offline): looked up once per start. */
+    private suspend fun addMissingPlaces() {
+        store.trips.value.filter { !it.sample && it.path.isNotEmpty() && (it.start == null || it.end == null) }.forEach { listed ->
+            val trip = store.full(listed.id) ?: return@forEach
+            val from = trip.start ?: trip.path.firstOrNull()?.let { places.placeOf(it) }
+            val to = trip.end ?: trip.path.lastOrNull()?.let { places.placeOf(it) }
+            if (from != trip.start || to != trip.end) store.save(trip.copy(start = from, end = to))
+        }
     }
 
     private suspend fun onLocation(location: Location) {
         val point = GeoPoint(location.latitude, location.longitude)
+        val accuracy = if (location.hasAccuracy()) location.accuracy else null
+        val speed = if (location.hasSpeed() && (accuracy ?: 0f) <= TripTracker.MAX_ACCURACY_M) (location.speed * 3.6f).roundToInt() else null
+        speed?.let { GpsSpeed.update(it) }
         val needsStart = lock.withLock {
-            tracker.onLocation(point, if (location.hasAccuracy()) location.accuracy else null)
+            tracker.onLocation(point, accuracy, speed, System.currentTimeMillis())
             tracker.open?.let { it.startPlace == null && it.path.isNotEmpty() } == true && !geocodingStart
         }
         if (needsStart) {
             geocodingStart = true
             scope.launch(Dispatchers.IO) {
                 val first = lock.withLock { tracker.open?.path?.firstOrNull() }
-                val place = first?.let(::placeOf)
+                val place = first?.let { places.placeOf(it) }
                 lock.withLock { if (place != null) tracker.open?.startPlace = place }
                 // A failed lookup (no internet yet) is tried again with a fix a minute later.
                 if (place == null) delay(GEOCODE_RETRY_MS)
@@ -118,13 +155,21 @@ class TripRecorder(
         }
     }
 
+    /** The passive provider, always on once location is granted: fixes others asked for, at no cost. */
+    @SuppressLint("MissingPermission") // checked in granted()
+    private fun listenPassive() {
+        if (passive || !granted()) return
+        val lm = context.getSystemService(LocationManager::class.java) ?: return
+        passive = runCatching { lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 0L, 0f, passiveListener, Looper.getMainLooper()) }.isSuccess
+    }
+
+    /** The GPS itself, only while driving. */
     @SuppressLint("MissingPermission") // checked in granted()
     private fun listen(on: Boolean) {
         if (on == listening) return
         val lm = context.getSystemService(LocationManager::class.java) ?: return
         if (on) {
             if (!granted()) return
-            runCatching { lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 0L, 0f, listener, Looper.getMainLooper()) }
             if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
                 runCatching { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, GPS_INTERVAL_MS, 0f, listener, Looper.getMainLooper()) }
             }
@@ -135,19 +180,6 @@ class TripRecorder(
     }
 
     private fun granted() = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    /** Street and number for the list, the whole address for the detail; null offline or with no match. */
-    @Suppress("DEPRECATION") // the callback form needs API 33; the car runs 30
-    private fun placeOf(p: GeoPoint): Place? = runCatching {
-        Geocoder(context, Locale.getDefault()).getFromLocation(p.lat, p.lon, 1)?.firstOrNull()?.let(::toPlace)
-    }.getOrNull()
-
-    private fun toPlace(a: Address): Place {
-        val street = listOfNotNull(a.thoroughfare, a.subThoroughfare).joinToString(", ").ifBlank { null }
-        val short = street ?: a.subLocality ?: a.locality ?: a.featureName ?: ""
-        val full = a.getAddressLine(0) ?: short
-        return Place(short, full)
-    }
 
     /** Puts the made-up trips in the list, to see the card before a real drive. */
     fun addSamples() {
@@ -170,6 +202,7 @@ class TripRecorder(
             val trip = lock.withLock {
                 tracker.endNow().also { done ->
                     done?.let { store.save(it) }
+                    store.log("trip ended by hand${done?.let { ": ${it.startMs}" } ?: " (too short, dropped)"}")
                     store.saveOpen(null)
                 }
             }
