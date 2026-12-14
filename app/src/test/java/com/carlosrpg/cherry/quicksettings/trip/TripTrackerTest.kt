@@ -343,4 +343,23 @@ class TripTrackerTest {
         assertThat(t.open!!.socEnginePct).isEqualTo(0)
         assertThat(t.open!!.socRegenPct).isEqualTo(1)
     }
+
+    @Test
+    fun `given a trip in progress, when snapshotted, then its consumption so far shows and the trip is untouched`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 10))
+        t.drive(0, 10, 0.0, 10.0, avg = 15.0)
+        val open = t.open!!.toJson().toString()
+        val now = t.snapshot(10 * min)!!
+
+        assertThat(now.energyPer100).isWithin(1e-6).of(15.0)
+        assertThat(t.open!!.toJson().toString()).isEqualTo(open)
+        assertThat(t.snapshot(10 * min)!!.energyKwh).isWithin(1e-6).of(1.5)
+    }
+
+    @Test
+    fun `given a pinned trip, when saved and read back, then it stays pinned`() {
+        val trip = Trip(1, 1, 2, 3.0, 60_000, null, null, null, pinned = true)
+        assertThat(Trip.fromJson(JSONObject(trip.toJson().toString())).pinned).isTrue()
+        assertThat(Trip.fromJson(JSONObject(trip.copy(pinned = false).toJson().toString())).pinned).isFalse()
+    }
 }

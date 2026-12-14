@@ -13,6 +13,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Calendar
 
 /**
  * Trips on disk: one JSON file per trip in `files/trips/`, the trip being recorded in `open.json` (so a
@@ -49,6 +50,19 @@ class TripStore(context: Context) {
         _trips.update { list -> (listOf(trip.thumb()) + list.filter { it.id != trip.id }).sortedByDescending { it.startMs } }
     }
 
+    suspend fun setPinned(id: Long, pinned: Boolean) = withContext(Dispatchers.IO) {
+        val trip = read(fileOf(id)) ?: return@withContext
+        save(trip.copy(pinned = pinned))
+    }
+
+    /** Deletes the unpinned trips that ended more than [TripSettings.keepMonths] before [nowMs]. */
+    suspend fun prune(nowMs: Long) {
+        val months = _settings.value.keepMonths
+        if (months <= 0) return
+        val cutoff = Calendar.getInstance().apply { timeInMillis = nowMs; add(Calendar.MONTH, -months) }.timeInMillis
+        _trips.value.filter { !it.pinned && it.endMs < cutoff }.forEach { delete(it.id) }
+    }
+
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) {
         fileOf(id).delete()
         _trips.update { list -> list.filter { it.id != id } }
@@ -70,6 +84,7 @@ class TripStore(context: Context) {
             .putString(KEY_ENERGY_PRICE, next.energyPrice?.toString())
             .putString(KEY_TANK, next.tankL.toString())
             .putString(KEY_BATTERY, next.batteryKwh.toString())
+            .putInt(KEY_KEEP_MONTHS, next.keepMonths)
             .apply()
     }
 
@@ -79,6 +94,7 @@ class TripStore(context: Context) {
         energyPrice = prefs.getString(KEY_ENERGY_PRICE, null)?.toDoubleOrNull(),
         tankL = prefs.getString(KEY_TANK, null)?.toDoubleOrNull() ?: TripSettings.DEFAULT_TANK_L,
         batteryKwh = prefs.getString(KEY_BATTERY, null)?.toDoubleOrNull() ?: TripSettings.DEFAULT_BATTERY_KWH,
+        keepMonths = prefs.getInt(KEY_KEEP_MONTHS, TripSettings.DEFAULT_KEEP_MONTHS),
     )
 
     /** One line in the trip log, timestamped; the oldest half goes once it passes [LOG_MAX_BYTES]. */
@@ -124,5 +140,6 @@ class TripStore(context: Context) {
         private const val KEY_ENERGY_PRICE = "energy_price"
         private const val KEY_TANK = "tank_l"
         private const val KEY_BATTERY = "battery_kwh"
+        private const val KEY_KEEP_MONTHS = "keep_months"
     }
 }

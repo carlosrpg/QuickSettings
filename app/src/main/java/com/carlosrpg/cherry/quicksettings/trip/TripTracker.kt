@@ -84,7 +84,7 @@ data class OpenTrip(
             else -> pathKm(path)
         }
 
-    val energyKwhSoFar: Double? get() = if (energySeen) energyKwh + segEnergy() else null
+    val energyKwhSoFar: Double? get() = if (energySeen || segKwhPer100 != null) energyKwh + segEnergy() else null
 
     internal fun segEnergy(): Double = segKwhPer100?.let { it * segKm / 100 } ?: 0.0
 
@@ -417,8 +417,15 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
     private fun finish(trip: OpenTrip, endMs: Long): Trip? {
         carryRunKm = if (trip.parkedSinceMs == null) trip.lastRunKm else null
         trip.commitSegment()
+        if (trip.distanceKm < MIN_TRIP_KM && trip.drivingMs < MIN_DRIVING_MS) return null
+        return toTrip(trip, endMs)
+    }
+
+    /** The open trip as it stands, for the card's live figures; changes nothing. */
+    fun snapshot(nowMs: Long): Trip? = open?.let { toTrip(it, it.parkedSinceMs ?: nowMs) }
+
+    private fun toTrip(trip: OpenTrip, endMs: Long): Trip {
         val km = trip.distanceKm
-        if (km < MIN_TRIP_KM && trip.drivingMs < MIN_DRIVING_MS) return null
         val kwhPerPct = settings.batteryKwh / 100
         val measured = trip.socSeen
         return Trip(
@@ -431,8 +438,7 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             fuelL = if (trip.fuelSeen) trip.fuelL else null,
             energyKwh = when {
                 measured -> (trip.socOutPct - trip.socRegenPct - trip.socEnginePct) * kwhPerPct
-                trip.energySeen -> trip.energyKwh
-                else -> null
+                else -> trip.energyKwhSoFar
             },
             energyEstimated = !measured,
             batteryOutKwh = if (measured) trip.socOutPct * kwhPerPct else null,

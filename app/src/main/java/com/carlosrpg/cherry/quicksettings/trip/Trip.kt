@@ -54,6 +54,8 @@ data class Trip(
     val batteryOutKwh: Double? = null,
     val regenKwh: Double? = null,
     val engineChargeKwh: Double? = null,
+    /** Kept past [TripSettings.keepMonths]. */
+    val pinned: Boolean = false,
 ) {
     val durationMs: Long get() = endMs - startMs
 
@@ -100,6 +102,7 @@ data class Trip(
         end?.let { put("to", placeJson(it)) }
         putPath(path)
         if (sample) put("sample", true)
+        if (pinned) put("pinned", true)
     }
 
     companion object {
@@ -128,6 +131,7 @@ data class Trip(
             end = o.optJSONObject("to")?.let(::place),
             path = o.readPath(),
             sample = o.optBoolean("sample"),
+            pinned = o.optBoolean("pinned"),
         )
 
         private fun placeJson(p: Place) = JSONObject().put("short", p.short).put("full", p.full)
@@ -165,6 +169,7 @@ internal fun JSONObject.readPath(): List<GeoPoint> {
  * @property endAfterMinutes the trip ends once the car has stayed parked this long; 0 = at once.
  * @property fuelPrice per litre, energyPrice per kWh, in the system currency; null = not set.
  * @property tankL and [batteryKwh] are the car's capacities, to show what a trip used as a share of them.
+ * @property keepMonths trips that ended longer ago than this are deleted, unless pinned; 0 = kept for ever.
  */
 data class TripSettings(
     val endAfterMinutes: Int = DEFAULT_END_AFTER,
@@ -172,8 +177,11 @@ data class TripSettings(
     val energyPrice: Double? = null,
     val tankL: Double = DEFAULT_TANK_L,
     val batteryKwh: Double = DEFAULT_BATTERY_KWH,
+    val keepMonths: Int = DEFAULT_KEEP_MONTHS,
 ) {
     companion object {
+        const val DEFAULT_KEEP_MONTHS = 3
+        val KEEP_MONTHS_CHOICES = listOf(1, 3, 6, 12, 0)
         const val DEFAULT_END_AFTER = 10
         const val DEFAULT_TANK_L = 60.0
         const val DEFAULT_BATTERY_KWH = 18.3
