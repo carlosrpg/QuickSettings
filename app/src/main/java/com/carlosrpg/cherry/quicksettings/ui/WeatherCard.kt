@@ -50,8 +50,10 @@ import java.time.format.TextStyle
 import kotlinx.coroutines.delay
 
 /**
- * Where, when and how warm it is now, then the days ahead (as many as fit). The current weather
- * is the card's backdrop: a large picture fading into the sky-tinted background.
+ * The clock, the date and the place along the top; the temperature as large as the room allows, with the
+ * condition and today's high and low beside it; the days ahead (as many as fit) along the bottom. One layout
+ * for every size: only the temperature grows. The current weather is the card's backdrop, a large picture
+ * fading into a sky-tinted card.
  */
 @Composable
 fun WeatherCard(weather: WeatherRepository, modifier: Modifier = Modifier) {
@@ -65,7 +67,7 @@ fun WeatherCard(weather: WeatherRepository, modifier: Modifier = Modifier) {
         DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, if (is24) "Hm" else "hm"), locale)
     }
     val dateFormat = remember(locale) {
-        DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEEdMMM"), locale)
+        DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
     }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -79,76 +81,82 @@ fun WeatherCard(weather: WeatherRepository, modifier: Modifier = Modifier) {
     val sky = forecast?.let { skyTint(it.kind, it.isDay) } ?: Qs.Route
     BoxWithConstraints(
         modifier.clip(shape).background(Qs.Tile)
-            .background(Brush.verticalGradient(listOf(sky.copy(alpha = 0.34f), Color.Transparent)))
+            // The whole card in the sky's colour, deepest at the top.
+            .background(Brush.verticalGradient(listOf(sky.copy(alpha = 0.34f), sky.copy(alpha = 0.12f))))
             .border(1.dp, Color(0x14FFFFFF), shape),
     ) {
         val cardWidth = maxWidth
         if (forecast != null) {
-            val art = minOf(maxWidth * 0.68f, maxHeight * 0.6f)
+            val art = minOf(maxWidth * 0.55f, maxHeight * 0.9f)
             WeatherArt(
                 forecast.kind, forecast.isDay, art,
-                Modifier.align(Alignment.TopEnd).offset(x = art * 0.2f, y = -art * 0.08f).fadeIntoCard(),
+                Modifier.align(Alignment.CenterEnd).offset(x = art * 0.18f, y = art * 0.06f).fadeIntoCard(),
             )
         }
-        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QsIcon(Icons.Pin, Qs.TextSoft, 15.dp)
                 QsText(forecast?.place ?: stringResource(R.string.widget_weather), 14.sp, Qs.TextSoft, FontWeight.SemiBold, Modifier.weight(1f))
+                QsText(now.format(timeFormat), 17.sp, weight = FontWeight.Bold)
+                QsText(now.format(dateFormat).replaceFirstChar { it.titlecase(locale) }, 13.sp, Qs.TextSoft, FontWeight.SemiBold)
                 // Small on purpose: the forecast refreshes on its own, this is for when it is stuck.
-                GlassButton(Icons.Refresh, stringResource(R.string.weather_refresh), { weather.refresh(force = true) }, size = 36.dp, iconSize = 18.dp)
+                GlassButton(Icons.Refresh, stringResource(R.string.weather_refresh), { weather.refresh(force = true) }, size = 34.dp, iconSize = 17.dp)
             }
-            QsText(now.format(timeFormat), 30.sp, weight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-            QsText(now.format(dateFormat).replaceFirstChar { it.titlecase(locale) }, 13.sp, Qs.Muted, FontWeight.SemiBold)
             if (forecast == null) {
+                val message = when (state.problem) {
+                    WeatherProblem.NO_PERMISSION -> R.string.weather_no_permission
+                    WeatherProblem.NO_LOCATION -> R.string.weather_no_location
+                    WeatherProblem.UNAVAILABLE -> R.string.weather_unavailable
+                    null -> R.string.weather_loading
+                }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val message = when (state.problem) {
-                        WeatherProblem.NO_PERMISSION -> R.string.weather_no_permission
-                        WeatherProblem.NO_LOCATION -> R.string.weather_no_location
-                        WeatherProblem.UNAVAILABLE -> R.string.weather_unavailable
-                        null -> R.string.weather_loading
-                    }
                     QsText(stringResource(message), 13.sp, Qs.Muted, FontWeight.SemiBold)
                 }
                 return@Column
             }
-            // The temperature fills the room between the clock and the week; the condition and
-            // today's high and low sit beside it at one size.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-                val tempSize = with(LocalDensity.current) { minOf(maxHeight, (maxWidth - 140.dp) / 1.7f).coerceAtLeast(48.dp).toSp() }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // The temperature takes the height between the header and the week, as far as the width lets it.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                val tempSize = with(LocalDensity.current) { minOf(maxHeight * 0.95f, (maxWidth - 170.dp) / 1.6f).coerceAtLeast(44.dp).toSp() }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Text(
                         "${forecast.tempC}°", color = Qs.Text, fontSize = tempSize, lineHeight = tempSize,
-                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        fontWeight = FontWeight.Bold, maxLines = 1, letterSpacing = (-0.03f * tempSize.value).sp,
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        QsText(stringResource(forecast.kind.labelRes()), 18.sp, Qs.Text, FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QsText(stringResource(forecast.kind.labelRes()), 20.sp, Qs.Text, FontWeight.SemiBold)
                         forecast.days.firstOrNull()?.let { today ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                QsText("↑ ${today.maxC}°", 18.sp, Qs.TextSoft, FontWeight.SemiBold)
-                                QsText("↓ ${today.minC}°", 18.sp, Qs.Muted, FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                QsText("↑ ${today.maxC}°", 16.sp, HIGH, FontWeight.SemiBold)
+                                QsText("↓ ${today.minC}°", 16.sp, LOW, FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
-            Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(Qs.Hairline))
-            val count = ((cardWidth - 36.dp) / 42.dp).toInt().coerceIn(3, 7).coerceAtMost(forecast.days.size)
+            Box(Modifier.padding(bottom = 8.dp).fillMaxWidth().height(1.dp).background(Qs.Hairline))
+            val count = ((cardWidth - 32.dp) / 42.dp).toInt().coerceIn(3, 7).coerceAtMost(forecast.days.size)
             val today = stringResource(R.string.weather_today)
             Row(Modifier.fillMaxWidth()) {
                 forecast.days.take(count).forEachIndexed { i, day ->
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         val name = if (i == 0) today else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
                             .trimEnd('.').replaceFirstChar { it.titlecase(locale) }
                         QsText(name, 11.sp, if (i == 0) Qs.Text else Qs.Muted, FontWeight.SemiBold)
-                        WeatherArt(day.kind, true, 26.dp)
-                        QsText("${day.maxC}°", 13.sp, weight = FontWeight.Bold)
-                        QsText("${day.minC}°", 11.sp, Qs.Muted)
+                        WeatherArt(day.kind, true, 24.dp)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            QsText("${day.maxC}°", 13.sp, weight = FontWeight.Bold)
+                            QsText("/${day.minC}", 11.sp, Qs.Muted)
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/** Today's high and low, warm and cool. */
+private val HIGH = Color(0xFFE8B04A)
+private val LOW = Color(0xFF6FA8E8)
 
 /** Half see-through, and fading out toward the lower left where the text is. */
 private fun Modifier.fadeIntoCard(): Modifier =

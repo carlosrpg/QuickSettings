@@ -138,6 +138,8 @@ private val MEDIA_ICON = 32.dp
 private val MEDIA_PLAY = 92.dp
 private val MEDIA_PLAY_ICON = 40.dp
 private val VOLUME_BUTTON_WIDTH = MEDIA_BUTTON * 2
+/** Below this the media card's text column is short: see [MediaCardContent]. */
+private val MEDIA_TIGHT = 150.dp
 
 /** 56 dp button; with [label] or [leading] it grows to fit. */
 @Composable
@@ -361,10 +363,14 @@ private fun MediaCardContent(media: MediaState, actions: DrawerActions, listenin
             val appName = media.appLabel ?: stringResource(R.string.media_app)
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 val artShape = RoundedCornerShape(18.dp)
-                Box(Modifier.size(150.dp).clip(artShape).background(ArtPlaceholder)) {
+                // Square, as tall as the row allows up to 150 dp: a short card's row is lower than that.
+                Box(Modifier.heightIn(max = 150.dp).fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).clip(artShape).background(ArtPlaceholder)) {
                     media.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                // A short card (rows shared with other cards): a smaller title, and the times either side of the bar.
+                val tight = maxHeight < MEDIA_TIGHT
+                Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         // The chip takes the free space (and ellipsizes in it); Search stays at the end.
                         Box(Modifier.weight(1f)) {
@@ -386,19 +392,31 @@ private fun MediaCardContent(media: MediaState, actions: DrawerActions, listenin
                     }
                     val title = media.title
                         ?: stringResource(if (media.hasAccess) R.string.nothing_playing else R.string.allow_notification_access)
-                    QsText(title, 22.sp, weight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                    QsText(media.artist.orEmpty(), 15.sp, Qs.Muted)
+                    QsText(title, if (tight) 19.sp else 22.sp, weight = FontWeight.Bold, modifier = Modifier.padding(top = if (tight) 4.dp else 10.dp))
+                    QsText(media.artist.orEmpty(), if (tight) 13.sp else 15.sp, Qs.Muted)
                     Box(Modifier.weight(1f))
                     if (media.durationMs > 0) {
                         val fraction = (media.positionMs / media.durationMs.toFloat()).coerceIn(0f, 1f)
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x26FFFFFF))) {
-                            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White))
+                        val bar: @Composable (Modifier) -> Unit = { m ->
+                            Box(m.height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x26FFFFFF))) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White))
+                            }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            QsText(formatTime(media.positionMs), 12.sp, Qs.Muted)
-                            QsText(formatTime(media.durationMs), 12.sp, Qs.Muted)
+                        if (tight) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QsText(formatTime(media.positionMs), 12.sp, Qs.Muted)
+                                bar(Modifier.weight(1f))
+                                QsText(formatTime(media.durationMs), 12.sp, Qs.Muted)
+                            }
+                        } else {
+                            bar(Modifier.fillMaxWidth())
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                QsText(formatTime(media.positionMs), 12.sp, Qs.Muted)
+                                QsText(formatTime(media.durationMs), 12.sp, Qs.Muted)
+                            }
                         }
                     }
+                }
                 }
             }
             // The control row keeps its own gaps: a near miss between buttons does nothing, instead of
@@ -469,10 +487,16 @@ private fun RecentApps(apps: List<RecentApp>, onPlay: (String) -> Unit) {
             .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        QsIcon(Icons.History, Qs.Muted, 20.dp)
-        // The apps spread over the rest of the height: big gaps between targets, fewer misses.
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
-            apps.forEach { RecentAppButton(it, MEDIA_BUTTON, onPlay) }
+        // Small: it only marks the rail; the room goes to the apps.
+        QsIcon(Icons.History, Qs.Muted, 14.dp)
+        // The apps spread over the rest of the height: big gaps between targets, fewer misses. On a short card
+        // they shrink to fit rather than run off the bottom.
+        BoxWithConstraints(Modifier.weight(1f).padding(top = 4.dp)) {
+            val gap = 6.dp
+            val size = minOf(MEDIA_BUTTON, (maxHeight - gap * (apps.size - 1).coerceAtLeast(0)) / apps.size.coerceAtLeast(1))
+            Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                apps.forEach { RecentAppButton(it, size, onPlay) }
+            }
         }
     }
 }

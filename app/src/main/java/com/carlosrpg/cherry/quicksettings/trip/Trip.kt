@@ -60,7 +60,11 @@ data class Trip(
     /** Distance over driving time, as the car's own trip computer counts it. */
     val avgSpeedKmh: Int? get() = if (drivingMs >= 60_000) (distanceKm / (drivingMs / 3_600_000.0)).toInt() else null
 
-    val fuelPer100: Double? get() = fuelL?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
+    /** The distance the fuel was burnt over: the km on the engine when the car said, else the whole trip. */
+    val fuelKm: Double get() = engineKm ?: distanceKm
+    val fuelPer100: Double? get() = fuelL?.takeIf { fuelKm >= MIN_RATE_KM }?.let { it / fuelKm * 100 }
+    /** km per litre over [fuelKm]; null below [MIN_RATE_KM] there or with no fuel used. */
+    val kmPerL: Double? get() = fuelL?.takeIf { it > 0 && fuelKm >= MIN_RATE_KM }?.let { fuelKm / it }
     val energyPer100: Double? get() = energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
     val electricKm: Double? get() = engineKm?.let { max(0.0, distanceKm - it) }
 

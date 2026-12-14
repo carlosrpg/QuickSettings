@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings.trip
 
 import app.jconfig.carbus.carinfo.EnergyFlow
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -23,6 +24,8 @@ data class TripReading(
     val fuelPct: Int? = null,
     val engineOn: Boolean? = null,
     val flow: EnergyFlow? = null,
+    /** The power-mode item as read, for the trip log only ([ignitionOn] is what it means). */
+    val powerModeRaw: Int? = null,
 )
 
 /** The trip being recorded, everything needed to resume it after the process restarts. */
@@ -63,8 +66,15 @@ data class OpenTrip(
     var socRegenPct: Int = 0,
     var socEnginePct: Int = 0,
     var socSeen: Boolean = false,
-    /** The last charging flow seen since the charge last changed: who gets the next rise. */
+    /** The strongest charging flow seen since the charge last changed (plug > engine > braking): who gets the next rise. */
     var chargingFlow: EnergyFlow? = null,
+    /** A charge reading that differs from [lastSoc] but hasn't held long enough to count (see [TripTracker.SOC_SETTLE_MS]). */
+    var pendingSoc: Int? = null,
+    var pendingSinceMs: Long = 0,
+    /** Since the charge last changed: whether the car moved, and the fuel and engine km then. */
+    var movedSinceSoc: Boolean = false,
+    var fuelAtSoc: Double = 0.0,
+    var engineKmAtSoc: Double = 0.0,
 ) {
     /** Distance so far: the car's counter, else the odometer, else the route. */
     val distanceKm: Double
@@ -101,6 +111,8 @@ data class OpenTrip(
         putOpt("engineNow", engineNow)
         putOpt("lastSoc", lastSoc); put("socOut", socOutPct); put("socRegen", socRegenPct); put("socEngine", socEnginePct)
         put("socSeen", socSeen); putOpt("chargingFlow", chargingFlow?.name)
+        putOpt("pendingSoc", pendingSoc); put("pendingSince", pendingSinceMs); put("movedSinceSoc", movedSinceSoc)
+        put("fuelAtSoc", fuelAtSoc); put("engineKmAtSoc", engineKmAtSoc)
     }
 
     companion object {
@@ -137,6 +149,11 @@ data class OpenTrip(
             socEnginePct = o.optInt("socEngine"),
             socSeen = o.optBoolean("socSeen"),
             chargingFlow = o.optString("chargingFlow").let { n -> EnergyFlow.entries.firstOrNull { it.name == n } },
+            pendingSoc = o.intOrNull("pendingSoc"),
+            pendingSinceMs = o.optLong("pendingSince"),
+            movedSinceSoc = o.optBoolean("movedSinceSoc"),
+            fuelAtSoc = o.optDouble("fuelAtSoc", 0.0),
+            engineKmAtSoc = o.optDouble("engineKmAtSoc", 0.0),
         )
     }
 }
@@ -154,9 +171,15 @@ data class OpenTrip(
  * - Counters are summed from their increases, so a counter the car resets (each ignition cycle, or the
  *   driver clearing it) never makes the total jump back.
  * - Electric energy comes from the battery's charge times its capacity ([TripSettings.batteryKwh]):
- *   every drop is delivered by the battery, every rise recharged by braking or by the engine as the
- *   energy-flow mode says, a plug's rise is not the trip's. Used = delivered − braking − engine. Only
- *   with no charge readings does it fall back to the car's average consumption × distance (estimated).
+ *   every drop is delivered by the battery; a rise is the engine's when a charging flow said so and the
+ *   engine really ran (fuel or engine km went up), braking's when the car moved, and otherwise not the
+ *   trip's (a plug, shown or not). Used = delivered − braking − engine. A change must hold for
+ *   [SOC_SETTLE_MS] (or be [SOC_JUMP_PCT] at once) to count, so a reading flickering between two whole
+ *   percents adds nothing. Only with no charge readings does it fall back to the car's average
+ *   consumption × distance (estimated).
+ * - Speed is the car's, or the GPS's when the car's reads 0 (on the J7 it reads 0 while driving).
+ * - A reading that says the ignition is off while the car is plainly moving (speed, or the odometer going
+ *   up) counts as on, so a misread power mode can't lose a drive.
  */
 class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTrip? = null) {
 
@@ -165,9 +188,35 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
     /** The cycle counter where a trip ended with the ignition still on: the next trip, in that same cycle, counts on from it. */
     private var carryRunKm: Double? = null
 
+    /** The last GPS speed and when it came (wall clock, like the readings). */
+    private var gpsSpeedKmh: Int? = null
+    private var gpsAtMs = 0L
+
+    /** The odometer at the last reading, to see the car moving whatever the ignition item says. */
+    private var lastOdoKm: Double? = null
+
+    /** A GPS speed fix (from any provider, whether or not a trip is open). */
+    fun onGpsSpeed(kmh: Int, timeMs: Long) {
+        gpsSpeedKmh = kmh
+        gpsAtMs = timeMs
+    }
+
+    /** The GPS speed when recent, 0 below a walking pace (a parked fix wanders). */
+    private fun gpsSpeed(timeMs: Long): Int? =
+        gpsSpeedKmh?.takeIf { timeMs - gpsAtMs in 0..GPS_FRESH_MS }?.let { if (it < GPS_STILL_KMH) 0 else it }
+
+    /** The car's speed, or the GPS's when the car's is 0 or missing. */
+    private fun speedOf(r: TripReading): Int? {
+        val car = r.speedKmh?.takeIf { it in 0..MAX_SPEED_KMH }
+        return if ((car ?: 0) > 0) car else gpsSpeed(r.timeMs) ?: car
+    }
+
     /** Feeds one poll; returns the trip it finished, if any (null also when a finished trip was too short to keep). */
     fun onReading(r: TripReading): Trip? {
-        val ignition = r.ignitionOn ?: return tick(r.timeMs)
+        val odoMoved = r.odometerKm != null && lastOdoKm.let { it != null && r.odometerKm > it }
+        r.odometerKm?.let { lastOdoKm = it }
+        val moving = (speedOf(r) ?: 0) > 0 || odoMoved
+        val ignition = (if (moving) true else r.ignitionOn) ?: return tick(r.timeMs)
         var finished: Trip? = null
         open?.let { trip ->
             val since = trip.parkedSinceMs
@@ -217,11 +266,12 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         return finish(trip, trip.parkedSinceMs ?: trip.lastSampleMs)
     }
 
-    /** A location fix while driving: kept when accurate enough and far enough from the last one. */
-    fun onLocation(point: GeoPoint, accuracyM: Float?): Boolean {
+    /** A location fix while driving: kept when accurate enough and far enough from the last one. Its speed, if any, is kept either way. */
+    fun onLocation(point: GeoPoint, accuracyM: Float?, speedKmh: Int? = null, timeMs: Long = 0): Boolean {
+        if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return false
+        speedKmh?.let { onGpsSpeed(it, timeMs) }
         val trip = open ?: return false
         if (trip.parkedSinceMs != null) return false
-        if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return false
         val last = trip.path.lastOrNull()
         if (last != null && distanceM(last, point) < MIN_STEP_M) return false
         trip.path += point.copy(engine = trip.engineNow)
@@ -255,8 +305,11 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         val resumed = trip.parkedSinceMs != null
         trip.parkedSinceMs = null
         val dt = if (resumed) 0 else (r.timeMs - trip.lastSampleMs).coerceIn(0, MAX_GAP_MS)
-        val speed = r.speedKmh?.takeIf { it in 0..MAX_SPEED_KMH }
-        if ((speed ?: 0) > 0 || (trip.lastSpeedKmh ?: 0) > 0) trip.drivingMs += dt
+        val speed = speedOf(r)
+        // With no speed at all, the cycle counter going up still says the car moved.
+        val advanced = r.runKm != null && trip.lastRunKm.let { it != null && r.runKm > it }
+        val moving = (speed ?: 0) > 0 || advanced
+        if (moving || (trip.lastSpeedKmh ?: 0) > 0) trip.drivingMs += dt
         if (speed != null) trip.maxSpeedKmh = max(trip.maxSpeedKmh ?: 0, speed)
         trip.lastSpeedKmh = speed
         r.runKm?.let { km ->
@@ -289,31 +342,65 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         }
         r.soc?.let { if (trip.socStart == null) trip.socStart = it; trip.socEnd = it }
         r.fuelPct?.let { if (trip.fuelPctStart == null) trip.fuelPctStart = it; trip.fuelPctEnd = it }
-        charge(trip, r)
+        charge(trip, r, moving)
     }
 
     /** The energy-flow mode when the car gives one, else the engine-state item. */
     private fun engineRunning(r: TripReading) = r.flow?.engineRunning ?: (r.engineOn == true)
 
     /** Sorts a change in the battery's charge by what caused it (see the class notes). */
-    private fun charge(trip: OpenTrip, r: TripReading) {
-        r.flow?.takeIf { it.batteryCharging }?.let { trip.chargingFlow = it }
+    private fun charge(trip: OpenTrip, r: TripReading, moving: Boolean) {
+        if (moving) trip.movedSinceSoc = true
+        r.flow?.takeIf { it.batteryCharging || it.external }?.let { f ->
+            if (rank(f) >= rank(trip.chargingFlow)) trip.chargingFlow = f
+        }
         val soc = r.soc ?: return
         trip.socSeen = true
-        val last = trip.lastSoc
-        trip.lastSoc = soc
-        if (last == null || soc == last) return
-        if (soc < last) {
-            trip.socOutPct += last - soc
+        val level = trip.lastSoc
+        if (level == null) {
+            settle(trip, soc)
+            return
+        }
+        if (soc == level) {
+            trip.pendingSoc = null
+            return
+        }
+        if (trip.pendingSoc != soc) {
+            trip.pendingSoc = soc
+            trip.pendingSinceMs = r.timeMs
+        }
+        if (abs(soc - level) < SOC_JUMP_PCT && r.timeMs - trip.pendingSinceMs < SOC_SETTLE_MS) return
+        if (soc < level) {
+            trip.socOutPct += level - soc
         } else {
             val by = trip.chargingFlow
+            val engineWorked = trip.fuelL > trip.fuelAtSoc + 1e-9 || trip.engineKm > trip.engineKmAtSoc + 1e-9
             when {
                 by?.external == true -> Unit // plugged in: not the trip's energy
-                by?.engineRunning ?: (r.engineOn == true) -> trip.socEnginePct += soc - last
-                else -> trip.socRegenPct += soc - last
+                (by?.engineRunning ?: (r.engineOn == true)) && engineWorked -> trip.socEnginePct += soc - level
+                trip.movedSinceSoc -> trip.socRegenPct += soc - level
+                else -> Unit // standing still with no engine at work: a plug the flow didn't show
             }
         }
+        settle(trip, soc)
+    }
+
+    /** The charge now counts as [soc]: what happened since starts afresh. */
+    private fun settle(trip: OpenTrip, soc: Int) {
+        trip.lastSoc = soc
+        trip.pendingSoc = null
         trip.chargingFlow = null
+        trip.movedSinceSoc = false
+        trip.fuelAtSoc = trip.fuelL
+        trip.engineKmAtSoc = trip.engineKm
+    }
+
+    /** Which charging flow wins when several were seen before one rise. */
+    private fun rank(f: EnergyFlow?) = when {
+        f == null -> 0
+        f.external -> 3
+        f.engineRunning -> 2
+        else -> 1
     }
 
     private fun park(trip: OpenTrip, r: TripReading) {
@@ -324,7 +411,7 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         }
         r.soc?.let { trip.socEnd = it }
         r.fuelPct?.let { trip.fuelPctEnd = it }
-        charge(trip, r) // the engine can charge a parked car, and a plug a parked one
+        charge(trip, r, moving = false) // the engine can charge a parked car, and a plug a parked one
     }
 
     private fun finish(trip: OpenTrip, endMs: Long): Trip? {
@@ -376,5 +463,12 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         /** A trip shorter than this, with under a minute of driving, is dropped: the car was only switched on. */
         const val MIN_TRIP_KM = 0.1
         const val MIN_DRIVING_MS = 60_000L
+        /** A GPS speed older than this is not the car's speed now. */
+        const val GPS_FRESH_MS = 5_000L
+        /** Below this a GPS speed is a parked fix wandering, not driving. */
+        const val GPS_STILL_KMH = 5
+        /** A change of charge by one percent counts once it has held this long; [SOC_JUMP_PCT] or more at once counts at once. */
+        const val SOC_SETTLE_MS = 20_000L
+        const val SOC_JUMP_PCT = 2
     }
 }

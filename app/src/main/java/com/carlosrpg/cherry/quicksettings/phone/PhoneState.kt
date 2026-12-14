@@ -132,7 +132,7 @@ fun phoneTripsJson(trips: List<Trip>, settings: TripSettings, currency: String?)
     fun JSONObject.opt(name: String, value: Any?) = put(name, value ?: JSONObject.NULL)
     val list = JSONArray()
     trips.take(MAX_PHONE_TRIPS).forEach { t ->
-        val kmPerL = t.fuelL?.takeIf { it > 0 && t.distanceKm >= Trip.MIN_RATE_KM }?.let { t.distanceKm / it }
+        val kmPerL = t.kmPerL
         list.put(
             JSONObject().put("id", t.id).put("startMs", t.startMs).put("endMs", t.endMs)
                 .put("distanceKm", t.distanceKm).put("drivingMs", t.drivingMs)
