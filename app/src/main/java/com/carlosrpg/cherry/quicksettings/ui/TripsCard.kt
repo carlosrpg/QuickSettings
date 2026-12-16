@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.trip.LiveTrip
 import com.carlosrpg.cherry.quicksettings.trip.Trip
+import com.carlosrpg.cherry.quicksettings.trip.TripChecks
 import com.carlosrpg.cherry.quicksettings.trip.TripRecorder
 import com.carlosrpg.cherry.quicksettings.trip.TripSettings
 import kotlinx.coroutines.delay
@@ -752,6 +753,7 @@ private fun ColumnScope.TripDetail(recorder: TripRecorder, listed: Trip, setting
             DistanceSplit(trip, locale)
             FuelLedger(trip, settings, locale)
             ElectricLedger(trip, settings, locale)
+            trip.checks?.let { ChecksNote(it, locale) }
         }
     }
 }
@@ -822,6 +824,21 @@ private fun ElectricLedger(trip: Trip, settings: TripSettings, locale: Locale) {
         right = trip.regenKwh?.takeIf { it > 0 }?.let { stringResource(R.string.trip_regen_back, kwh(it, false, locale)) },
         rightColor = REGEN,
     )
+}
+
+/** Both ways of working out the energy and the braking, and how the car's unshown items behaved: for judging them over a few days of trips. */
+@Composable
+private fun ChecksNote(checks: TripChecks, locale: Locale) {
+    // The figure the trip shows carries the mark; how each item behaved goes underneath, as recorded (not translated).
+    fun n(v: Double?, shown: Boolean) = (v?.let { kwh(it, false, locale) } ?: "—") + if (shown) " ✓" else ""
+    val fine = checks.energyBy == TripChecks.FINE
+    val car = checks.regenBy == TripChecks.CAR
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.trip_check_energy, n(checks.wholeKwh, !fine), n(checks.fineKwh, fine)), color = Qs.TextSoft, fontSize = 11.sp)
+        Text(checks.fine, color = Qs.Muted, fontSize = 10.sp)
+        Text(stringResource(R.string.trip_check_braking, n(checks.speedRegenKwh, !car), n(checks.carRegenKwh, car)), color = Qs.TextSoft, fontSize = 11.sp)
+        Text(checks.recovery, color = Qs.Muted, fontSize = 10.sp)
+    }
 }
 
 /** One source: a stripe in its colour; the rate large, the units and amounts beside it, the cost at the end; two notes underneath. */

@@ -246,7 +246,7 @@ class TripTrackerTest {
         val back = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString()))
         assertThat(back.socOutPct).isEqualTo(1)
         assertThat(back.lastSoc).isEqualTo(79)
-        assertThat(back.chargingFlow).isEqualTo(EnergyFlow.REGEN_BRAKE)
+        assertThat(back.brakeMsSinceSoc).isEqualTo(2_000)
         assertThat(back.pendingSoc).isEqualTo(80)
         assertThat(back.pendingSinceMs).isEqualTo(28_000)
         assertThat(back.movedSinceSoc).isTrue()
@@ -328,8 +328,8 @@ class TripTrackerTest {
         t.onReading(soc(0, 50, EnergyFlow.ELECTRIC, 0.0))
         t.onReading(TripReading(60_000, ignitionOn = true, speedKmh = 0, runKm = 0.0, soc = 50, flow = EnergyFlow.PLUG_CONNECTED))
         t.onReading(TripReading(600_000, ignitionOn = true, speedKmh = 0, runKm = 0.0, soc = 55, flow = EnergyFlow.PLUG_CONNECTED))
-        assertThat(t.open!!.socRegenPct).isEqualTo(0)
-        assertThat(t.open!!.socEnginePct).isEqualTo(0)
+        assertThat(t.open!!.socRegenPct).isEqualTo(0.0)
+        assertThat(t.open!!.socEnginePct).isEqualTo(0.0)
     }
 
     @Test
@@ -340,8 +340,117 @@ class TripTrackerTest {
         t.onReading(soc(4_000, 70, EnergyFlow.ELECTRIC, 0.0))
         t.onReading(soc(30_000, 71, EnergyFlow.ELECTRIC, 0.3))
         t.onReading(soc(52_000, 71, EnergyFlow.ELECTRIC, 0.5))
-        assertThat(t.open!!.socEnginePct).isEqualTo(0)
-        assertThat(t.open!!.socRegenPct).isEqualTo(1)
+        assertThat(t.open!!.socEnginePct).isEqualTo(0.0)
+        assertThat(t.open!!.socRegenPct).isWithin(1e-9).of(1.0)
+    }
+
+    @Test
+    fun `given two speeds, when the car slowed more than coasting would, then braking is the kinetic energy less the drag`() {
+        assertThat(brakingKwh(60, 0, 10_000)).isWithin(0.001).of(0.0475) // a stop from 60 km/h: about a quarter of a percent
+        assertThat(brakingKwh(40, 60, 2_000)).isEqualTo(0.0) // speeding up
+        assertThat(brakingKwh(120, 118, 2_000)).isEqualTo(0.0) // no more than the air takes at that speed
+        assertThat(brakingKwh(100, 0, 2_000)).isWithin(1e-9).of(60.0 * 2 / 3600) // an emergency stop: the battery's limit
+    }
+
+    /** One stop from 50 km/h under [flow], a reading every 2 s from [t0], the charge staying at [soc]; returns the time after it. */
+    private fun TripTracker.stop(t0: Long, soc: Int, flow: EnergyFlow = EnergyFlow.REGEN_BRAKE): Long {
+        listOf(40, 30, 20, 10, 0).forEachIndexed { i, kmh ->
+            onReading(TripReading(t0 + i * 2_000L, ignitionOn = true, speedKmh = kmh, soc = soc, flow = flow))
+        }
+        return t0 + 10_000
+    }
+
+    private val oneStopKwh = listOf(50 to 40, 40 to 30, 30 to 20, 20 to 10, 10 to 0).sumOf { (a, b) -> brakingKwh(a, b, 2_000) }
+
+    @Test
+    fun `given stops that never lift the charge a whole percent, when the trip ends, then braking still counts and the split adds up`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        var at = 0L
+        repeat(10) {
+            t.onReading(TripReading(at, ignitionOn = true, speedKmh = 50, soc = 80, flow = EnergyFlow.ELECTRIC))
+            at = t.stop(at + 2_000, soc = 80)
+        }
+        t.onReading(TripReading(at, ignitionOn = true, speedKmh = 50, soc = 78, flow = EnergyFlow.ELECTRIC)) // 2 % down over the drive
+        val trip = t.onReading(off(at + 2_000, soc = 78))!!
+
+        assertThat(oneStopKwh).isWithin(0.002).of(0.032)
+        assertThat(trip.regenKwh).isWithin(1e-9).of(10 * oneStopKwh)
+        assertThat(trip.energyKwh).isWithin(1e-9).of(0.4) // what the charge says, as before
+        assertThat(trip.batteryOutKwh).isWithin(1e-9).of(0.4 + 10 * oneStopKwh)
+        assertThat(trip.engineChargeKwh).isWithin(1e-9).of(0.0)
+    }
+
+    @Test
+    fun `given braking and the engine both charging before one rise, when it counts, then they share it and the engine doesn't take it all`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        t.onReading(TripReading(0, ignitionOn = true, speedKmh = 50, runKm = 0.0, soc = 70, flow = EnergyFlow.ELECTRIC))
+        var at = t.stop(2_000, soc = 70) // 10 s of braking
+        // 30 s of the engine charging, which runs 0.5 km; the charge then goes up a step and holds.
+        for (i in 0 until 15) t.onReading(TripReading(at + i * 2_000L, ignitionOn = true, speedKmh = 50, runKm = (i + 1) / 30.0, soc = 70, flow = EnergyFlow.RUNNING_GENERATE))
+        at += 30_000
+        for (i in 0..11) t.onReading(TripReading(at + i * 2_000L, ignitionOn = true, speedKmh = 50, runKm = 0.5, soc = 71, flow = EnergyFlow.ELECTRIC))
+        val trip = t.onReading(off(at + 24_000, soc = 71))!!
+
+        // Braking gets what the stop put back, plus a quarter of the rest (10 s of the 40 s spent charging).
+        val rest = 0.2 - oneStopKwh
+        assertThat(trip.regenKwh).isWithin(1e-9).of(oneStopKwh + rest / 4)
+        assertThat(trip.engineChargeKwh).isWithin(1e-9).of(rest * 3 / 4)
+        assertThat(trip.energyKwh).isWithin(1e-9).of(-0.2)
+        assertThat(trip.batteryOutKwh).isWithin(1e-9).of(0.0)
+    }
+
+    @Test
+    fun `given 50 km on the battery, when the tracker is fed, then it hands over the capacity the car's average gives`() {
+        val t = TripTracker()
+        for (km in 0..51) t.onReading(on(km * 2_000L, odo = 1000.0 + km, soc = 90 - (km * 0.86).toInt(), avg = 14.5))
+        assertThat(t.calibrated!!.measured).isWithin(0.01).of(16.86)
+    }
+
+    /** One poll of a car whose own speed item reads 0: the speed is the GPS's, when a fix came ([gps] null = none this time). */
+    private fun TripTracker.gpsPoll(at: Long, gps: Int?, flow: EnergyFlow) {
+        gps?.let { onGpsSpeed(it, at) }
+        onReading(TripReading(at, ignitionOn = true, speedKmh = 0, runKm = at / 50_000.0, soc = 80, flow = flow))
+    }
+
+    @Test
+    fun `given the speed only from GPS, when the car brakes to a stop, then braking is worked out from the fixes`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        t.gpsPoll(0, 50, EnergyFlow.ELECTRIC)
+        listOf(40, 30, 20, 10, 0).forEachIndexed { i, kmh -> t.gpsPoll(2_000L + i * 2_000, kmh, EnergyFlow.REGEN_BRAKE) }
+        assertThat(t.endNow()!!.regenKwh).isWithin(1e-9).of(oneStopKwh)
+    }
+
+    @Test
+    fun `given the speed only from GPS, when fixes stop coming during a stop, then no braking is made up for the gap`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        t.gpsPoll(0, 50, EnergyFlow.ELECTRIC)
+        t.gpsPoll(2_000, 50, EnergyFlow.ELECTRIC)
+        // No fix for 6 s while braking: the car's item reads 0, which is not a stop.
+        t.gpsPoll(4_000, null, EnergyFlow.REGEN_BRAKE)
+        t.gpsPoll(6_000, null, EnergyFlow.REGEN_BRAKE)
+        t.gpsPoll(8_000, null, EnergyFlow.REGEN_BRAKE)
+        t.gpsPoll(10_000, 20, EnergyFlow.REGEN_BRAKE) // back, with nothing to compare it with
+        t.gpsPoll(12_000, 10, EnergyFlow.REGEN_BRAKE)
+        t.gpsPoll(14_000, 0, EnergyFlow.REGEN_BRAKE)
+        assertThat(t.endNow()!!.regenKwh).isWithin(1e-9).of(brakingKwh(20, 10, 2_000) + brakingKwh(10, 0, 2_000))
+    }
+
+    @Test
+    fun `given braking seen on one poll and the speed falling on the next, when counted, then that slow-down is braking's too`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0, batteryKwh = 20.0))
+        t.onReading(TripReading(0, ignitionOn = true, speedKmh = 50, runKm = 0.0, soc = 80, flow = EnergyFlow.ELECTRIC))
+        t.onReading(TripReading(2_000, ignitionOn = true, speedKmh = 40, runKm = 0.1, soc = 80, flow = EnergyFlow.REGEN_BRAKE))
+        t.onReading(TripReading(4_000, ignitionOn = true, speedKmh = 30, runKm = 0.2, soc = 80, flow = EnergyFlow.ELECTRIC)) // the flow is back before the speed shows it
+        t.onReading(TripReading(6_000, ignitionOn = true, speedKmh = 20, runKm = 0.3, soc = 80, flow = EnergyFlow.ELECTRIC)) // coasting: not counted
+        assertThat(t.endNow()!!.regenKwh).isWithin(1e-9).of(brakingKwh(50, 40, 2_000) + brakingKwh(40, 30, 2_000))
+    }
+
+    @Test
+    fun `given a trip opened by an older version, when read back, then the rises it counted as braking still show`() {
+        val old = JSONObject("""{"start":0,"last":0,"socSeen":true,"socOut":5,"socRegen":2,"socEngine":1,"chargingFlow":"REGEN_BRAKE"}""")
+        val trip = TripTracker(TripSettings(batteryKwh = 20.0), OpenTrip.fromJson(old)).snapshot(0)!!
+        assertThat(trip.regenKwh).isWithin(1e-9).of(0.4)
+        assertThat(trip.batteryOutKwh).isWithin(1e-9).of(1.0)
     }
 
     @Test

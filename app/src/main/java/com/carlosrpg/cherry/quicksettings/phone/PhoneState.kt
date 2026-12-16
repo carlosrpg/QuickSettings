@@ -130,13 +130,13 @@ fun tripsVersion(trips: List<Trip>): String = "${trips.size}:${trips.firstOrNull
  */
 fun phoneTripsJson(trips: List<Trip>, settings: TripSettings, currency: String?): JSONObject {
     val list = JSONArray()
-    trips.take(MAX_PHONE_TRIPS).forEach { list.put(phoneTripJson(it, settings)) }
+    trips.take(MAX_PHONE_TRIPS).forEachIndexed { i, trip -> list.put(phoneTripJson(trip, settings, withRows = i < PHONE_TRIPS_WITH_ROWS)) }
     return JSONObject().put("trips", list).put("currency", currency ?: JSONObject.NULL)
         .put("settings", JSONObject().put("tankL", settings.tankL).put("batteryKwh", settings.batteryKwh))
 }
 
 /** One trip of the `/api/trips` document. */
-fun phoneTripJson(t: Trip, settings: TripSettings): JSONObject {
+fun phoneTripJson(t: Trip, settings: TripSettings, withRows: Boolean = false): JSONObject {
     fun JSONObject.opt(name: String, value: Any?) = put(name, value ?: JSONObject.NULL)
     return JSONObject().put("id", t.id).put("startMs", t.startMs).put("endMs", t.endMs)
         .put("distanceKm", t.distanceKm).put("drivingMs", t.drivingMs)
@@ -150,7 +150,10 @@ fun phoneTripJson(t: Trip, settings: TripSettings): JSONObject {
         .opt("cost", t.cost(settings))
         .opt("from", t.start?.short?.ifBlank { null }).opt("to", t.end?.short?.ifBlank { null })
         .put("sample", t.sample)
+        .opt("checks", t.checks?.toJson(withRows))
         .put("path", JSONArray().apply { t.path.forEach { put(JSONArray().put(it.lat).put(it.lon)) } })
 }
 
 const val MAX_PHONE_TRIPS = 50
+/** The newest trips carry the raw rows of their checks too; the rest only the figures. */
+const val PHONE_TRIPS_WITH_ROWS = 10
