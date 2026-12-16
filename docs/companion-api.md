@@ -173,10 +173,17 @@ with routes thinned to about 60 points. The page fetches it again when the state
 changes. Shares of the battery and tank are the trip's kWh and litres over the capacities set on
 the car (18.3 kWh and 60 L by default), else the drop in the car's gauges; negative battery means it
 ended with more charge than it started with. Electric energy comes from the battery's charge times
-its capacity: `batteryOutKwh` is every drop, `regenKwh` and `engineChargeKwh` the rises the car's
-energy-flow mode put down to braking or the engine (a plug's rise is not counted), and `energyKwh`
-their difference. With no charge readings it is the car's average consumption times the distance,
-and `energyEstimated` is true.
+its capacity: `energyKwh` is the drops less the rises that are the trip's (a plug's rise is not
+counted). `regenKwh` is what braking put back, worked out from the speed the car lost while its
+energy-flow mode showed braking charging the battery, `engineChargeKwh` the rises put down to the
+engine, and `batteryOutKwh` the three added up. With no charge readings `energyKwh` is the car's
+average consumption times the distance, and `energyEstimated` is true. `checks` (experimental, null when nothing was read) holds the same
+figures worked out from items the car sends but shows nowhere, beside the usual ones: `wholeKwh`
+and `fineKwh` for the energy with `energyBy` saying which `energyKwh` is, `speedRegenKwh` and
+`carRegenKwh` for braking with `regenBy`, and `fine` / `recovery` saying how the items behaved. The
+10 newest trips also carry `rows` (those items about once a minute: seconds, charge, speed, flow
+mode, then each item's values) and `changed` (every item that differed between the first reading of
+them all in the trip and the latest).
 
 ```jsonc
 {
@@ -188,6 +195,9 @@ and `energyEstimated` is true.
     "batteryOutKwh": 7.3, "regenKwh": 1.1, "engineChargeKwh": 0.3,  // null on estimated trips
     "batteryUsedPct": 32, "tankUsedPct": 2, "socStart": 80, "socEnd": 48, "electricKm": 30.0, "engineKm": 12.1,
     "cost": 12.5, "from": "Home Avenue, 12", "to": "Office Road, 300", "sample": false,
+    "checks": {"energyBy": "whole", "wholeKwh": 5.9, "fineKwh": null, "fine": "no two-value reading",
+               "regenBy": "speed", "speedRegenKwh": 1.1, "carRegenKwh": null, "recovery": "always 0",
+               "rows": ["0;80;0;2;0|0|0.0|0|0|255.255.0.0|255"], "changed": "R71:0.0.48.57>0.0.48.99"},
     "path": [[-23.55, -46.63], [-23.56, -46.64]]
   }]
 }

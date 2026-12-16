@@ -75,6 +75,17 @@ class TripStore(context: Context) {
         if (trip == null) openFile.delete() else write(openFile, trip.toJson())
     }
 
+    fun loadCalibration(): BatteryCalibration = runCatching { BatteryCalibration.fromJson(JSONObject(prefs.getString(KEY_CALIBRATION, null) ?: "{}")) }
+        .getOrDefault(BatteryCalibration())
+
+    /** Written only when it changed: it is asked to on every save of the open trip. */
+    fun saveCalibration(calibration: BatteryCalibration) {
+        val json = calibration.toJson().toString()
+        if (json != prefs.getString(KEY_CALIBRATION, null)) prefs.edit().putString(KEY_CALIBRATION, json).apply()
+    }
+
+    /** From the card's settings and from the recorder (the capacity it learns): one at a time. */
+    @Synchronized
     fun updateSettings(transform: (TripSettings) -> TripSettings) {
         val next = transform(_settings.value)
         _settings.value = next
@@ -138,6 +149,7 @@ class TripStore(context: Context) {
         private const val KEY_TANK = "tank_l"
         private const val KEY_BATTERY = "battery_kwh"
         private const val KEY_KEEP_MONTHS = "keep_months"
+        private const val KEY_CALIBRATION = "calibration"
     }
 }
 

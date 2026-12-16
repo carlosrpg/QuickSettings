@@ -64,6 +64,8 @@ class TripRecorder(
     private var lastPowerRaw: Int? = null
     private val places = PlaceLookup(context)
     private var lastPersistMs = 0L
+    /** When every item of the car's was last read for the trip being driven ([TripTracker.onSweep]). */
+    private var lastSweepMs = 0L
     @Volatile private var geocodingStart = false
 
     private val listener = LocationListener { location -> scope.launch { onLocation(location) } }
@@ -74,7 +76,10 @@ class TripRecorder(
         scope.launch(Dispatchers.IO) {
             store.load()
             if (demo && store.trips.value.isEmpty()) demoTrips(System.currentTimeMillis()).forEach { store.save(it) }
-            lock.withLock { tracker.open = store.loadOpen() }
+            lock.withLock {
+                tracker.open = store.loadOpen()
+                tracker.calibration = store.loadCalibration()
+            }
             store.log("start: ${tracker.open?.let { "resumed trip from ${it.startMs}${if (it.parkedSinceMs != null) ", parked" else ""}" } ?: "no open trip"}")
             scope.launch(Dispatchers.IO) { addMissingPlaces() }
             store.prune(System.currentTimeMillis())
@@ -88,6 +93,7 @@ class TripRecorder(
     /** One poll; returns how long to wait before the next. */
     private suspend fun step(): Long {
         val reading = car.readTrip(System.currentTimeMillis())
+        var sweepDue = false
         if (reading != null && reading.powerModeRaw != lastPowerRaw) {
             store.log("power mode ${lastPowerRaw ?: "-"} -> ${reading.powerModeRaw ?: "-"} (speed ${reading.speedKmh ?: "-"}, gps ${GpsSpeed.fresh() ?: "-"}, odo ${reading.odometerKm ?: "-"}, soc ${reading.soc ?: "-"})")
             lastPowerRaw = reading.powerModeRaw
@@ -100,15 +106,43 @@ class TripRecorder(
             val now = tracker.open
             // The finished trip is on disk before the open one is dropped: the head unit may go off any moment now.
             done?.let { store.save(it) }
-            if (done != null) store.log("trip ${done.startMs} saved: ${"%.1f".format(Locale.ROOT, done.distanceKm)} km, driving ${done.drivingMs / 60_000} min, soc ${done.socStart}->${done.socEnd}")
+            if (done != null) {
+                // The split beside what it can be checked against: the car's last-50-km average × distance, and the rises in charge counted as braking's.
+                fun n(v: Double?) = v?.let { "%.2f".format(Locale.ROOT, it) } ?: "-"
+                store.log(
+                    "trip ${done.startMs} saved: ${"%.1f".format(Locale.ROOT, done.distanceKm)} km, driving ${done.drivingMs / 60_000} min, soc ${done.socStart}->${done.socEnd}; " +
+                        "kWh used ${n(done.energyKwh)} (car's 50 km average × km ${n(before?.energyKwhSoFar)}), delivered ${n(done.batteryOutKwh)}, " +
+                        "braking ${n(done.regenKwh)} (${n(before?.socRegenPct)} % seen as rises), engine ${n(done.engineChargeKwh)}",
+                )
+                done.checks?.let { c ->
+                    store.log("  used by ${c.energyBy}: whole ${n(c.wholeKwh)}, fine ${n(c.fineKwh)} (${c.fine}); braking by ${c.regenBy}: speed ${n(c.speedRegenKwh)}, car ${n(c.carRegenKwh)} (${c.recovery})")
+                    c.changed?.let { store.log("  items that moved: $it") }
+                }
+            }
             if (before != null && now !== before && done == null) store.log("trip ${before.startMs} ended, too short to keep")
             if (now != null && now !== before) store.log("trip ${now.startMs} opened (soc ${now.socStart ?: "-"}, odo ${now.odoStart ?: "-"})")
             if (now != null && now === before && (now.parkedSinceMs == null) != (parkedBefore == null)) {
                 store.log("trip ${now.startMs} ${if (now.parkedSinceMs != null) "parked" else "driving again"}")
             }
+            tracker.calibrated?.let { block ->
+                tracker.calibrated = null
+                val was = store.settings.value.batteryKwh
+                val outcome = when {
+                    block.kwh != null -> "battery $was -> ${block.kwh} kWh"
+                    block.measured != null -> "%.1f kWh, waiting for the next block to agree".format(Locale.ROOT, block.measured)
+                    else -> "not used"
+                }
+                store.log("capacity check: ${BatteryCalibration.BLOCK_KM} km on the battery took ${block.pct} %, car's average ${block.average ?: "-"} kWh/100km: $outcome")
+                block.kwh?.let { kwh -> store.updateSettings { it.copy(batteryKwh = kwh) } }
+                // At once, with the setting: a restart before the next save must not count this block again.
+                store.saveCalibration(tracker.calibration)
+            }
+            // Every item of the car's once the trip is under way, then every few minutes: after this poll's own work, so it delays nothing.
+            sweepDue = now != null && now.parkedSinceMs == null && (now.probes.sweepFirst.isEmpty() || System.currentTimeMillis() - lastSweepMs > SWEEP_MS)
             // Saved on every change of state, and every half minute while driving.
             if (now !== before || now?.parkedSinceMs != before?.parkedSinceMs || System.currentTimeMillis() - lastPersistMs > PERSIST_MS) {
                 store.saveOpen(now)
+                store.saveCalibration(tracker.calibration)
                 lastPersistMs = System.currentTimeMillis()
             }
             // Built under the lock: a location fix may be adding to the route meanwhile.
@@ -125,6 +159,16 @@ class TripRecorder(
             listen(live != null && !live.parked)
         }
         finished?.let(::addEndPlace)
+        if (sweepDue) {
+            val all = car.sweep()
+            if (all.isNotEmpty()) {
+                lastSweepMs = System.currentTimeMillis()
+                lock.withLock {
+                    tracker.onSweep(all)
+                    store.saveOpen(tracker.open)
+                }
+            }
+        }
         return when {
             live == null -> IDLE_MS
             live.parked -> PARKED_MS
@@ -244,5 +288,6 @@ class TripRecorder(
         private const val PERSIST_MS = 30_000L
         private const val GPS_INTERVAL_MS = 2_000L
         private const val GEOCODE_RETRY_MS = 60_000L
+        private const val SWEEP_MS = 5 * 60_000L
     }
 }

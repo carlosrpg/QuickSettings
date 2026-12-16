@@ -1,0 +1,120 @@
+package com.carlosrpg.cherry.quicksettings.trip
+
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Learns the battery's capacity from the car itself, so a trip's kWh agree with the car's own figure.
+ *
+ * A trip's energy is the charge it took times the capacity, and the capacity on the label is not what
+ * 0 to 100 % on the gauge delivers. The car's energy page shows its average electric consumption over
+ * the last 50 km ([TripReading.runKwhPer100]). Over a block of exactly that distance driven on the
+ * battery alone, that average is the energy the block took, and the charge it took is known, so the
+ * capacity is the one divided by the other. A block's figure is used once the next block agrees with it.
+ *
+ * A block runs from one step of the odometer to the step [BLOCK_KM] later, across as many drives and
+ * charges as that takes. Only what driving does to the charge counts: a single percent between two
+ * polls in a row, ignition on, no plug showing. A change across a silence (the head unit was off) or
+ * with the ignition off is a plug's or the battery settling. The block starts over when the engine runs
+ * (the car's average then holds more than the battery's own use), when the odometer moved without
+ * being read, and on a jump in charge that driving can't make.
+ */
+// shortcut: blocks with the engine in them are thrown away, so a car that burns fuel every 50 km never
+// calibrates; count them too once the trip log shows what the car's average does while the engine charges.
+class BatteryCalibration(
+    var startOdoKm: Double? = null,
+    var lastOdoKm: Double? = null,
+    var lastSoc: Int? = null,
+    var lastMs: Long? = null,
+    /** Charge the block has taken so far, in %. */
+    var pct: Int = 0,
+    /** The last block's figure, for the next one to agree with. */
+    var pending: Double? = null,
+    /** Figures used so far: the first is taken as it is, later ones are averaged in. */
+    var samples: Int = 0,
+) {
+    /**
+     * A finished block: the charge it took, the car's average over it, the capacity that makes
+     * ([measured], null with no average, too little charge used, or a figure out of range) and the
+     * capacity to use from now on ([kwh], null until two blocks in a row agree).
+     */
+    data class Block(val pct: Int, val average: Double?, val measured: Double?, val kwh: Double?)
+
+    /** Feeds one poll; returns the block it finished, if any. [currentKwh] is the capacity in use. */
+    fun onReading(r: TripReading, ignitionOn: Boolean, engineRan: Boolean, currentKwh: Double): Block? {
+        val inARow = lastMs?.let { r.timeMs - it in 0..IN_A_ROW_MS } == true
+        lastMs = r.timeMs
+        var startOver = engineRan
+        r.soc?.let { soc ->
+            val change = lastSoc?.let { soc - it } ?: 0
+            lastSoc = soc
+            if (inARow && ignitionOn && r.flow?.external != true) {
+                if (abs(change) == 1) pct -= change else if (change != 0) startOver = true
+            }
+        }
+        if (startOver) startOdoKm = null
+        val odo = r.odometerKm ?: return null
+        val last = lastOdoKm
+        lastOdoKm = odo
+        val start = startOdoKm
+        when {
+            last == null -> return null
+            odo < last || odo - last > 1 -> {
+                startOdoKm = null
+                return null
+            }
+            start == null -> {
+                if (odo > last && !startOver) {
+                    startOdoKm = odo
+                    pct = 0
+                }
+                return null
+            }
+            odo - start < BLOCK_KM -> return null
+        }
+        val used = pct
+        startOdoKm = odo // the next block starts on this step
+        pct = 0
+        val average = r.runKwhPer100
+        val measured = average?.takeIf { used >= MIN_PCT }?.let { it * BLOCK_KM / used }
+            ?.takeIf { it in currentKwh * (1 - MAX_CHANGE)..currentKwh * (1 + MAX_CHANGE) }
+            ?: return Block(used, average, null, null)
+        val before = pending
+        pending = measured
+        if (before == null || abs(measured - before) > AGREE * measured) return Block(used, average, measured, null)
+        samples++
+        val kwh = currentKwh + ((measured + before) / 2 - currentKwh) / min(samples, MAX_AVERAGED)
+        return Block(used, average, measured, (kwh * 10).roundToInt() / 10.0)
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        putOpt("startOdo", startOdoKm); putOpt("lastOdo", lastOdoKm); putOpt("lastSoc", lastSoc); putOpt("lastMs", lastMs)
+        put("pct", pct); putOpt("pending", pending); put("samples", samples)
+    }
+
+    companion object {
+        /** The distance the car's own average covers. */
+        const val BLOCK_KM = 50
+        /** Two polls no further apart than this came in a row: the charge was watched in between. */
+        const val IN_A_ROW_MS = 60_000L
+        /** A block that took less charge than this is too coarse to divide by (a whole percent is the finest step). */
+        const val MIN_PCT = 15
+        /** A capacity further than this from the one in use is not believed. */
+        const val MAX_CHANGE = 0.25
+        /** Two blocks agree when their figures are this close. */
+        const val AGREE = 0.05
+        const val MAX_AVERAGED = 4
+
+        fun fromJson(o: JSONObject) = BatteryCalibration(
+            startOdoKm = o.doubleOrNull("startOdo"),
+            lastOdoKm = o.doubleOrNull("lastOdo"),
+            lastSoc = o.intOrNull("lastSoc"),
+            lastMs = if (o.has("lastMs")) o.optLong("lastMs") else null,
+            pct = o.optInt("pct"),
+            pending = o.doubleOrNull("pending"),
+            samples = o.optInt("samples"),
+        )
+    }
+}

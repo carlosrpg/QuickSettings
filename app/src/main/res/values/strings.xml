@@ -446,6 +446,8 @@
     <string name="trip_km_engine">%1$s on the engine</string>
     <string name="trip_of_out">of %1$s out</string>
     <string name="trip_regen_back">braking +%1$s</string>
+    <string name="trip_check_energy">Used: %1$s by whole percents, %2$s by the fine gauge</string>
+    <string name="trip_check_braking">Braking: %1$s by speed, %2$s by the car</string>
     <string name="trip_engine_back">engine +%1$s</string>
     <string name="trip_legend_engine">Engine</string>
     <string name="trip_engine_charged">Charged the battery +%1$s</string>

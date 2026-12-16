@@ -20,6 +20,7 @@ import app.jconfig.carbus.carinfo.OutsideTempSpec
 import app.jconfig.carbus.carinfo.RangeCodec
 import app.jconfig.carbus.carinfo.ReadOnlyCounters
 import com.carlosrpg.cherry.quicksettings.trip.GpsSpeed
+import com.carlosrpg.cherry.quicksettings.trip.Probe
 import com.carlosrpg.cherry.quicksettings.trip.TripReading
 import app.jconfig.carbus.carinfo.RegenLevel
 import app.jconfig.carbus.carinfo.TelemetryIds
@@ -473,11 +474,30 @@ class CarRepository(
                         int(ENERGY, EnergyFlowIds.ITEM_ENERGY_FLOW_MODE),
                         int(EnergyFlowIds.MODULE_CAR_SETTING, EnergyFlowIds.ITEM_CAR_SETTING_DRIVE_FORM)?.let { it in EnergyFlowIds.DRIVE_FORM_4WD },
                     ),
+                    probes = Probe.entries.mapNotNull { p -> bus.getItemValues(p.module, p.id).takeIf { it.isNotEmpty() }?.let { p to it } }.toMap(),
                 )
             } catch (e: LinkageError) {
                 null
             }
         }
+    }
+
+    /**
+     * Every item of the battery and read-only modules that is not all zeros, as the car last sent it,
+     * under "E<id>" and "R<id>". Only reads, and of what the car's service already holds: nothing is asked
+     * of the car. A few items at a time, so other bus calls get in between.
+     */
+    suspend fun sweep(): Map<String, IntArray> = withContext(Dispatchers.IO) {
+        val all = HashMap<String, IntArray>()
+        if (!bus.isServiceConnected()) return@withContext all
+        for ((tag, module) in listOf("E" to ENERGY, "R" to READONLY)) for (from in 0 until SWEEP_IDS step SWEEP_CHUNK) mutex.withLock {
+            try {
+                for (id in from until minOf(from + SWEEP_CHUNK, SWEEP_IDS)) bus.getItemValues(module, id).takeIf { a -> a.any { it != 0 } }?.let { all["$tag$id"] = it }
+            } catch (e: LinkageError) {
+                // Vendor class mismatch on the device: nothing to read.
+            }
+        }
+        all
     }
 
     /** Head-up display turn frames ([app.jconfig.carbus.carinfo.HudGuidance]), in order, between other bus calls. */
@@ -545,6 +565,9 @@ class CarRepository(
         private const val PANEL_WATCH_POLLS = 30
         // Short polls: the sooner the panel is seen, the shorter its flash.
         private const val PANEL_WATCH_POLL_MS = 70L
+        /** [sweep]: the item ids a module can hold, and how many are read before other calls get a turn. */
+        private const val SWEEP_IDS = 255
+        private const val SWEEP_CHUNK = 32
 
         /** How long the car's panel item is watched after a climate write. */
         const val CLIMATE_WRITE_MS = PANEL_WATCH_POLLS * PANEL_WATCH_POLL_MS

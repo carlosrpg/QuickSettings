@@ -443,6 +443,8 @@
     <string name="trip_km_engine">%1$s au moteur</string>
     <string name="trip_of_out">sur %1$s fournis</string>
     <string name="trip_regen_back">freinage +%1$s</string>
+    <string name="trip_check_energy">Utilisé : %1$s par pourcentages entiers, %2$s par la jauge fine</string>
+    <string name="trip_check_braking">Freinage : %1$s par la vitesse, %2$s par la voiture</string>
     <string name="trip_engine_back">moteur +%1$s</string>
     <string name="trip_legend_engine">Moteur</string>
     <string name="trip_engine_charged">A rechargé la batterie +%1$s</string>

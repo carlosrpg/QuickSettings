@@ -56,6 +56,8 @@ data class Trip(
     val engineChargeKwh: Double? = null,
     /** Kept past [TripSettings.keepMonths]. */
     val pinned: Boolean = false,
+    /** The figures by the car's unshown items beside the usual ones, and which this trip shows; null when none was read. */
+    val checks: TripChecks? = null,
 ) {
     val durationMs: Long get() = endMs - startMs
 
@@ -103,6 +105,7 @@ data class Trip(
         putPath(path)
         if (sample) put("sample", true)
         if (pinned) put("pinned", true)
+        checks?.let { put("checks", it.toJson()) }
     }
 
     companion object {
@@ -132,6 +135,7 @@ data class Trip(
             path = o.readPath(),
             sample = o.optBoolean("sample"),
             pinned = o.optBoolean("pinned"),
+            checks = o.optJSONObject("checks")?.let(TripChecks::fromJson),
         )
 
         private fun placeJson(p: Place) = JSONObject().put("short", p.short).put("full", p.full)

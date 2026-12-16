@@ -4,11 +4,13 @@ import app.jconfig.carbus.carinfo.EnergyFlow
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * One poll of the car for trip recording. Null = not read or not available.
  * @property runKm distance in the current ignition cycle (the car resets it at each start).
- * @property runKwhPer100 average electric consumption in the current ignition cycle.
+ * @property runKwhPer100 the car's average electric consumption as its energy page shows it: over the last
+ *   50 km, whatever the item's name says (it is named for the ignition cycle).
  * @property fuelUsedL the car's fuel-used counter, cumulative.
  * @property flow the energy-flow mode: what charges the battery right now (engine, braking, plug).
  */
@@ -26,6 +28,8 @@ data class TripReading(
     val flow: EnergyFlow? = null,
     /** The power-mode item as read, for the trip log only ([ignitionOn] is what it means). */
     val powerModeRaw: Int? = null,
+    /** The candidate items as the car sent them (see [Probe]). */
+    val probes: Map<Probe, IntArray> = emptyMap(),
 )
 
 /** The trip being recorded, everything needed to resume it after the process restarts. */
@@ -60,14 +64,19 @@ data class OpenTrip(
     val path: MutableList<GeoPoint> = mutableListOf(),
     /** The engine at the last poll, stamped on each new route point; null until the car says. */
     var engineNow: Boolean? = null,
-    /** Charge %: the last reading, and the drops and rises summed by what caused them. */
+    /** Charge %: the last reading, and the drops and rises summed by what caused them (a rise can be shared). */
     var lastSoc: Int? = null,
     var socOutPct: Int = 0,
-    var socRegenPct: Int = 0,
-    var socEnginePct: Int = 0,
+    var socRegenPct: Double = 0.0,
+    var socEnginePct: Double = 0.0,
     var socSeen: Boolean = false,
-    /** The strongest charging flow seen since the charge last changed (plug > engine > braking): who gets the next rise. */
-    var chargingFlow: EnergyFlow? = null,
+    /** kWh braking put back: what [brakingKwh] made of each slow-down, plus the rises in charge it didn't explain. */
+    var regenKwh: Double = 0.0,
+    /** Since the charge last changed: [regenKwh] then, a plug seen, and the time braking and the engine were charging. */
+    var regenAtSoc: Double = 0.0,
+    var pluggedSinceSoc: Boolean = false,
+    var brakeMsSinceSoc: Long = 0,
+    var engineMsSinceSoc: Long = 0,
     /** A charge reading that differs from [lastSoc] but hasn't held long enough to count (see [TripTracker.SOC_SETTLE_MS]). */
     var pendingSoc: Int? = null,
     var pendingSinceMs: Long = 0,
@@ -75,6 +84,7 @@ data class OpenTrip(
     var movedSinceSoc: Boolean = false,
     var fuelAtSoc: Double = 0.0,
     var engineKmAtSoc: Double = 0.0,
+    val probes: ProbeLedger = ProbeLedger(),
 ) {
     /** Distance so far: the car's counter, else the odometer, else the route. */
     val distanceKm: Double
@@ -110,9 +120,11 @@ data class OpenTrip(
         putPath(path)
         putOpt("engineNow", engineNow)
         putOpt("lastSoc", lastSoc); put("socOut", socOutPct); put("socRegen", socRegenPct); put("socEngine", socEnginePct)
-        put("socSeen", socSeen); putOpt("chargingFlow", chargingFlow?.name)
+        put("socSeen", socSeen); put("regenKwh", regenKwh); put("regenAtSoc", regenAtSoc)
+        put("plugged", pluggedSinceSoc); put("brakeMs", brakeMsSinceSoc); put("engineMs", engineMsSinceSoc)
         putOpt("pendingSoc", pendingSoc); put("pendingSince", pendingSinceMs); put("movedSinceSoc", movedSinceSoc)
         put("fuelAtSoc", fuelAtSoc); put("engineKmAtSoc", engineKmAtSoc)
+        put("probes", probes.toJson())
     }
 
     companion object {
@@ -145,15 +157,20 @@ data class OpenTrip(
             engineNow = if (o.has("engineNow")) o.optBoolean("engineNow") else null,
             lastSoc = o.intOrNull("lastSoc"),
             socOutPct = o.optInt("socOut"),
-            socRegenPct = o.optInt("socRegen"),
-            socEnginePct = o.optInt("socEngine"),
+            socRegenPct = o.optDouble("socRegen", 0.0),
+            socEnginePct = o.optDouble("socEngine", 0.0),
             socSeen = o.optBoolean("socSeen"),
-            chargingFlow = o.optString("chargingFlow").let { n -> EnergyFlow.entries.firstOrNull { it.name == n } },
+            regenKwh = o.optDouble("regenKwh", 0.0),
+            regenAtSoc = o.optDouble("regenAtSoc", 0.0),
+            pluggedSinceSoc = o.optBoolean("plugged"),
+            brakeMsSinceSoc = o.optLong("brakeMs"),
+            engineMsSinceSoc = o.optLong("engineMs"),
             pendingSoc = o.intOrNull("pendingSoc"),
             pendingSinceMs = o.optLong("pendingSince"),
             movedSinceSoc = o.optBoolean("movedSinceSoc"),
             fuelAtSoc = o.optDouble("fuelAtSoc", 0.0),
             engineKmAtSoc = o.optDouble("engineKmAtSoc", 0.0),
+            probes = o.optJSONObject("probes")?.let(ProbeLedger::fromJson) ?: ProbeLedger(),
         )
     }
 }
@@ -170,18 +187,31 @@ data class OpenTrip(
  *   last poll.
  * - Counters are summed from their increases, so a counter the car resets (each ignition cycle, or the
  *   driver clearing it) never makes the total jump back.
- * - Electric energy comes from the battery's charge times its capacity ([TripSettings.batteryKwh]):
- *   every drop is delivered by the battery; a rise is the engine's when a charging flow said so and the
- *   engine really ran (fuel or engine km went up), braking's when the car moved, and otherwise not the
- *   trip's (a plug, shown or not). Used = delivered − braking − engine. A change must hold for
+ * - Electric energy used comes from the battery's charge times its capacity ([TripSettings.batteryKwh]):
+ *   the drops less the rises that are the trip's (not a plug's, shown or not). A change must hold for
  *   [SOC_SETTLE_MS] (or be [SOC_JUMP_PCT] at once) to count, so a reading flickering between two whole
  *   percents adds nothing. Only with no charge readings does it fall back to the car's average
- *   consumption × distance (estimated).
+ *   consumption × distance (estimated). The capacity itself is learnt from the car ([BatteryCalibration]).
+ * - Braking can't be read off the charge: a stop puts back a fraction of a percent, so it only slows
+ *   the fall and never shows as a rise. It is worked out from the speed instead ([brakingKwh]): the
+ *   kinetic energy the car lost while it said braking was charging the battery. A rise in charge is braking's
+ *   as far as that explains it; the rest is shared between the engine (only when it really ran: fuel or
+ *   engine km went up) and braking the speed can't show (a descent) by the time each flow was charging.
+ *   Delivered = used + braking + engine, so the three always add up to what the charge says.
+ * - Items of the car's that may give the charge in finer steps, or braking as the car measures it, are
+ *   read alongside ([Probe]). A trip shows their figure when it held up for the whole trip, and keeps
+ *   both either way ([TripChecks]).
  * - Speed is the car's, or the GPS's when the car's reads 0 (on the J7 it reads 0 while driving).
  * - A reading that says the ignition is off while the car is plainly moving (speed, or the odometer going
  *   up) counts as on, so a misread power mode can't lose a drive.
  */
 class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTrip? = null) {
+
+    /** Works the battery's capacity out of the car's own average; fed every poll, trip or not. */
+    var calibration = BatteryCalibration()
+
+    /** The block [calibration] has just finished, until the recorder has logged it and stored its capacity. */
+    var calibrated: BatteryCalibration.Block? = null
 
     private val endAfterMs get() = settings.endAfterMinutes * 60_000L
 
@@ -195,19 +225,38 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
     /** The odometer at the last reading, to see the car moving whatever the ignition item says. */
     private var lastOdoKm: Double? = null
 
+    /** The car's speed item has read above 0, so its 0 means standing still (on the J7 it reads 0 while driving). */
+    private var carSpeedLive = false
+
+    /** At the last driving poll: a speed that can be trusted for braking (null = none), and whether the car said braking was charging the battery. */
+    private var lastSureSpeed: Int? = null
+    private var lastBraking = false
+
     /** A GPS speed fix (from any provider, whether or not a trip is open). */
     fun onGpsSpeed(kmh: Int, timeMs: Long) {
         gpsSpeedKmh = kmh
         gpsAtMs = timeMs
     }
 
-    /** The GPS speed when recent, 0 below a walking pace (a parked fix wanders). */
+    /** The GPS speed when recent (a fix can also land just after the poll's time was taken), 0 below a walking pace (a parked fix wanders). */
     private fun gpsSpeed(timeMs: Long): Int? =
-        gpsSpeedKmh?.takeIf { timeMs - gpsAtMs in 0..GPS_FRESH_MS }?.let { if (it < GPS_STILL_KMH) 0 else it }
+        gpsSpeedKmh?.takeIf { timeMs - gpsAtMs in -GPS_FRESH_MS..GPS_FRESH_MS }?.let { if (it < GPS_STILL_KMH) 0 else it }
+
+    private fun carSpeed(r: TripReading): Int? = r.speedKmh?.takeIf { it in 0..MAX_SPEED_KMH }
+
+    /**
+     * A speed to work braking out of: the car's when above 0 (or 0 once its item has shown it is live),
+     * else a recent GPS one; null when neither says, which must not pass for a stop.
+     */
+    private fun sureSpeed(r: TripReading): Int? {
+        val car = carSpeed(r)
+        if ((car ?: 0) > 0) carSpeedLive = true
+        return if (car != null && (car > 0 || carSpeedLive)) car else gpsSpeed(r.timeMs)
+    }
 
     /** The car's speed, or the GPS's when the car's is 0 or missing. */
     private fun speedOf(r: TripReading): Int? {
-        val car = r.speedKmh?.takeIf { it in 0..MAX_SPEED_KMH }
+        val car = carSpeed(r)
         return if ((car ?: 0) > 0) car else gpsSpeed(r.timeMs) ?: car
     }
 
@@ -217,6 +266,7 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         r.odometerKm?.let { lastOdoKm = it }
         val moving = (speedOf(r) ?: 0) > 0 || odoMoved
         val ignition = (if (moving) true else r.ignitionOn) ?: return tick(r.timeMs)
+        calibration.onReading(r, ignition, engineRunning(r), settings.batteryKwh)?.let { calibrated = it }
         var finished: Trip? = null
         open?.let { trip ->
             val since = trip.parkedSinceMs
@@ -311,6 +361,16 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         val moving = (speed ?: 0) > 0 || advanced
         if (moving || (trip.lastSpeedKmh ?: 0) > 0) trip.drivingMs += dt
         if (speed != null) trip.maxSpeedKmh = max(trip.maxSpeedKmh ?: 0, speed)
+        // Only across an ordinary poll with a speed at both ends, and only if the car said, at either end,
+        // that braking was charging the battery (the flow and the GPS speed don't change on the same poll).
+        // Not while the engine charges it: a slow-down then need not be going into the battery at all.
+        val gapMs = r.timeMs - trip.lastSampleMs
+        val from = lastSureSpeed
+        val sure = sureSpeed(r)
+        val braking = r.flow?.let { it.batteryCharging && !it.engineRunning && !it.external } == true
+        val braked = if ((braking || lastBraking) && !resumed && gapMs <= MAX_GAP_MS && from != null && sure != null) brakingKwh(from, sure, gapMs) else 0.0
+        lastSureSpeed = sure
+        lastBraking = braking
         trip.lastSpeedKmh = speed
         r.runKm?.let { km ->
             val last = trip.lastRunKm
@@ -342,17 +402,26 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         }
         r.soc?.let { if (trip.socStart == null) trip.socStart = it; trip.socEnd = it }
         r.fuelPct?.let { if (trip.fuelPctStart == null) trip.fuelPctStart = it; trip.fuelPctEnd = it }
-        charge(trip, r, moving)
+        charge(trip, r, moving, dt, braked)
+        trip.probes.onReading(r, trip.lastSoc, speed, dt, r.timeMs - trip.startMs)
     }
 
     /** The energy-flow mode when the car gives one, else the engine-state item. */
     private fun engineRunning(r: TripReading) = r.flow?.engineRunning ?: (r.engineOn == true)
 
-    /** Sorts a change in the battery's charge by what caused it (see the class notes). */
-    private fun charge(trip: OpenTrip, r: TripReading, moving: Boolean) {
+    /**
+     * Sorts a change in the battery's charge by what caused it (see the class notes). [dtMs] is the time
+     * since the last poll and [brakedKwh] what braking put back in it.
+     */
+    private fun charge(trip: OpenTrip, r: TripReading, moving: Boolean, dtMs: Long, brakedKwh: Double = 0.0) {
         if (moving) trip.movedSinceSoc = true
-        r.flow?.takeIf { it.batteryCharging || it.external }?.let { f ->
-            if (rank(f) >= rank(trip.chargingFlow)) trip.chargingFlow = f
+        trip.regenKwh += brakedKwh
+        r.flow?.let { f ->
+            when {
+                f.external -> trip.pluggedSinceSoc = true
+                f.batteryCharging && f.engineRunning -> trip.engineMsSinceSoc += dtMs
+                f.batteryCharging -> trip.brakeMsSinceSoc += dtMs
+            }
         }
         val soc = r.soc ?: return
         trip.socSeen = true
@@ -370,37 +439,46 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             trip.pendingSinceMs = r.timeMs
         }
         if (abs(soc - level) < SOC_JUMP_PCT && r.timeMs - trip.pendingSinceMs < SOC_SETTLE_MS) return
-        if (soc < level) {
-            trip.socOutPct += level - soc
-        } else {
-            val by = trip.chargingFlow
-            val engineWorked = trip.fuelL > trip.fuelAtSoc + 1e-9 || trip.engineKm > trip.engineKmAtSoc + 1e-9
-            when {
-                by?.external == true -> Unit // plugged in: not the trip's energy
-                (by?.engineRunning ?: (r.engineOn == true)) && engineWorked -> trip.socEnginePct += soc - level
-                trip.movedSinceSoc -> trip.socRegenPct += soc - level
-                else -> Unit // standing still with no engine at work: a plug the flow didn't show
-            }
+        when {
+            soc < level -> trip.socOutPct += level - soc
+            trip.pluggedSinceSoc -> Unit // plugged in: not the trip's energy
+            else -> rise(trip, soc - level, r.engineOn == true)
         }
         settle(trip, soc)
+    }
+
+    /** A rise of [pct] in the charge, shared between braking and the engine. */
+    private fun rise(trip: OpenTrip, pct: Int, engineOnNow: Boolean) {
+        val kwhPerPct = settings.batteryKwh / 100
+        // The braking already worked out from the speed explains the rise first.
+        val braked = min(pct.toDouble(), (trip.regenKwh - trip.regenAtSoc) / kwhPerPct)
+        val rest = pct - braked
+        val engineWorked = trip.fuelL > trip.fuelAtSoc + 1e-9 || trip.engineKm > trip.engineKmAtSoc + 1e-9
+        val chargingMs = trip.engineMsSinceSoc + trip.brakeMsSinceSoc
+        val engineShare = when {
+            !engineWorked -> 0.0
+            chargingMs > 0 -> trip.engineMsSinceSoc.toDouble() / chargingMs
+            engineOnNow -> 1.0 // no flow mode to go by
+            else -> 0.0
+        }
+        // What is left with the car moving is braking the speed didn't show (a descent); standing still, a plug the flow didn't show.
+        val missed = if (trip.movedSinceSoc) rest * (1 - engineShare) else 0.0
+        trip.socEnginePct += rest * engineShare
+        trip.socRegenPct += braked + missed
+        trip.regenKwh += missed * kwhPerPct
     }
 
     /** The charge now counts as [soc]: what happened since starts afresh. */
     private fun settle(trip: OpenTrip, soc: Int) {
         trip.lastSoc = soc
         trip.pendingSoc = null
-        trip.chargingFlow = null
         trip.movedSinceSoc = false
         trip.fuelAtSoc = trip.fuelL
         trip.engineKmAtSoc = trip.engineKm
-    }
-
-    /** Which charging flow wins when several were seen before one rise. */
-    private fun rank(f: EnergyFlow?) = when {
-        f == null -> 0
-        f.external -> 3
-        f.engineRunning -> 2
-        else -> 1
+        trip.regenAtSoc = trip.regenKwh
+        trip.pluggedSinceSoc = false
+        trip.brakeMsSinceSoc = 0
+        trip.engineMsSinceSoc = 0
     }
 
     private fun park(trip: OpenTrip, r: TripReading) {
@@ -409,9 +487,12 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             trip.commitSegment()
             trip.lastSpeedKmh = 0
         }
+        lastSureSpeed = null
+        lastBraking = false
         r.soc?.let { trip.socEnd = it }
         r.fuelPct?.let { trip.fuelPctEnd = it }
-        charge(trip, r, moving = false) // the engine can charge a parked car, and a plug a parked one
+        // The engine can charge a parked car, and a plug a parked one.
+        charge(trip, r, moving = false, dtMs = (r.timeMs - trip.lastSampleMs).coerceIn(0, MAX_GAP_MS))
     }
 
     private fun finish(trip: OpenTrip, endMs: Long): Trip? {
@@ -421,6 +502,11 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         return toTrip(trip, endMs)
     }
 
+    /** Every item of the car's as just read ([sweepDiff]): kept with the trip being driven. An empty reading is no reading. */
+    fun onSweep(all: Map<String, IntArray>) {
+        open?.takeIf { it.parkedSinceMs == null }?.probes?.onSweep(all)
+    }
+
     /** The open trip as it stands, for the card's live figures; changes nothing. */
     fun snapshot(nowMs: Long): Trip? = open?.let { toTrip(it, it.parkedSinceMs ?: nowMs) }
 
@@ -428,6 +514,13 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         val km = trip.distanceKm
         val kwhPerPct = settings.batteryKwh / 100
         val measured = trip.socSeen
+        val used = (trip.socOutPct - trip.socRegenPct - trip.socEnginePct) * kwhPerPct
+        // Never less than the rises counted as braking's (a trip opened by an older version has only those).
+        val regen = max(trip.regenKwh, trip.socRegenPct * kwhPerPct)
+        val engine = trip.socEnginePct * kwhPerPct
+        val checks = if (measured) trip.probes.checks(used, kwhPerPct, regen, trip.drivingMs) else null
+        val shownUsed = checks?.fineKwh?.takeIf { checks.energyBy == TripChecks.FINE } ?: used
+        val shownRegen = checks?.carRegenKwh?.takeIf { checks.regenBy == TripChecks.CAR } ?: regen
         return Trip(
             id = trip.startMs,
             startMs = trip.startMs,
@@ -436,14 +529,12 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             drivingMs = trip.drivingMs,
             maxSpeedKmh = trip.maxSpeedKmh,
             fuelL = if (trip.fuelSeen) trip.fuelL else null,
-            energyKwh = when {
-                measured -> (trip.socOutPct - trip.socRegenPct - trip.socEnginePct) * kwhPerPct
-                else -> trip.energyKwhSoFar
-            },
+            energyKwh = if (measured) shownUsed else trip.energyKwhSoFar,
             energyEstimated = !measured,
-            batteryOutKwh = if (measured) trip.socOutPct * kwhPerPct else null,
-            regenKwh = if (measured) trip.socRegenPct * kwhPerPct else null,
-            engineChargeKwh = if (measured) trip.socEnginePct * kwhPerPct else null,
+            batteryOutKwh = if (measured) (shownUsed + shownRegen + engine).coerceAtLeast(0.0) else null,
+            regenKwh = if (measured) shownRegen else null,
+            checks = checks,
+            engineChargeKwh = if (measured) engine else null,
             engineKm = if (trip.engineSeen) trip.engineKm.coerceAtMost(km) else null,
             socStart = trip.socStart,
             socEnd = trip.socEnd,
@@ -477,4 +568,31 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         const val SOC_SETTLE_MS = 20_000L
         const val SOC_JUMP_PCT = 2
     }
+}
+
+/** The J7 PHEV with a driver, in kg, and its road load: rolling drag in N and air drag in N per (m/s)². */
+private const val CAR_KG = 1_900.0
+private const val ROLLING_N = 200.0
+private const val AIR_N = 0.5
+/** The share of the braking energy that reaches the battery, and the most the battery takes, in kW. Estimates: not measured on the car. */
+private const val REGEN_EFFICIENCY = 0.7
+private const val REGEN_MAX_KW = 60.0
+
+/**
+ * The energy braking put back into the battery while the speed fell from [fromKmh] to [toKmh] over [ms],
+ * in kWh: the kinetic energy the car lost, less what rolling and air drag took anyway, at
+ * [REGEN_EFFICIENCY] and no faster than [REGEN_MAX_KW]. 0 when the car didn't slow down, or no more
+ * than coasting would.
+ */
+// shortcut: a fixed weight and a level road (a descent's share comes from the rises in charge instead);
+// take the weight from the settings and the slope from GPS altitude if the trip log shows this off.
+internal fun brakingKwh(fromKmh: Int, toKmh: Int, ms: Long): Double {
+    if (toKmh >= fromKmh || ms <= 0) return 0.0
+    val v0 = fromKmh / 3.6
+    val v1 = toKmh / 3.6
+    val mean = (v0 + v1) / 2
+    val seconds = ms / 1000.0
+    val lost = CAR_KG / 2 * (v0 * v0 - v1 * v1)
+    val drag = (ROLLING_N + AIR_N * mean * mean) * mean * seconds
+    return ((lost - drag) * REGEN_EFFICIENCY).coerceIn(0.0, REGEN_MAX_KW * 1000 * seconds) / 3.6e6
 }
