@@ -285,12 +285,10 @@
     <string name="update_failed">Update failed: %1$s</string>
     <string name="update_saved">Install refused (%1$s). The APK was saved to Download/%2$s: install it from the file manager.</string>
     <string name="waze_title">Waze for the car</string>
-    <string name="waze_not_installed">Not installed</string>
-    <string name="waze_installed">Installed: %1$s</string>
-    <string name="waze_install">Install Waze %1$s</string>
-    <string name="waze_update">Update Waze to %1$s</string>
-    <string name="waze_current">Waze is up to date.</string>
-    <string name="waze_check">Check Waze</string>
+    <string name="whatsapp_title">WhatsApp for the car</string>
+    <string name="car_app_not_installed">Not installed</string>
+    <string name="car_app_installed">Installed: %1$s</string>
+    <string name="car_app_install">Install %1$s</string>
     <string name="phones_panel">Phones</string>
     <string name="phone_control">Phone control</string>
     <string name="phone_control_hint">Phones you pair here can show the drawer and use it over the car\'s Wi-Fi: climate, energy, driver assist and media.</string>

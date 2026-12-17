@@ -4,13 +4,35 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 
 class AppUpdaterTest {
+    private val waze = AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk")
+    private val whatsApp = AppUpdater.Release("0.2.5", "https://x/wa.apk")
+    private val latest = mapOf(CarApp.WAZE to waze, CarApp.WHATSAPP to whatsApp)
+    private val none = AppUpdater.Pending()
+
     @Test
-    fun `pending lists the app when newer and Waze only when installed at another version`() {
-        val waze = AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk")
-        assertThat(AppUpdater.pendingOf("0.2.0", "0.1.9", "5.28.5.0-build13", waze)).isEqualTo(AppUpdater.Pending("0.2.0", waze))
-        assertThat(AppUpdater.pendingOf("0.1.9", "0.1.9", "5.28.5.0-build14", waze).any).isFalse()
-        assertThat(AppUpdater.pendingOf("0.1.9", "0.1.9", null, null).any).isFalse()
-        assertThat(AppUpdater.pendingOf("0.1.9", "0.1.9", "5.28.5.0-build13", waze)).isEqualTo(AppUpdater.Pending(waze = waze))
+    fun `pending lists the app when newer and other apps only when installed at another version`() {
+        val old = mapOf(CarApp.WAZE to "5.28.5.0-build13", CarApp.WHATSAPP to "0.2.5")
+        assertThat(AppUpdater.pendingOf(none, "0.2.0", "0.1.9", old, latest)).isEqualTo(AppUpdater.Pending("0.2.0", mapOf(CarApp.WAZE to waze)))
+        assertThat(AppUpdater.pendingOf(none, "0.1.9", "0.1.9", mapOf(CarApp.WHATSAPP to "0.2.4"), latest)).isEqualTo(AppUpdater.Pending(others = mapOf(CarApp.WHATSAPP to whatsApp)))
+        assertThat(AppUpdater.pendingOf(none, "0.1.9", "0.1.9", emptyMap(), emptyMap()).any).isFalse()
+    }
+
+    @Test
+    fun `a failed lookup hides nothing another one found, and forgets nothing`() {
+        val old = mapOf(CarApp.WAZE to "5.28.5.0-build13")
+        // Waze could not be looked up: the app's own update still shows.
+        assertThat(AppUpdater.pendingOf(none, "0.2.0", "0.1.9", old, emptyMap())).isEqualTo(AppUpdater.Pending("0.2.0"))
+        // No internet at all: what was found before stays, until it is installed.
+        val known = AppUpdater.Pending("0.2.0", mapOf(CarApp.WAZE to waze))
+        assertThat(AppUpdater.pendingOf(known, null, "0.1.9", old, emptyMap())).isEqualTo(known)
+        assertThat(AppUpdater.pendingOf(known, null, "0.1.9", mapOf(CarApp.WAZE to waze.version), emptyMap()).others).isEmpty()
+    }
+
+    @Test
+    fun `the latest release page names the tag`() {
+        assertThat(AppUpdater.tagOf("https://github.com/carlosrpg/WhatsApp-Automotive/releases/tag/v0.2.5")).isEqualTo("v0.2.5")
+        assertThat(AppUpdater.tagOf("https://github.com/carlosrpg/WhatsApp-Automotive/releases")).isNull() // none published
+        assertThat(AppUpdater.tagOf(null)).isNull()
     }
 
     @Test
@@ -34,6 +56,6 @@ class AppUpdaterTest {
         val json = """{"tag_name":"waze-5.28.5.0-build14","assets":[
             {"name":"notes.txt","browser_download_url":"https://x/notes.txt"},
             {"name":"waze-5.28.5.0-carlosrpg.apk","browser_download_url":"https://x/waze.apk"}]}"""
-        assertThat(AppUpdater.parseWazeRelease(json)).isEqualTo(AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk"))
+        assertThat(AppUpdater.parseRelease(CarApp.WAZE, json)).isEqualTo(AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk"))
     }
 }
