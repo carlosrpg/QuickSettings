@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notices">Notifications</string>
+    <string name="notices_waiting">%1$d notifications waiting</string>
+    <string name="notices_back">Back to the quick panel</string>
+    <string name="notices_clear">Clear notifications</string>
+    <string name="notices_none">All caught up</string>
+    <string name="notices_none_hint">Notifications you miss wait here until you deal with them or the car is started again.</string>
+    <string name="notices_no_access">Not connected to notifications</string>
+    <string name="notices_no_access_hint">If this stays, give QuickSettings notification access: its settings show how.</string>
+    <string name="notice_less">Show less</string>
+    <string name="notice_more">Show more</string>
+    <string name="notice_open">Open</string>
+    <string name="notice_now">now</string>
+</resources>

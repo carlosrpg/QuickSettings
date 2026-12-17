@@ -1,5 +1,15 @@
 package com.carlosrpg.cherry.quicksettings.ui
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Animatable
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -188,6 +198,47 @@ fun Modifier.swipeToClose(dx: Float, dy: Float, thresholdPx: Float, onSwipe: () 
             }
         }
     }
+}
+
+/**
+ * Moves between two pages side by side with the finger: [page] goes 0 to 1 as it travels one width towards [dir] (1 right,
+ * -1 left), and back. A drag that leads nowhere (back from the first page) is left to whoever else wants it, as is
+ * any a child consumed.
+ */
+fun Modifier.dragPages(page: Animatable<Float, AnimationVector1D>, dir: Float, scope: CoroutineScope): Modifier = pointerInput(page, dir) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var at = page.value
+        var travelled = 0f
+        val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+            if ((over * dir > 0) == (at < 0.5f)) {
+                change.consume()
+                travelled = over
+            }
+        } ?: return@awaitEachGesture
+        // A busy head unit can deliver a whole swipe as one jump: its first stretch counts too.
+        at = (at + travelled * dir / size.width).coerceIn(0f, 1f)
+        val velocity = VelocityTracker()
+        velocity.addPosition(down.uptimeMillis, down.position)
+        velocity.addPosition(first.uptimeMillis, first.position)
+        horizontalDrag(first.id) { change ->
+            velocity.addPosition(change.uptimeMillis, change.position)
+            at = (at + change.positionChange().x * dir / size.width).coerceIn(0f, 1f)
+            change.consume()
+            scope.launch { page.snapTo(at) }
+        }
+        val v = velocity.calculateVelocity().x * dir / size.width
+        scope.launch { page.animateTo(pageAfter(at, v), PageSpring) }
+    }
+}
+
+val PageSpring = spring<Float>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+
+/** Where a drag let go at [at] (0 to 1) comes to rest: on with the fling, at [v] widths a second, else on the nearer page. */
+internal fun pageAfter(at: Float, v: Float): Float = when {
+    v > 0.5f -> 1f
+    v < -0.5f -> 0f
+    else -> if (at < 0.5f) 0f else 1f
 }
 
 /** [total] went [thresholdPx] along ([dx], [dy]) and at least twice as far as across it. */

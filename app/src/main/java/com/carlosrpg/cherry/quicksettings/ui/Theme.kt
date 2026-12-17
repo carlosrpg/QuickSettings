@@ -156,6 +156,8 @@ object Icons {
     const val Check = "M5 12.5l5 5L19 7"
     const val Send = "M4 12L20 4l-5 16-4-6zM11 14L20 4"
     const val Chat = "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
+    const val Bell = "M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10zM10 20a2.2 2.2 0 0 0 4 0"
+    const val Trash = "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5"
     const val ChevronUp = "M6 15l6-6 6 6"
     const val ChevronDown = "M6 9l6 6 6-6"
     const val Sun = "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"

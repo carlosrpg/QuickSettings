@@ -65,7 +65,8 @@ object MessageStore {
         _state.value = null
     }
 
-    private fun read(context: Context, sbn: StatusBarNotification): CarMessage? {
+    /** The conversation [sbn] tells of; null when it is not a message. */
+    internal fun read(context: Context, sbn: StatusBarNotification): CarMessage? {
         val n = sbn.notification
         val extras = n.extras
         val lines = Notification.MessagingStyle.Message.getMessagesFromBundleArray(extras.getParcelableArray(Notification.EXTRA_MESSAGES))

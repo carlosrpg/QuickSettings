@@ -1,5 +1,8 @@
 package com.carlosrpg.cherry.quicksettings.ui
 
+import com.carlosrpg.cherry.quicksettings.notifications.Notices
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
@@ -124,6 +127,7 @@ class DrawerActions(
     val openSettings: () -> Unit,
     /** Package of the app in front (under the drawer); null when unknown (no usage access). Read off the main thread. */
     val foregroundApp: suspend () -> String?,
+    val notices: NoticeActions,
     /** The voice assistant's button: starts listening, or stops it. */
     val assistant: () -> Unit = {},
     /** True while a panel over the drawer (a trip's popup) is open: the drawer's idle timeout waits for it. */
@@ -762,10 +766,27 @@ private fun OpenDrawer(
     val qr = showQr && phoneReady
     // A trip held down on the trips card, shown large over the drawer.
     var bigTrip by remember(shown) { mutableStateOf<Trip?>(null) }
+    // The notifications are a second page beside the cards: a swipe right, or the bell, brings them in from the left.
+    // Mirrored where a swipe right puts the drawer away. 0 = the cards, 1 = the notifications.
+    val page = remember(shown) { Animatable(0f) }
+    val pageDir = if (dx > 0f) -1f else 1f
+    val scope = rememberCoroutineScope()
+    val noticesShown by remember(page) { derivedStateOf { page.value > 0f } }
     Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close).dragPages(page, pageDir, scope)
+            .clip(shape).background(Qs.GlassOpen.copy(alpha = config.openOpacity)).border(1.dp, Qs.Hairline, shape),
+    ) {
+    if (noticesShown) NotificationsPanel(
+        actions.notices, config.messageText, actions.ticks, if (pageDir > 0) Icons.ChevronRight else Icons.ChevronLeft,
+        onBack = { scope.launch { page.animateTo(0f, PageSpring) } }, actions.holdOpen,
+        Modifier.fillMaxSize().graphicsLayer { translationX = (page.value - 1f) * size.width * pageDir }.padding(24.dp),
+    )
     Row(
-        Modifier.fillMaxSize().swipeToClose(dx, dy, swipePx, actions.close)
-            .clip(shape).background(Qs.GlassOpen.copy(alpha = config.openOpacity)).border(1.dp, Qs.Hairline, shape).padding(24.dp),
+        Modifier.fillMaxSize().graphicsLayer {
+            translationX = page.value * size.width * pageDir
+            alpha = 1f - 0.6f * page.value.coerceIn(0f, 1f)
+        }.padding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (driverRight) VolumeSliders(car, actions) else ClimateSliders(car, actions)
@@ -773,6 +794,7 @@ private fun OpenDrawer(
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The label and the buttons share the room left and right of the cluster button equally, which keeps it centred.
                 Row(Modifier.weight(1f), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    BellButton(Notices.state.collectAsState().value.size) { scope.launch { page.animateTo(1f, PageSpring) } }
                     // The voice assistant, left of the title, while it is switched on in the settings: a tap listens (the drawer
                     // gets out of the way); while a request is under way it is the cancel button.
                     val agent by context.app.agent.config.collectAsState()
@@ -857,6 +879,7 @@ private fun OpenDrawer(
             }
         }
         if (driverRight) ClimateSliders(car, actions) else VolumeSliders(car, actions)
+    }
     }
     if (qr) PhoneQr { showQr = false }
     bigTrip?.let {

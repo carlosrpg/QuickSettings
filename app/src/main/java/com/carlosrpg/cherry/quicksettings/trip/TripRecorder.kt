@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.os.Looper
 import android.util.Log
 import com.carlosrpg.cherry.quicksettings.car.CarRepository
+import com.carlosrpg.cherry.quicksettings.notifications.Notices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,6 +95,11 @@ class TripRecorder(
     private suspend fun step(): Long {
         val reading = car.readTrip(System.currentTimeMillis())
         var sweepDue = false
+        if (reading != null) {
+            // The item can read "off" on the move: a car that moves is on.
+            val on = if ((GpsSpeed.atLeast(reading.speedKmh) ?: 0) > 0) true else reading.ignitionOn
+            scope.launch { Notices.ignition(on, reading.timeMs) }
+        }
         if (reading != null && reading.powerModeRaw != lastPowerRaw) {
             store.log("power mode ${lastPowerRaw ?: "-"} -> ${reading.powerModeRaw ?: "-"} (speed ${reading.speedKmh ?: "-"}, gps ${GpsSpeed.fresh() ?: "-"}, odo ${reading.odometerKm ?: "-"}, soc ${reading.soc ?: "-"})")
             lastPowerRaw = reading.powerModeRaw
