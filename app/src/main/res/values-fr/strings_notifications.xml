@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notices">Notifications</string>
+    <string name="notices_waiting">%1$d notifications en attente</string>
+    <string name="notices_back">Retour au volet rapide</string>
+    <string name="notices_clear">Effacer les notifications</string>
+    <string name="notices_none">Tout est à jour</string>
+    <string name="notices_none_hint">Les notifications manquées attendent ici jusqu’à ce que vous les traitiez ou que la voiture redémarre.</string>
+    <string name="notices_no_access">Pas de lien avec les notifications</string>
+    <string name="notices_no_access_hint">Si cela dure, donnez à QuickSettings l’accès aux notifications : ses réglages montrent comment.</string>
+    <string name="notice_less">Afficher moins</string>
+    <string name="notice_more">Afficher plus</string>
+    <string name="notice_open">Ouvrir</string>
+    <string name="notice_now">maintenant</string>
+</resources>

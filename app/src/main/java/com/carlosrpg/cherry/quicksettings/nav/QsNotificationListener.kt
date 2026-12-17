@@ -1,6 +1,7 @@
 package com.carlosrpg.cherry.quicksettings.nav
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import android.widget.TextView
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.messages.MessageStore
 import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
+import com.carlosrpg.cherry.quicksettings.notifications.Notices
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import com.carlosrpg.cherry.quicksettings.util.AppInfo.toBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -214,6 +216,7 @@ class QsNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         instance = this
         DebugLog.add("listener", "listener connected, ${activeNotifications.orEmpty().size} active")
+        reload()
         val navs = activeNotifications.orEmpty().filter(::isNavApp)
         navs.lastOrNull()?.let { NavStore.rememberApp(it.packageName) }
         NavStore.publish(navs.mapNotNull(::route).lastOrNull())
@@ -223,6 +226,7 @@ class QsNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         DebugLog.add(sbn.key, "+ " + describe(sbn))
+        if (!isMinor(sbn)) Notices.posted(this, sbn)
         if (sbn.packageName == WhatsApp.PACKAGE) return MessageStore.posted(this, sbn)
         if (!isNavApp(sbn)) return
         NavStore.rememberApp(sbn.packageName)
@@ -236,6 +240,7 @@ class QsNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         DebugLog.add(sbn.key, "- ${sbn.packageName}")
+        Notices.removed(sbn.key)
         if (sbn.packageName == WhatsApp.PACKAGE) return MessageStore.removed(sbn.key)
         val current = NavStore.state.value ?: return
         if (current.packageName == sbn.packageName && isNavApp(sbn)) NavStore.publish(null)
@@ -243,8 +248,31 @@ class QsNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         instance = null
+        Notices.disconnected()
         DebugLog.add("listener", "listener disconnected")
         NavStore.publish(null)
+    }
+
+    /** Its app asked for no attention at all: Android keeps it out of the status bar too. */
+    private fun isMinor(sbn: StatusBarNotification): Boolean {
+        val ranking = Ranking()
+        return currentRanking?.getRanking(sbn.key, ranking) == true && ranking.importance <= NotificationManager.IMPORTANCE_MIN
+    }
+
+    /** Reads the car's whole list again, in case an event never came; false when the car no longer knows this listener. */
+    fun reload(): Boolean = try {
+        Notices.load(this, activeNotifications.orEmpty().filterNot(::isMinor))
+        true
+    } catch (e: SecurityException) {
+        DebugLog.add("listener", "refused: ${e.message}")
+        Notices.disconnected()
+        false
+    }
+
+    fun dismiss(keys: Set<String>) = try {
+        cancelNotifications(keys.toTypedArray())
+    } catch (e: SecurityException) {
+        DebugLog.add("listener", "not dismissed: ${e.message}")
     }
 
     /** One line per notification currently posted, as the system reports them to this listener. */

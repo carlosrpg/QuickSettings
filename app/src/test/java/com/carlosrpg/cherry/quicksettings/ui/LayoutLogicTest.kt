@@ -122,4 +122,20 @@ class LayoutLogicTest {
         assertThat(youtubeSearchUrl("com.spotify.music", "x")).isNull()
         assertThat(youtubeSearchUrl(null, "x")).isNull()
     }
+
+    @Test
+    fun `a page drag goes on with the fling, else to the nearer page`() {
+        assertThat(pageAfter(0.2f, 2f)).isEqualTo(1f)
+        assertThat(pageAfter(0.8f, -2f)).isEqualTo(0f)
+        assertThat(pageAfter(0.4f, 0f)).isEqualTo(0f)
+        assertThat(pageAfter(0.6f, 0f)).isEqualTo(1f)
+    }
+
+    @Test
+    fun `a swiped notification leaves when far enough or flung, not when flung back`() {
+        assertThat(leaves(-400f, 0f, 900, 700f)).isTrue()
+        assertThat(leaves(100f, 0f, 900, 700f)).isFalse()
+        assertThat(leaves(100f, 900f, 900, 700f)).isTrue()
+        assertThat(leaves(400f, -900f, 900, 700f)).isFalse()
+    }
 }

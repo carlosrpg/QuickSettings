@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notices">Notificaciones</string>
+    <string name="notices_waiting">%1$d notificaciones pendientes</string>
+    <string name="notices_back">Volver al panel rápido</string>
+    <string name="notices_clear">Borrar notificaciones</string>
+    <string name="notices_none">Todo al día</string>
+    <string name="notices_none_hint">Las notificaciones que te pierdas esperan aquí hasta que las atiendas o vuelvas a encender el coche.</string>
+    <string name="notices_no_access">Sin conexión con las notificaciones</string>
+    <string name="notices_no_access_hint">Si sigue así, da a QuickSettings acceso a las notificaciones: sus ajustes muestran cómo.</string>
+    <string name="notice_less">Mostrar menos</string>
+    <string name="notice_more">Mostrar más</string>
+    <string name="notice_open">Abrir</string>
+    <string name="notice_now">ahora</string>
+</resources>
