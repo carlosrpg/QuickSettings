@@ -284,12 +284,10 @@
     <string name="update_failed">Échec de la mise à jour : %1$s</string>
     <string name="update_saved">Installation refusée (%1$s). L’APK a été enregistré dans Download/%2$s : installez-le depuis le gestionnaire de fichiers.</string>
     <string name="waze_title">Waze pour la voiture</string>
-    <string name="waze_not_installed">Non installé</string>
-    <string name="waze_installed">Installé : %1$s</string>
-    <string name="waze_install">Installer Waze %1$s</string>
-    <string name="waze_update">Mettre à jour Waze vers %1$s</string>
-    <string name="waze_current">Waze est à jour.</string>
-    <string name="waze_check">Vérifier Waze</string>
+    <string name="whatsapp_title">WhatsApp pour la voiture</string>
+    <string name="car_app_not_installed">Non installé</string>
+    <string name="car_app_installed">Installé : %1$s</string>
+    <string name="car_app_install">Installer %1$s</string>
     <string name="phones_panel">Téléphones</string>
     <string name="phone_control">Contrôle par téléphone</string>
     <string name="phone_control_hint">Les téléphones que vous associez ici peuvent afficher le volet et l’utiliser sur le Wi-Fi de la voiture : climatisation, énergie, aides à la conduite et multimédia.</string>

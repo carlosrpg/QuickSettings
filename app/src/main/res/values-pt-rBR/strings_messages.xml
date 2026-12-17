@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="messages_panel">Mensagens</string>
-    <string name="messages_needs_app">As mensagens do WhatsApp vêm do app WhatsApp Automotive, que não está instalado.</string>
+    <string name="messages_needs_app">As mensagens do WhatsApp vêm do app WhatsApp Automotive, que não está instalado. Instale-o em Atualização do app.</string>
     <string name="messages_cards">Cartões de mensagem</string>
     <string name="messages_cards_hint">Uma nova mensagem do WhatsApp aparece sobre qualquer app, com botões para ouvir e para responder por voz. Só enquanto o celular da pessoa estiver conectado ao carro.</string>
     <string name="messages_text">Mostrar o texto</string>

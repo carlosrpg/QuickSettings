@@ -9,7 +9,10 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.StringRes
 import com.carlosrpg.cherry.quicksettings.BuildConfig
+import com.carlosrpg.cherry.quicksettings.R
+import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.nav.DebugLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -20,18 +23,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+/** An app of the car installed and updated from here: the latest release of [repo], whose tags are [tagPrefix] and the APK's version name. */
+enum class CarApp(val packageName: String, val repo: String, val tagPrefix: String, @StringRes val title: Int) {
+    WAZE("com.carlosrpg.waze", "carlosrpg/waze-notify-patcher", "waze-", R.string.waze_title),
+    WHATSAPP(WhatsApp.PACKAGE, "carlosrpg/WhatsApp-Automotive", "v", R.string.whatsapp_title),
+}
 
 /**
  * The newest main build, as CI publishes it to GitHub Pages (`latest/`), and its install through
  * a PackageInstaller session: Android shows its own confirm screen, as for a file-manager install.
- * Also the car build of Waze ([WAZE_PACKAGE]), from its repository's latest GitHub release.
+ * Also the car's other apps ([CarApp]), from their repositories' latest GitHub releases.
  */
 object AppUpdater {
     private const val BASE = "https://carlosrpg.github.io/QuickSettings/latest/"
-    private const val WAZE_LATEST = "https://api.github.com/repos/carlosrpg/waze-notify-patcher/releases/latest"
-    const val WAZE_PACKAGE = "com.carlosrpg.waze"
     const val ACTION_RESULT = "com.carlosrpg.cherry.quicksettings.UPDATE_RESULT"
     const val RESULT_PERMISSION = "com.carlosrpg.cherry.quicksettings.permission.UPDATE_RESULT"
     /** The result of an install started by [updateAll]; apart from [ACTION_RESULT], which the settings screen answers. */
@@ -39,9 +48,9 @@ object AppUpdater {
     /** How long the user gets on Android's confirm screen before [updateAll] moves on. */
     private const val CONFIRM_TIMEOUT_MS = 5 * 60_000L
 
-    /** What is out of date: this app's newer version, and the Waze release when Waze is installed at another version. */
-    data class Pending(val app: String? = null, val waze: Release? = null) {
-        val any get() = app != null || waze != null
+    /** What is out of date: this app's newer version, and the releases of the [CarApp]s installed at another version. */
+    data class Pending(val app: String? = null, val others: Map<CarApp, Release> = emptyMap()) {
+        val any get() = app != null || others.isNotEmpty()
     }
 
     private val _pending = MutableStateFlow(Pending())
@@ -52,22 +61,25 @@ object AppUpdater {
     /** The download of the [updateAll] in progress, 0 to 1; null when none runs. */
     val progress: StateFlow<Float?> = _progress.asStateFlow()
 
-    /** Waze counts only when installed, and then at any other version than the latest release (as the settings panel). */
-    fun pendingOf(appLatest: String, appCurrent: String, wazeInstalled: String?, wazeLatest: Release?) = Pending(
-        app = appLatest.takeIf { isNewer(it, appCurrent) },
-        waze = wazeLatest.takeIf { wazeInstalled != null && wazeInstalled != it?.version },
+    /**
+     * [before] brought up to date with one round of lookups. A car app counts only when installed, and then at any
+     * other version than the latest release. What could not be looked up (a null version) keeps what was known.
+     */
+    fun pendingOf(before: Pending, appLatest: String?, appCurrent: String, installed: Map<CarApp, String>, latest: Map<CarApp, Release>) = Pending(
+        app = if (appLatest == null) before.app else appLatest.takeIf { isNewer(it, appCurrent) },
+        others = installed.mapNotNull { (app, version) -> (latest[app] ?: before.others[app])?.takeIf { it.version != version }?.let { app to it } }.toMap(),
     )
 
-    /** Looks both versions up and sets [pending]. False when a lookup failed (no network); [pending] then keeps its value. */
-    suspend fun refresh(context: Context): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val waze = installedVersion(context, WAZE_PACKAGE)
-            _pending.value = pendingOf(latestVersion(), BuildConfig.VERSION_NAME, waze, waze?.let { latestWaze() })
-        }.onFailure { DebugLog.add("update", "check failed: $it") }.isSuccess
+    /** Looks every version up and sets [pending]. Each lookup stands alone: one that fails does not hide what another found. */
+    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+        fun <T> look(what: String, lookup: () -> T): T? = runCatching(lookup).onFailure { DebugLog.add("update $what", "check failed: $it") }.getOrNull()
+        val installed = CarApp.entries.mapNotNull { app -> installedVersion(context, app.packageName)?.let { app to it } }.toMap()
+        val latest = installed.keys.mapNotNull { app -> look(app.name) { latest(app) }?.let { app to it } }.toMap()
+        _pending.value = pendingOf(_pending.value, look("app") { latestVersion() }, BuildConfig.VERSION_NAME, installed, latest)
     }
 
     /**
-     * Installs what [pending] lists, Waze first: this app's own install ends the process. Each
+     * Installs what [pending] lists, this app last: its own install ends the process. Each
      * install shows Android's confirm screen; a failed or refused one does not stop the next.
      */
     suspend fun updateAll(context: Context) {
@@ -75,7 +87,7 @@ object AppUpdater {
         val todo = _pending.value
         _progress.value = 0f
         try {
-            todo.waze?.let { release -> installAndWait(context, WAZE_PACKAGE) { downloadWaze(context, release) { _progress.value = it } } }
+            todo.others.forEach { (app, release) -> installAndWait(context, app.packageName) { download(context, app, release) { _progress.value = it } } }
             if (todo.app != null) installAndWait(context, context.packageName) { download(context) { _progress.value = it } }
         } finally {
             _progress.value = null
@@ -114,20 +126,36 @@ object AppUpdater {
     }
 
     /** The published version name. Blocking: call off the main thread. */
-    fun latestVersion(): String = JSONObject(read(BASE + "version.json")).getString("version")
+    // The address is new each time: the site's cache would give a ten minutes old answer.
+    fun latestVersion(): String = JSONObject(read(BASE + "version.json?t=" + System.currentTimeMillis())).getString("version")
 
-    /** A Waze release: its full version (the APK's versionName, `<Waze version>-build<N>`) and the APK's address. */
+    /** A car app's release: its version (the APK's versionName) and the APK's address. */
     data class Release(val version: String, val apkUrl: String)
 
-    /** The latest Waze release. Blocking: call off the main thread. */
-    fun latestWaze(): Release = parseWazeRelease(read(WAZE_LATEST))
+    /** The last release seen of each app, by its tag. */
+    private val known = ConcurrentHashMap<CarApp, Pair<String, Release>>()
 
-    /** A GitHub "latest release" response: the tag is `waze-<full version>`, the APK its one `.apk` asset. */
-    fun parseWazeRelease(json: String): Release {
+    /**
+     * The latest release of [app]. Blocking: call off the main thread. The release page's address names the tag, and
+     * asking for it is free; GitHub's API, 60 requests an hour for everyone behind the same address (a mobile
+     * network's, say), is asked only about a tag not seen before.
+     */
+    fun latest(app: CarApp): Release {
+        val page = connect("https://github.com/${app.repo}/releases/latest").apply { instanceFollowRedirects = false; requestMethod = "HEAD" }
+        val tag = tagOf(page.getHeaderField("Location")) ?: throw IOException("no release (HTTP ${page.responseCode})")
+        known[app]?.takeIf { it.first == tag }?.let { return it.second }
+        return parseRelease(app, read("https://api.github.com/repos/${app.repo}/releases/tags/$tag")).also { known[app] = tag to it }
+    }
+
+    /** The tag a "latest release" address leads to, ".../releases/tag/<tag>"; null for any other address. */
+    fun tagOf(location: String?): String? = location?.substringAfter("/releases/tag/", "")?.ifEmpty { null }
+
+    /** A GitHub release response: the tag is the app's prefix and the version, the APK its one `.apk` asset. */
+    fun parseRelease(app: CarApp, json: String): Release {
         val release = JSONObject(json)
         val assets = release.getJSONArray("assets")
         val apk = (0 until assets.length()).map(assets::getJSONObject).first { it.getString("name").endsWith(".apk") }
-        return Release(release.getString("tag_name").removePrefix("waze-"), apk.getString("browser_download_url"))
+        return Release(release.getString("tag_name").removePrefix(app.tagPrefix), apk.getString("browser_download_url"))
     }
 
     /** The installed version name of [packageName]; null when it is not installed. */
@@ -150,11 +178,13 @@ object AppUpdater {
     fun download(context: Context, onProgress: (Float) -> Unit = {}): File =
         download(context, BASE + "QuickSettings.apk", "QuickSettings-update.apk", onProgress)
 
-    /** Downloads the Waze APK of [release] to the cache; [onProgress] gets 0 to 1. Blocking. */
-    fun downloadWaze(context: Context, release: Release, onProgress: (Float) -> Unit = {}): File =
-        download(context, release.apkUrl, "Waze-${release.version}.apk", onProgress)
+    /** Downloads the APK of [app]'s [release] to the cache; [onProgress] gets 0 to 1. Blocking. */
+    fun download(context: Context, app: CarApp, release: Release, onProgress: (Float) -> Unit = {}): File =
+        download(context, release.apkUrl, "${app.name.lowercase()}-${release.version}.apk", onProgress)
 
     private fun download(context: Context, url: String, name: String, onProgress: (Float) -> Unit): File {
+        // The ones before are done with: over a hundred megabytes each.
+        context.cacheDir.listFiles { f -> f.extension == "apk" }?.forEach(File::delete)
         val file = File(context.cacheDir, name)
         val connection = connect(url)
         val total = connection.contentLengthLong // -1 when the server sends no length: no progress then

@@ -97,9 +97,13 @@ class QuickSettingsApp : Application() {
         // notification listener after the process was killed, an app update) also brings the
         // drawer back. No-op until the overlay permission is granted.
         OverlayService.start(this)
-        // The update mark: looked up now and every few hours, and sooner again after a failed lookup
-        // (the car's Wi-Fi comes up well after the app).
-        scope.launch { while (true) delay(if (AppUpdater.refresh(this@QuickSettingsApp)) UPDATE_CHECK_MS else UPDATE_RETRY_MS) }
+        // The update mark. Every two minutes: the wait stands still while the car sleeps, so a long one never ends.
+        scope.launch {
+            while (true) {
+                AppUpdater.refresh(this@QuickSettingsApp)
+                delay(UPDATE_CHECK_MS)
+            }
+        }
         // A force-stop takes the app's accessibility services (automation, tap pass-through) off
         // the list. Give the system time to bind them as usual (boot, an ordinary start) before
         // forcing a rebind, which would otherwise cut off a service that was just connecting and
@@ -114,5 +118,4 @@ val android.content.Context.app: QuickSettingsApp
 /** How long the system gets to bind the automation service itself after the app starts. */
 private const val SERVICE_BIND_GRACE_MS = 5_000L
 
-private const val UPDATE_CHECK_MS = 6 * 60 * 60_000L
-private const val UPDATE_RETRY_MS = 10 * 60_000L
+private const val UPDATE_CHECK_MS = 2 * 60_000L

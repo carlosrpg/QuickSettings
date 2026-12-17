@@ -808,7 +808,7 @@ private fun OpenDrawer(
                     // Blue while the car's Wi-Fi is joined to a network, grey otherwise; re-read every beat.
                     val wifi by produceState(false, tick) { value = withContext(Dispatchers.IO) { actions.wifiConnected() } }
                     GlassButton(Icons.Wifi, stringResource(R.string.auto_wifi_now), actions::openWifi, tint = if (wifi) Qs.Route else Qs.Dim)
-                    // Only while an update is out: installs Waze, then this app. The ring is the download.
+                    // Only while an update is out: installs the car's other apps, then this one. The ring is the download.
                     val pending by AppUpdater.pending.collectAsState()
                     val progress by AppUpdater.progress.collectAsState()
                     if (pending.any || progress != null) {
