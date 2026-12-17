@@ -1,0 +1,88 @@
+package com.carlosrpg.cherry.quicksettings.messages
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Context
+import android.graphics.Bitmap
+import android.service.notification.StatusBarNotification
+import com.carlosrpg.cherry.quicksettings.util.AppInfo.toBitmap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** One line of a conversation: who wrote it and what. */
+data class MessageLine(val sender: String, val text: String)
+
+/**
+ * A conversation with unread messages, as its notification tells it.
+ *
+ * @property chat WhatsApp's id of it, what an answer is sent to; null when the notification came without one.
+ * @property title the person, or the group.
+ * @property lines the unread messages, oldest first.
+ */
+data class CarMessage(
+    val key: String,
+    val chat: String?,
+    val title: String,
+    val group: Boolean,
+    val lines: List<MessageLine>,
+    val time: Long,
+    val picture: Bitmap?,
+    val open: PendingIntent?,
+)
+
+/** What is said of [message] aloud: each sender once, then their messages. */
+internal fun spoken(message: CarMessage, says: (who: String, text: String) -> String, inGroup: (who: String, group: String) -> String): String {
+    val parts = mutableListOf<Pair<String, String>>()
+    for (line in message.lines) {
+        val last = parts.lastOrNull()
+        if (last?.first == line.sender) parts[parts.lastIndex] = last.first to "${last.second}. ${line.text}" else parts += line.sender to line.text
+    }
+    return parts.mapIndexed { i, (who, text) -> says(if (message.group && i == 0) inGroup(who, message.title) else who, text) }.joinToString(". ")
+}
+
+/** The message card's content: the conversation that wrote last, until it is read, answered, dismissed or locked away. */
+object MessageStore {
+    private val _state = MutableStateFlow<CarMessage?>(null)
+    val state: StateFlow<CarMessage?> = _state.asStateFlow()
+
+    /** The newest message announced per conversation: the same notification posted again (its picture arrived) is not news. */
+    private val announced = HashMap<String, Pair<Long, Int>>()
+
+    fun posted(context: Context, sbn: StatusBarNotification) {
+        val message = read(context, sbn) ?: return
+        val news = message.time to message.lines.size
+        if (announced.put(message.key, news) != news || _state.value?.key == message.key) _state.value = message
+    }
+
+    /** Read on the phone, answered, or its owner's phone has left the car. */
+    fun removed(key: String) {
+        announced.remove(key)
+        if (_state.value?.key == key) _state.value = null
+    }
+
+    fun dismiss() {
+        _state.value = null
+    }
+
+    private fun read(context: Context, sbn: StatusBarNotification): CarMessage? {
+        val n = sbn.notification
+        val extras = n.extras
+        val lines = Notification.MessagingStyle.Message.getMessagesFromBundleArray(extras.getParcelableArray(Notification.EXTRA_MESSAGES))
+        val last = lines.lastOrNull() ?: return null
+        val sender = { m: Notification.MessagingStyle.Message -> m.senderPerson?.name?.toString().orEmpty() }
+        val group = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+        return CarMessage(
+            key = sbn.key,
+            chat = extras.getString("${WhatsApp.PACKAGE}.CHAT")?.ifEmpty { null },
+            title = group ?: sender(last),
+            group = group != null,
+            lines = lines.map { MessageLine(sender(it), it.text?.toString().orEmpty()) },
+            time = last.timestamp,
+            picture = n.getLargeIcon()?.loadDrawable(context)?.toBitmap(PICTURE_PX),
+            open = n.contentIntent,
+        )
+    }
+
+    private const val PICTURE_PX = 192
+}

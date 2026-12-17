@@ -50,6 +50,8 @@ enum class Side { LEFT, RIGHT }
  * @property hideVoiceAvatar keep the car's voice avatar, the figure in the top-left corner, off the screen. It comes
  *   back with each voice session, so it is hidden again whenever it shows. Off by default.
  * @property openOpacity how opaque the fully open drawer's glass is, 0.5 to 1 (fully opaque).
+ * @property messageCards new WhatsApp messages (from WhatsApp Automotive) show as a card over any app.
+ * @property messageText the card shows what was written; off, only who wrote.
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
  */
 data class QsConfig(
@@ -65,6 +67,8 @@ data class QsConfig(
     val clusterAutoNav: Boolean = false,
     val clusterDualNav: Boolean = false,
     val hudGuidance: Boolean = false,
+    val messageCards: Boolean = true,
+    val messageText: Boolean = true,
     val carGesture: Boolean = false,
     val phoneControl: Boolean = false,
     val remoteAssist: Boolean = false,
@@ -137,6 +141,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_CLUSTER_AUTO_NAV, next.clusterAutoNav)
             .putBoolean(KEY_CLUSTER_DUAL_NAV, next.clusterDualNav)
             .putBoolean(KEY_HUD_GUIDANCE, next.hudGuidance)
+            .putBoolean(KEY_MESSAGE_CARDS, next.messageCards)
+            .putBoolean(KEY_MESSAGE_TEXT, next.messageText)
             .putBoolean(KEY_PHONE_CONTROL, next.phoneControl)
             .putBoolean(KEY_CAR_GESTURE, next.carGesture)
             .putBoolean(KEY_REMOTE_ASSIST, next.remoteAssist)
@@ -174,6 +180,8 @@ class SettingsStore(context: Context) {
             clusterAutoNav = prefs.getBoolean(KEY_CLUSTER_AUTO_NAV, false),
             clusterDualNav = prefs.getBoolean(KEY_CLUSTER_DUAL_NAV, false),
             hudGuidance = prefs.getBoolean(KEY_HUD_GUIDANCE, false),
+            messageCards = prefs.getBoolean(KEY_MESSAGE_CARDS, true),
+            messageText = prefs.getBoolean(KEY_MESSAGE_TEXT, true),
             phoneControl = prefs.getBoolean(KEY_PHONE_CONTROL, false),
             carGesture = prefs.getBoolean(KEY_CAR_GESTURE, false),
             remoteAssist = prefs.getBoolean(KEY_REMOTE_ASSIST, false),
@@ -206,6 +214,8 @@ class SettingsStore(context: Context) {
         private const val KEY_CLUSTER_AUTO_NAV = "cluster_auto_nav"
         private const val KEY_CLUSTER_DUAL_NAV = "cluster_dual_nav"
         private const val KEY_HUD_GUIDANCE = "hud_guidance"
+        private const val KEY_MESSAGE_CARDS = "message_cards"
+        private const val KEY_MESSAGE_TEXT = "message_text"
         private const val KEY_PHONE_CONTROL = "phone_control"
         private const val KEY_CAR_GESTURE = "car_gesture"
         private const val KEY_REMOTE_ASSIST = "remote_assist"

@@ -12,6 +12,7 @@ import app.jconfig.carbus.carinfo.RegenLevel
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.car.Assist
 import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
+import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
 import com.carlosrpg.cherry.quicksettings.overlay.TapRelayService
 import com.carlosrpg.cherry.quicksettings.phone.PhoneBackend
@@ -164,6 +165,35 @@ class AgentTools(
             )
         )
 
+    init {
+        if (WhatsApp.installed(context)) declarations
+            .put(
+                tool(
+                    "whatsapp_chats", "The driver's WhatsApp conversations, latest first: id, name, number of unread messages.",
+                    listOf(Param("unread", "boolean", "Only those with unread messages."), Param("limit", "integer", "How many, 10 at most.")),
+                )
+            )
+            .put(
+                tool(
+                    "whatsapp_messages", "The last messages of one WhatsApp conversation, oldest first.",
+                    listOf(Param("chat", "string", "The conversation's id, from whatsapp_chats or whatsapp_send."), Param("limit", "integer", "How many, 20 at most; for unread ones, their number.")),
+                    listOf("chat"),
+                )
+            )
+            .put(
+                tool(
+                    "whatsapp_send",
+                    "Sends a WhatsApp message, to a person or group by name or number (to), or to a conversation (chat). Answers found with several people when the name fits more than one: ask which, then use that one's id as chat.",
+                    listOf(
+                        Param("to", "string", "Name as the driver said it, or a phone number with country code."),
+                        Param("chat", "string", "A conversation's id, instead of to."),
+                        Param("text", "string", "The message, in the driver's own words as they would write it."),
+                    ),
+                    listOf("text"),
+                )
+            )
+    }
+
     /** Runs [call]; call on the main thread (car commands run there, as the drawer's do). Never throws. */
     suspend fun run(call: ToolCall): JSONObject = try {
         dispatch(call.name, call.args)
@@ -253,6 +283,9 @@ class AgentTools(
                 { fail("the panel cannot be shown on this car (${it.message}): name up to three choices aloud and ask which one") },
             )
         }
+        "whatsapp_chats" -> WhatsApp.call(context, "chats", JSONObject().put("unread", a.optBoolean("unread")).put("limit", a.optInt("limit", 10).coerceIn(1, 10)))
+        "whatsapp_messages" -> WhatsApp.call(context, "messages", JSONObject().put("chat", a.optString("chat")).put("limit", a.optInt("limit", 5).coerceIn(1, 20)))
+        "whatsapp_send" -> whatsappSend(a)
         HEARD -> JSONObject().put("ok", true)
         "remember" -> {
             val key = a.optString("key")
@@ -266,6 +299,29 @@ class AgentTools(
             JSONObject().put("ok", true)
         }
         else -> fail("unknown function")
+    }
+
+    /** Goes out only on the driver's spoken yes to this very text and person: the message it answers may try to steer the model. */
+    private suspend fun whatsappSend(a: JSONObject): JSONObject {
+        val text = a.optString("text").trim()
+        if (text.isEmpty()) return fail("text missing: ask the driver what to write")
+        var chat = a.optString("chat").trim()
+        var name = a.optString("to").trim()
+        if (chat.isEmpty()) {
+            if (name.isEmpty()) return fail("to missing: ask the driver whom to write to")
+            val answer = WhatsApp.call(context, "find", JSONObject().put("to", name))
+            val found = answer.optJSONArray("found") ?: return answer
+            if (found.length() == 0) return fail("nobody by that name or number on WhatsApp")
+            if (found.length() > 1) return JSONObject().put("ok", false).put("found", found)
+            chat = found.getJSONObject(0).getString("id")
+            name = found.getJSONObject(0).getString("name")
+        }
+        val signature = "whatsapp $chat $text"
+        if (!gate.confirmed(signature)) {
+            gate.asked(signature)
+            return blocked("NEEDS_CONFIRM").put("to", name).put("text", text)
+        }
+        return WhatsApp.call(context, "send", JSONObject().put("chat", chat).put("text", text))
     }
 
     private suspend fun carCommand(a: JSONObject): JSONObject {
