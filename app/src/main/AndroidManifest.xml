@@ -112,6 +112,13 @@
                 android:resource="@xml/tap_relay" />
         </service>
 
+        <!-- Dictation for WhatsApp Automotive. The provider itself refuses any app signed with another key. -->
+        <provider
+            android:name=".messages.VoiceProvider"
+            android:authorities="com.carlosrpg.cherry.quicksettings.voice"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <receiver
             android:name=".overlay.BootReceiver"
             android:exported="true">

@@ -17,10 +17,10 @@ class GeminiException(val status: Int, message: String) : IOException(message) {
 /** The generateContent REST call, with function calling. Blocking: call off the main thread. */
 object Gemini {
     /** [thinking]: how much the model may reason before answering ([thinkingFor]); null leaves it at the model's default. */
-    fun requestBody(system: String, contents: JSONArray, tools: JSONArray, thinking: String? = null): JSONObject = JSONObject()
+    fun requestBody(system: String, contents: JSONArray, tools: JSONArray?, thinking: String? = null): JSONObject = JSONObject()
         .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         .put("contents", contents)
-        .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
+        .apply { if (tools != null) put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools))) }
         .apply { if (thinking != null) put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", thinking))) }
 
     /**

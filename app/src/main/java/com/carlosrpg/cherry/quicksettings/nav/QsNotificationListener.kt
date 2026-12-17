@@ -14,11 +14,14 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.messages.MessageStore
+import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import com.carlosrpg.cherry.quicksettings.util.AppInfo.toBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** What the navigation app is currently announcing. */
 data class NavState(
@@ -214,10 +217,13 @@ class QsNotificationListener : NotificationListenerService() {
         val navs = activeNotifications.orEmpty().filter(::isNavApp)
         navs.lastOrNull()?.let { NavStore.rememberApp(it.packageName) }
         NavStore.publish(navs.mapNotNull(::route).lastOrNull())
+        // Asking it anything starts it: WhatsApp Automotive is back with this app, should its process have been killed.
+        if (WhatsApp.installed(this)) app.scope.launch { WhatsApp.call(this@QsNotificationListener, "status") }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         DebugLog.add(sbn.key, "+ " + describe(sbn))
+        if (sbn.packageName == WhatsApp.PACKAGE) return MessageStore.posted(this, sbn)
         if (!isNavApp(sbn)) return
         NavStore.rememberApp(sbn.packageName)
         val route = route(sbn)
@@ -230,6 +236,7 @@ class QsNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         DebugLog.add(sbn.key, "- ${sbn.packageName}")
+        if (sbn.packageName == WhatsApp.PACKAGE) return MessageStore.removed(sbn.key)
         val current = NavStore.state.value ?: return
         if (current.packageName == sbn.packageName && isNavApp(sbn)) NavStore.publish(null)
     }
@@ -249,7 +256,8 @@ class QsNotificationListener : NotificationListenerService() {
 
     private fun describe(sbn: StatusBarNotification): String {
         val n = sbn.notification
-        fun short(key: String) = n.extras.getCharSequence(key)?.toString()?.take(DEBUG_TEXT_CHARS)
+        // The debug log is open to anyone in the car; a message is only for the one it was sent to.
+        fun short(key: String) = if (n.category == Notification.CATEGORY_MESSAGE) "(private)" else n.extras.getCharSequence(key)?.toString()?.take(DEBUG_TEXT_CHARS)
         @Suppress("DEPRECATION")
         val ownLayout = n.contentView != null || n.bigContentView != null || n.headsUpContentView != null
         return "${sbn.packageName} cat=${n.category} ongoing=${sbn.isOngoing} icon=${n.getLargeIcon() != null} " +

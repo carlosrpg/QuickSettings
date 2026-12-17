@@ -1,0 +1,18 @@
+# Messages
+
+New WhatsApp messages show as a card over any app, as on Android Auto: who wrote, what, and three buttons. They come
+from [WhatsApp Automotive](https://github.com/carlosrpg/WhatsApp-Automotive), which must be installed and signed with
+the same key. That app decides who may see a message: only while the phone of the person it is for is connected to the
+car by Bluetooth. When the phone leaves, the notification goes and the card with it.
+
+- **Read aloud** uses the car's own voice; nothing of the message is sent anywhere.
+- **Reply** starts the assistant, which asks what to answer, reads it back and sends it only after a spoken yes. The
+  message goes to Gemini for this. Without a Gemini key the answer is dictated and sent with a tap.
+- **Mark as read** does so in WhatsApp too. A tap on the message opens the chat.
+
+The card goes after 15 seconds. It does not show over CarPlay or Android Auto, where the phone announces the same
+message. **Settings › Messages** turns the cards, or the text on them, off. The debug log never holds message text.
+
+The assistant has `whatsapp_chats`, `whatsapp_messages` and `whatsapp_send`; sending passes the same confirm gate as
+switching off a safety function. `messages/VoiceProvider` gives WhatsApp Automotive one sentence of dictation, since the
+assistant holds the microphone on this car.

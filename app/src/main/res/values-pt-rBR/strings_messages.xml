@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="messages_panel">Mensagens</string>
+    <string name="messages_needs_app">As mensagens do WhatsApp vêm do app WhatsApp Automotive, que não está instalado.</string>
+    <string name="messages_cards">Cartões de mensagem</string>
+    <string name="messages_cards_hint">Uma nova mensagem do WhatsApp aparece sobre qualquer app, com botões para ouvir e para responder por voz. Só enquanto o celular da pessoa estiver conectado ao carro.</string>
+    <string name="messages_text">Mostrar o texto</string>
+    <string name="messages_text_hint">Desligado: o cartão só diz quem escreveu; a mensagem ainda pode ser lida em voz alta.</string>
+    <string name="message_open">Abrir a conversa</string>
+    <string name="message_new">Nova mensagem</string>
+    <string name="message_new_many">%1$d novas mensagens</string>
+    <string name="message_more">e mais %1$d</string>
+    <string name="message_dismiss">Dispensar</string>
+    <string name="message_read">Ouvir</string>
+    <string name="message_stop">Parar</string>
+    <string name="message_reply">Responder</string>
+    <string name="message_failed">Não enviada. De novo?</string>
+    <string name="message_mark_read">Marcar como lida</string>
+    <string name="message_again">Falar de novo</string>
+    <string name="message_send">Enviar</string>
+    <string name="message_sending">Enviando…</string>
+    <string name="message_sent">Enviada</string>
+    <string name="message_says">%1$s diz: %2$s</string>
+    <string name="message_in_group">%1$s, em %2$s,</string>
+</resources>
