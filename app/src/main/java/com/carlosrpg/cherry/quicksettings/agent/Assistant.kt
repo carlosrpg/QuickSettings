@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -145,6 +146,47 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     /** Reads a message aloud on the car itself: nothing of it is sent anywhere. Ends early when anything else starts. */
     suspend fun readAloud(text: String) {
         alone { speak(text) }
+    }
+
+    /**
+     * Asks [question] aloud and listens a few seconds for the answer: true only for a yes ([yes] heard and none of
+     * [no]); silence, anything unclear, or something else starting is a no. Nothing acts on what was said.
+     */
+    suspend fun confirm(question: String, yes: List<String>, no: List<String>): Boolean = alone {
+        try {
+            OverlayService.start(context)
+            say(question)
+            Chime.play(voiceUsage())
+            val words = listen()?.let { transcribe(it) }
+            // Never the words: the question may quote a message, the answer a reply.
+            (words != null && heardYes(words, yes, no)).also { Log.i(TAG, "asked a question: ${if (words == null) "no answer" else if (it) "yes" else "not a yes"}") }
+        } finally {
+            _state.value = AgentState()
+        }
+    } == true
+
+    /** Plays a recording (a voice message) on the car, music paused meanwhile. Ends early when anything else starts. */
+    suspend fun play(file: java.io.File) {
+        alone {
+            val usage = voiceUsage()
+            val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            val player = MediaPlayer()
+            try {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    player.setAudioAttributes(attributes(usage))
+                    player.setOnCompletionListener { if (cont.isActive) cont.resume(Unit) }
+                    player.setOnErrorListener { _, what, _ -> Log.w(TAG, "voice message not played: $what"); if (cont.isActive) cont.resume(Unit); true }
+                    player.setDataSource(file.path)
+                    player.prepare()
+                    player.start()
+                }
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "voice message not played", e)
+            } finally {
+                player.release()
+                audio.abandonAudioFocusRequest(focus)
+            }
+        }
     }
 
     /**
@@ -727,4 +769,13 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         /** Why the wake phrase would not be heard or answered now; null when it would be, or when it is switched off. */
         val notReady: StateFlow<NotReady?> = _notReady.asStateFlow()
     }
+}
+
+/** [heard] is a yes: one of the [yes] words or phrases in it, and none of the [no] ones (a no wins, as nothing is sent on a doubt). */
+internal fun heardYes(heard: String, yes: List<String>, no: List<String>): Boolean {
+    fun words(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+    val said = words(heard)
+    fun has(phrase: String) = words(phrase).let { p -> p.isNotEmpty() && said.windowed(p.size).any { it == p } }
+    return no.none(::has) && yes.any(::has)
 }

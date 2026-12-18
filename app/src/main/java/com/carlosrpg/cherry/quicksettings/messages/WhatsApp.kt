@@ -19,7 +19,7 @@ object WhatsApp {
 
     fun installed(context: Context) = context.packageManager.resolveContentProvider(AUTHORITY, 0) != null
 
-    /** One of its methods (status, chats, messages, find, send, read; see its AssistantProvider). {ok, error} at the least. */
+    /** One of its methods (status, chats, messages, find, send, read, voice; see its AssistantProvider). {ok, error} at the least. */
     suspend fun call(context: Context, method: String, args: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         try {
             val answer = context.contentResolver.call(Uri.parse("content://$AUTHORITY"), method, args.toString(), null)?.getString("json")

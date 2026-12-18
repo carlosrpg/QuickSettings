@@ -22,4 +22,12 @@
     <string name="message_sent">Enviado</string>
     <string name="message_says">%1$s dice: %2$s</string>
     <string name="message_in_group">%1$s, en %2$s,</string>
+    <string name="messages_announce">El asistente anuncia los mensajes</string>
+    <string name="messages_announce_hint">El asistente dice quién escribió un mensaje nuevo y pregunta si debe leerlo (un mensaje de voz se reproduce), y luego si quieres responder. Responde sí o no en voz alta.</string>
+    <string name="announce_ask">Tienes un mensaje de %1$s. ¿Quieres que lo lea?</string>
+    <string name="announce_ask_voice">Tienes un mensaje de voz de %1$s. ¿Quieres que lo reproduzca?</string>
+    <string name="announce_reply">¿Quieres responder?</string>
+    <string name="announce_send">¿Enviar: %1$s?</string>
+    <string name="announce_yes">sí,si,claro,vale,dale,lee,léelo,reproduce,responder,responde,envía,ok,yes</string>
+    <string name="announce_no">no,ahora no,después,luego</string>
 </resources>

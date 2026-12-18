@@ -690,6 +690,7 @@ class SettingsActivity : ComponentActivity() {
         }
         SwitchRow(R.string.messages_cards, R.string.messages_cards_hint, config.messageCards) { app.settings.update { it.copy(messageCards = !it.messageCards) } }
         if (config.messageCards) SwitchRow(R.string.messages_text, R.string.messages_text_hint, config.messageText) { app.settings.update { it.copy(messageText = !it.messageText) } }
+        SwitchRow(R.string.messages_announce, R.string.messages_announce_hint, config.messageAnnounce) { app.settings.update { it.copy(messageAnnounce = !it.messageAnnounce) } }
     }
 
     /**
