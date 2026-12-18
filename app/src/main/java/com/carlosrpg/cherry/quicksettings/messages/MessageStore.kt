@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** One line of a conversation: who wrote it and what. */
-data class MessageLine(val sender: String, val text: String)
+/** One line of a conversation: who wrote it and what; [voice] is WhatsApp's id of it when it is a voice message. */
+data class MessageLine(val sender: String, val text: String, val voice: String? = null)
 
 /**
  * A conversation with unread messages, as its notification tells it.
@@ -78,7 +78,10 @@ object MessageStore {
             chat = extras.getString("${WhatsApp.PACKAGE}.CHAT")?.ifEmpty { null },
             title = group ?: sender(last),
             group = group != null,
-            lines = lines.map { MessageLine(sender(it), it.text?.toString().orEmpty()) },
+            lines = lines.map { m ->
+                val voice = m.extras.getString("${WhatsApp.PACKAGE}.ID")?.takeIf { m.extras.getString("${WhatsApp.PACKAGE}.TYPE") in VOICE_TYPES }
+                MessageLine(sender(m), m.text?.toString().orEmpty(), voice)
+            },
             time = last.timestamp,
             picture = n.getLargeIcon()?.loadDrawable(context)?.toBitmap(PICTURE_PX),
             open = n.contentIntent,
@@ -86,4 +89,5 @@ object MessageStore {
     }
 
     private const val PICTURE_PX = 192
+    private val VOICE_TYPES = setOf("ptt", "audio")
 }

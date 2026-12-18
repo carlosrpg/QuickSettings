@@ -65,6 +65,7 @@ import com.carlosrpg.cherry.quicksettings.ui.DrawerMode
 import com.carlosrpg.cherry.quicksettings.ui.DrawerRoot
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
 import com.carlosrpg.cherry.quicksettings.messages.CarMessage
+import com.carlosrpg.cherry.quicksettings.messages.MessageLine
 import com.carlosrpg.cherry.quicksettings.messages.MessageStore
 import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.messages.spoken
@@ -237,11 +238,17 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         lifecycleScope.launch {
             // A new message: its card, for a while, or until it is read, answered or its owner's phone has left.
             var shown: String? = null
+            var announced: Pair<String, Long>? = null
             MessageStore.state.collectLatest { message ->
                 if (message?.key != shown) endCardJob()
                 shown = message?.key
                 updateMessageCard()
                 if (message == null) return@collectLatest
+                // The same message posted again (its picture came) is not news.
+                if (config.messageAnnounce && message.key to message.time != announced) {
+                    announced = message.key to message.time
+                    announce()
+                }
                 // While the driver is busy with it, it stays.
                 snapshotFlow { cardStep }.collectLatest { step ->
                     when (step) {
@@ -800,6 +807,61 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         if (cardStep == CardStep.Reading || cardStep == CardStep.Listening) assistant.cancel()
         cardJob?.cancel()
         cardStep = CardStep.Shown
+    }
+
+    /**
+     * The assistant tells who wrote and asks to read it (a voice message is played), then offers to answer: all by
+     * voice, a yes heard each time. Runs as the card's job, so the card stays meanwhile and its Stop ends it. Not while
+     * the driver is talking to the assistant.
+     */
+    private fun announce() {
+        if (Assistant.state.value.phase != AgentPhase.IDLE || !assistant.canListen()) return
+        card { message ->
+            val yes = getString(R.string.announce_yes).split(',')
+            val no = getString(R.string.announce_no).split(',')
+            val voiceOnly = message.lines.all { it.voice != null }
+            cardStep = CardStep.Reading
+            if (!assistant.confirm(getString(if (voiceOnly) R.string.announce_ask_voice else R.string.announce_ask, message.title), yes, no)) {
+                cardStep = CardStep.Shown
+                return@card
+            }
+            // In order: written lines read together, each voice message played where it came.
+            var text = mutableListOf<MessageLine>()
+            for (line in message.lines + MessageLine("", "", "")) {
+                if (line.voice == null) { text += line; continue }
+                if (text.isNotEmpty()) readAloud(message.copy(lines = text))
+                text = mutableListOf()
+                if (line.voice.isNotEmpty() && !playVoice(message.chat, line.voice)) readAloud(message.copy(lines = listOf(line)))
+            }
+            if (message.chat == null || !assistant.confirm(getString(R.string.announce_reply), yes, no)) {
+                cardStep = CardStep.Shown
+                return@card
+            }
+            if (assistant.canConverse) {
+                // The card closes on its own: as the card's step, the reading would end the conversation with it.
+                cardStep = CardStep.Shown
+                converse(message)
+                return@card MessageStore.dismiss()
+            }
+            cardStep = CardStep.Listening
+            val words = assistant.dictate() ?: return@card run { cardStep = CardStep.Shown }
+            // Read back and sent only on a yes; otherwise it waits on the card for a tap on Send.
+            cardStep = CardStep.Draft(words)
+            if (!assistant.confirm(getString(R.string.announce_send, words), yes, no)) return@card
+            cardStep = CardStep.Sending
+            cardStep = if (sendWhatsApp(message.chat, words)) CardStep.Sent else CardStep.Failed
+        }
+    }
+
+    /** Plays a voice message, fetched from WhatsApp Automotive; false when it could not be had. */
+    private suspend fun playVoice(chat: String?, id: String): Boolean {
+        val answer = WhatsApp.call(this, "voice", JSONObject().put("chat", chat).put("message", id))
+        val audio = answer.optString("audio").takeIf { answer.optBoolean("ok") && it.isNotEmpty() }
+            ?: return false.also { Log.w(TAG, "voice message not fetched: ${answer.optString("error")}") }
+        val file = java.io.File(cacheDir, "voice-message")
+        withContext(Dispatchers.IO) { file.writeBytes(android.util.Base64.decode(audio, android.util.Base64.DEFAULT)) }
+        assistant.play(file)
+        return true
     }
 
     /** The assistant talks the answer over with the driver; without one (no key) the car only writes it down for a tap on Send. */
