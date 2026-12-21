@@ -183,6 +183,9 @@ class LiveSession(
                         responses.put(JSONObject().put("name", call.name).put("response", result).apply { call.id?.let { put("id", it) } })
                     }
                     post(socket, JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)))
+                    // A function can take minutes (a voice message played): the waits count from its end.
+                    lastModel = SystemClock.elapsedRealtime()
+                    lastActivity = lastModel
                     event.calls.lastOrNull { it.name != END }?.let { onState(AgentState(AgentPhase.THINKING, describe(it))) }
                 }
                 Event.Interrupted -> speaker.flush()
@@ -312,7 +315,7 @@ class LiveSession(
                     Log.d(TAG, "microphone, loudest sample $peak of 32767")
                     peak = 0
                 }
-                val quiet = speaker.busy()
+                val quiet = speaker.busy() || tools.playing
                 // An empty chunk marks the pause, so the model's end of speech detection does not wait for more.
                 if (quiet && !muted) heard.send(ShortArray(0))
                 muted = quiet

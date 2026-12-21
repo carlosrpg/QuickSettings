@@ -734,7 +734,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private val messageActions = MessageActions(
         read = { card { message ->
             cardStep = CardStep.Reading
-            readAloud(message)
+            readOut(message)
             cardStep = CardStep.Shown
         } },
         stopReading = { endCardJob() },
@@ -779,7 +779,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             }
             runCatching { intent.send() }.onFailure { Log.w(TAG, "the notification's button did nothing", it) }
         },
-        read = ::readAloud,
+        read = ::readOut,
         converse = { notice ->
             val message = notice.message?.takeIf { it.chat != null && assistant.canConverse }
             message?.let(::converse)
@@ -830,14 +830,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 cardStep = CardStep.Shown
                 return@card
             }
-            // In order: written lines read together, each voice message played where it came.
-            var text = mutableListOf<MessageLine>()
-            for (line in message.lines + MessageLine("", "", "")) {
-                if (line.voice == null) { text += line; continue }
-                if (text.isNotEmpty()) readAloud(message.copy(lines = text))
-                text = mutableListOf()
-                if (line.voice.isNotEmpty() && !playVoice(message.chat, line.voice)) readAloud(message.copy(lines = listOf(line)))
-            }
+            readOut(message)
             if (message.chat == null || !assistant.confirm(getString(R.string.announce_reply), yes, no)) {
                 cardStep = CardStep.Shown
                 return@card
@@ -858,14 +851,20 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
     }
 
+    /** [message] out loud, in order: written lines read together, each voice message played where it came (named only if it can't be had). */
+    private suspend fun readOut(message: CarMessage) {
+        var text = mutableListOf<MessageLine>()
+        for (line in message.lines + MessageLine("", "", "")) {
+            if (line.voice == null) { text += line; continue }
+            if (text.isNotEmpty()) readAloud(message.copy(lines = text))
+            text = mutableListOf()
+            if (line.voice.isNotEmpty() && !playVoice(message.chat, line.voice)) readAloud(message.copy(lines = listOf(line)))
+        }
+    }
+
     /** Plays a voice message, fetched from WhatsApp Automotive; false when it could not be had. */
     private suspend fun playVoice(chat: String?, id: String): Boolean {
-        val answer = WhatsApp.call(this, "voice", JSONObject().put("chat", chat).put("message", id))
-        val audio = answer.optString("audio").takeIf { answer.optBoolean("ok") && it.isNotEmpty() }
-            ?: return false.also { Log.w(TAG, "voice message not fetched: ${answer.optString("error")}") }
-        val file = java.io.File(cacheDir, "voice-message")
-        withContext(Dispatchers.IO) { file.writeBytes(android.util.Base64.decode(audio, android.util.Base64.DEFAULT)) }
-        assistant.play(file)
+        assistant.play(WhatsApp.voiceFile(this, chat, id) ?: return false)
         return true
     }
 
