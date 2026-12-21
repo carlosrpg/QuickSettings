@@ -106,6 +106,7 @@ class TripRecorder(
         }
         val (finished, live) = lock.withLock {
             tracker.settings = store.settings.value
+            tracker.electricAverage = electricAverage(store.trips.value)
             val before = tracker.open
             val parkedBefore = before?.parkedSinceMs
             val done = if (reading != null) tracker.onReading(reading) else tracker.tick(System.currentTimeMillis())

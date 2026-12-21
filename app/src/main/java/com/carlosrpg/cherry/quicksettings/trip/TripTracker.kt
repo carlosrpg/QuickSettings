@@ -69,6 +69,8 @@ data class OpenTrip(
     var socOutPct: Int = 0,
     var socRegenPct: Double = 0.0,
     var socEnginePct: Double = 0.0,
+    /** The charge's net change, in %, over the steps that came with the engine running; a plug's rises left out. */
+    var socEngineOnPct: Double = 0.0,
     var socSeen: Boolean = false,
     /** kWh braking put back: what [brakingKwh] made of each slow-down, plus the rises in charge it didn't explain. */
     var regenKwh: Double = 0.0,
@@ -119,7 +121,7 @@ data class OpenTrip(
         startPlace?.let { put("from", JSONObject().put("short", it.short).put("full", it.full)) }
         putPath(path)
         putOpt("engineNow", engineNow)
-        putOpt("lastSoc", lastSoc); put("socOut", socOutPct); put("socRegen", socRegenPct); put("socEngine", socEnginePct)
+        putOpt("lastSoc", lastSoc); put("socOut", socOutPct); put("socRegen", socRegenPct); put("socEngine", socEnginePct); put("socEngineOn", socEngineOnPct)
         put("socSeen", socSeen); put("regenKwh", regenKwh); put("regenAtSoc", regenAtSoc)
         put("plugged", pluggedSinceSoc); put("brakeMs", brakeMsSinceSoc); put("engineMs", engineMsSinceSoc)
         putOpt("pendingSoc", pendingSoc); put("pendingSince", pendingSinceMs); put("movedSinceSoc", movedSinceSoc)
@@ -159,6 +161,7 @@ data class OpenTrip(
             socOutPct = o.optInt("socOut"),
             socRegenPct = o.optDouble("socRegen", 0.0),
             socEnginePct = o.optDouble("socEngine", 0.0),
+            socEngineOnPct = o.optDouble("socEngineOn", 0.0),
             socSeen = o.optBoolean("socSeen"),
             regenKwh = o.optDouble("regenKwh", 0.0),
             regenAtSoc = o.optDouble("regenAtSoc", 0.0),
@@ -439,6 +442,8 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             trip.pendingSinceMs = r.timeMs
         }
         if (abs(soc - level) < SOC_JUMP_PCT && r.timeMs - trip.pendingSinceMs < SOC_SETTLE_MS) return
+        // shortcut: a whole step goes by the engine's state as it lands; share it by time if steps straddling a switch show in the log.
+        if (trip.engineNow == true && !(soc > level && trip.pluggedSinceSoc)) trip.socEngineOnPct += soc - level
         when {
             soc < level -> trip.socOutPct += level - soc
             trip.pluggedSinceSoc -> Unit // plugged in: not the trip's energy
@@ -507,6 +512,9 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         open?.takeIf { it.parkedSinceMs == null }?.probes?.onSweep(all)
     }
 
+    /** The recorded trips' electric rate, kept current by the recorder: it values the engine's charge on a trip with few km on the battery. */
+    var electricAverage: Double? = null
+
     /** The open trip as it stands, for the card's live figures; changes nothing. */
     fun snapshot(nowMs: Long): Trip? = open?.let { toTrip(it, it.parkedSinceMs ?: nowMs) }
 
@@ -535,6 +543,8 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             regenKwh = if (measured) shownRegen else null,
             checks = checks,
             engineChargeKwh = if (measured) engine else null,
+            engineNetKwh = if (measured && trip.engineSeen) trip.socEngineOnPct * kwhPerPct else null,
+            refKwhPer100 = electricAverage,
             engineKm = if (trip.engineSeen) trip.engineKm.coerceAtMost(km) else null,
             socStart = trip.socStart,
             socEnd = trip.socEnd,

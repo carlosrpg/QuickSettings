@@ -54,6 +54,10 @@ data class Trip(
     val batteryOutKwh: Double? = null,
     val regenKwh: Double? = null,
     val engineChargeKwh: Double? = null,
+    /** The battery's net change with the engine running (kWh, positive = gained): its charging less what the battery gave to help. Null on older trips. */
+    val engineNetKwh: Double? = null,
+    /** The earlier trips' electric rate when this one was recorded ([electricAverage]); null when there was none to go by. */
+    val refKwhPer100: Double? = null,
     /** Kept past [TripSettings.keepMonths]. */
     val pinned: Boolean = false,
     /** The figures by the car's unshown items beside the usual ones, and which this trip shows; null when none was read. */
@@ -64,12 +68,32 @@ data class Trip(
     /** Distance over driving time, as the car's own trip computer counts it. */
     val avgSpeedKmh: Int? get() = if (drivingMs >= 60_000) (distanceKm / (drivingMs / 3_600_000.0)).toInt() else null
 
-    /** The distance the fuel was burnt over: the km on the engine when the car said, else the whole trip. */
-    val fuelKm: Double get() = engineKm ?: distanceKm
+    /** What the battery gained (lost, when negative) with the engine running, in kWh; the rises put down to the engine on trips recorded before that was kept. */
+    private val engineGainKwh: Double get() = engineNetKwh ?: engineChargeKwh ?: 0.0
+
+    /** The km the battery moved the car over: those with the engine off, or the whole trip when the car never said. */
+    val batteryKm: Double get() = electricKm ?: distanceKm
+
+    /**
+     * kWh per 100 km over [batteryKm]. With the engine off the battery gave the trip's net use and, on top, what the
+     * engine had put into it: the engine mostly runs to recharge, and that charge is driven on later.
+     */
+    val energyPer100: Double? get() = energyKwh?.takeIf { batteryKm >= MIN_RATE_KM }?.let { (it + engineGainKwh) / batteryKm * 100 }
+
+    /**
+     * The distance the fuel answers for: the km with the engine running, and the km its charge is good for at the
+     * trip's own electric rate; with under [MIN_OWN_RATE_KM] on the battery, or a rate out of [SANE_KWH_PER_100],
+     * at the earlier trips' average ([refKwhPer100], else [DEFAULT_KWH_PER_100]). Less than the engine's
+     * km when the battery helped it along. The whole trip when the car never said whether the engine ran.
+     */
+    val fuelKm: Double get() {
+        val engine = engineKm ?: return distanceKm
+        val rate = energyPer100?.takeIf { batteryKm >= MIN_OWN_RATE_KM && it in SANE_KWH_PER_100 } ?: refKwhPer100 ?: DEFAULT_KWH_PER_100
+        return (engine + engineGainKwh / rate * 100).coerceAtLeast(0.0)
+    }
     val fuelPer100: Double? get() = fuelL?.takeIf { fuelKm >= MIN_RATE_KM }?.let { it / fuelKm * 100 }
     /** km per litre over [fuelKm]; null below [MIN_RATE_KM] there or with no fuel used. */
     val kmPerL: Double? get() = fuelL?.takeIf { it > 0 && fuelKm >= MIN_RATE_KM }?.let { fuelKm / it }
-    val energyPer100: Double? get() = energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
     val electricKm: Double? get() = engineKm?.let { max(0.0, distanceKm - it) }
 
     /**
@@ -97,7 +121,7 @@ data class Trip(
         put("km", distanceKm); put("driving", drivingMs)
         putOpt("maxSpeed", maxSpeedKmh); putOpt("fuelL", fuelL); putOpt("kwh", energyKwh)
         put("estimated", energyEstimated); putOpt("engineKm", engineKm)
-        putOpt("out", batteryOutKwh); putOpt("regen", regenKwh); putOpt("engineCharge", engineChargeKwh)
+        putOpt("out", batteryOutKwh); putOpt("regen", regenKwh); putOpt("engineCharge", engineChargeKwh); putOpt("engineNet", engineNetKwh); putOpt("refRate", refKwhPer100)
         putOpt("socStart", socStart); putOpt("socEnd", socEnd)
         putOpt("fuelStart", fuelPctStart); putOpt("fuelEnd", fuelPctEnd)
         start?.let { put("from", placeJson(it)) }
@@ -111,6 +135,11 @@ data class Trip(
     companion object {
         /** Below this the per-100-km rates are noise. */
         const val MIN_RATE_KM = 0.5
+        /** The owner's J7 runs 13 to 20 kWh/100 km on the battery; a trip's own rate well outside that is not used to value the engine's charge. */
+        const val DEFAULT_KWH_PER_100 = 16.5
+        val SANE_KWH_PER_100 = 10.0..25.0
+        /** A trip with fewer km on the battery values the engine's charge by the earlier trips' rate, not its own. */
+        const val MIN_OWN_RATE_KM = 1.0
 
         fun fromJson(o: JSONObject): Trip = Trip(
             id = o.getLong("id"),
@@ -125,6 +154,8 @@ data class Trip(
             batteryOutKwh = o.doubleOrNull("out"),
             regenKwh = o.doubleOrNull("regen"),
             engineChargeKwh = o.doubleOrNull("engineCharge"),
+            engineNetKwh = o.doubleOrNull("engineNet"),
+            refKwhPer100 = o.doubleOrNull("refRate"),
             engineKm = o.doubleOrNull("engineKm"),
             socStart = o.intOrNull("socStart"),
             socEnd = o.intOrNull("socEnd"),
@@ -141,6 +172,13 @@ data class Trip(
         private fun placeJson(p: Place) = JSONObject().put("short", p.short).put("full", p.full)
         private fun place(o: JSONObject) = Place(o.optString("short"), o.optString("full"))
     }
+}
+
+/** The electric rate (kWh/100 km) over the recorded [trips] that ran [Trip.MIN_OWN_RATE_KM] or more on the battery at a believable rate; null with none. */
+fun electricAverage(trips: List<Trip>): Double? {
+    val good = trips.filter { t -> !t.sample && !t.energyEstimated && t.batteryKm >= Trip.MIN_OWN_RATE_KM && t.energyPer100?.let { it in Trip.SANE_KWH_PER_100 } == true }
+    val km = good.sumOf { it.batteryKm }
+    return if (km > 0) good.sumOf { it.energyPer100!! * it.batteryKm } / km else null
 }
 
 internal fun JSONObject.intOrNull(key: String): Int? = if (has(key) && !isNull(key)) optInt(key) else null

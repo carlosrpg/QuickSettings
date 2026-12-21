@@ -48,10 +48,14 @@ data class Notice(
     val message: CarMessage? = null,
 )
 
-/** What the panel lists, newest first: a group's summary says nothing its members don't, so it shows only on its own. */
+/**
+ * What the panel lists: each app's together, the app with the newest first, and within an app each conversation's
+ * (or title's) together, newest first. A group's summary says nothing its members don't, so it shows only on its own.
+ */
 internal fun listed(all: Collection<Notice>): List<Notice> {
     val withMembers = all.filter { !it.summary }.mapNotNull { it.group }.toSet()
     return all.filter { !it.summary || it.group !in withMembers }.sortedByDescending { it.time }
+        .groupBy { it.app }.values.flatMap { of -> of.groupBy { it.message?.chat ?: it.title }.values.flatten() }
 }
 
 /**
@@ -124,6 +128,7 @@ object Notices {
         // Still under way (a download): its end is the news.
         if (extras.getInt(Notification.EXTRA_PROGRESS_MAX) > 0 || extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) return null
         val message = MessageStore.read(context, sbn)
+        if (message != null && !MessageStore.wanted(message)) return null
         val app = AppInfo.label(context, sbn.packageName) ?: sbn.packageName
         val title = message?.title ?: extras.text(Notification.EXTRA_TITLE)
         val text = message?.lines?.last()?.let { if (message.group) "${it.sender}: ${it.text}" else it.text }

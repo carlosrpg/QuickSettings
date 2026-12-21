@@ -14,6 +14,13 @@ class NoticesTest {
     }
 
     @Test
+    fun `each app's together, then each conversation's, the newest app first`() {
+        fun of(key: String, time: Long, app: String, title: String) = Notice(key, time, null, false, app = app, title = title)
+        val all = listOf(of("mail", 5, "Mail", "Bill"), of("ana2", 4, "WhatsApp", "Ana"), of("rui", 3, "WhatsApp", "Rui"), of("mail0", 2, "Mail", "News"), of("ana1", 1, "WhatsApp", "Ana"))
+        assertThat(listed(all).map { it.key }).containsExactly("mail", "mail0", "ana2", "ana1", "rui").inOrder()
+    }
+
+    @Test
     fun `a group's summary shows only without its members`() {
         val summary = notice("summary", 3, "g", summary = true)
         assertThat(keys(summary, notice("a", 1, "g"), notice("b", 2, "other"))).containsExactly("b", "a").inOrder()
