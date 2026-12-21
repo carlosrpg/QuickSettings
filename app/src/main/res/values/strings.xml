@@ -406,7 +406,11 @@
     <string name="agent_no_key">Set the Gemini API key in the QuickSettings settings first.</string>
     <string name="agent_error_key">Gemini refused the request. Check the API key and the model in the settings.</string>
     <string name="agent_error_busy">Gemini says this model is busy or over its quota right now. Try again in a moment, or choose another model in the settings.</string>
-    <string name="agent_error_network">I could not reach Gemini. Check the car\'s internet connection.</string>
+    <string name="agent_error_network">I could not reach Gemini: the car is online, but the connection to Google failed. Try again in a moment.</string>
+    <string name="agent_error_offline">The car has no internet connection, so I can\'t answer.</string>
+    <string name="agent_error_unexpected">Something unexpected went wrong (%1$s). Try again.</string>
+    <string name="agent_error_mic">The microphone gave no sound, so I could not hear you. Another app may be using it.</string>
+    <string name="agent_heard_nothing">I didn\'t hear a request.</string>
     <string name="agent_done">Done.</string>
     <string name="agent_too_long">That took too many steps, so I stopped.</string>
 

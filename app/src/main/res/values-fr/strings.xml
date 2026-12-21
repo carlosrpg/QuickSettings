@@ -403,7 +403,11 @@
     <string name="agent_no_key">Indiquez d’abord la clé d’API Gemini dans les réglages de QuickSettings.</string>
     <string name="agent_error_key">Gemini a refusé la demande. Vérifiez la clé d’API et le modèle dans les réglages.</string>
     <string name="agent_error_busy">Gemini indique que ce modèle est saturé ou a épuisé son quota. Réessayez dans un instant ou choisissez un autre modèle dans les réglages.</string>
-    <string name="agent_error_network">Impossible de joindre Gemini. Vérifiez la connexion internet de la voiture.</string>
+    <string name="agent_error_network">Impossible de joindre Gemini : la voiture est en ligne, mais la connexion à Google a échoué. Réessayez dans un instant.</string>
+    <string name="agent_error_offline">La voiture n’a pas de connexion internet, je ne peux donc pas répondre.</string>
+    <string name="agent_error_unexpected">Une erreur inattendue s’est produite (%1$s). Réessayez.</string>
+    <string name="agent_error_mic">Le microphone n’a donné aucun son, je n’ai donc pas pu vous entendre. Une autre application l’utilise peut-être.</string>
+    <string name="agent_heard_nothing">Je n’ai entendu aucune demande.</string>
     <string name="agent_done">C’est fait.</string>
     <string name="agent_too_long">Cela demandait trop d’étapes, j’ai donc arrêté.</string>
 
