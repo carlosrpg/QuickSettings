@@ -37,7 +37,13 @@ class AgentTools(
     private val store: AgentStore,
     private val gate: ConfirmGate,
     private val showOptions: (title: String, html: String) -> Unit,
+    /** Plays a WhatsApp voice message (conversation, message id) on the car and returns when it is over; false when it could not be had. */
+    private val playVoice: suspend (chat: String, id: String) -> Boolean = { _, _ -> false },
 ) {
+    /** A voice message is playing: the live session keeps the microphone shut, or the model would take it for the driver. */
+    @Volatile var playing = false
+        private set
+
     private val car = context.app.car
 
     /** This conversation has looked a place up (find_places, web_search); [navSentBack]: a nav.search was sent back to do so. */
@@ -175,9 +181,16 @@ class AgentTools(
             )
             .put(
                 tool(
-                    "whatsapp_messages", "The last messages of one WhatsApp conversation, oldest first.",
+                    "whatsapp_messages", "The last messages of one WhatsApp conversation, oldest first, each with its id and type (ptt and audio are voice messages).",
                     listOf(Param("chat", "string", "The conversation's id, from whatsapp_chats or whatsapp_send."), Param("limit", "integer", "How many, 20 at most; for unread ones, their number.")),
                     listOf("chat"),
+                )
+            )
+            .put(
+                tool(
+                    "whatsapp_play_voice", "Plays one WhatsApp voice message (type ptt or audio) on the car's speakers, and answers once it has played.",
+                    listOf(Param("chat", "string", "The conversation's id."), Param("message", "string", "The message's id, from whatsapp_messages.")),
+                    listOf("chat", "message"),
                 )
             )
             .put(
@@ -285,6 +298,15 @@ class AgentTools(
         }
         "whatsapp_chats" -> WhatsApp.call(context, "chats", JSONObject().put("unread", a.optBoolean("unread")).put("limit", a.optInt("limit", 10).coerceIn(1, 10)))
         "whatsapp_messages" -> WhatsApp.call(context, "messages", JSONObject().put("chat", a.optString("chat")).put("limit", a.optInt("limit", 5).coerceIn(1, 20)))
+        "whatsapp_play_voice" -> {
+            playing = true
+            try {
+                if (playVoice(a.optString("chat"), a.optString("message"))) JSONObject().put("ok", true).put("note", "it has played")
+                else fail("the voice message could not be fetched")
+            } finally {
+                playing = false
+            }
+        }
         "whatsapp_send" -> whatsappSend(a)
         HEARD -> JSONObject().put("ok", true)
         "remember" -> {

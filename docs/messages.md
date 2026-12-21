@@ -6,7 +6,7 @@ from [WhatsApp Automotive](https://github.com/carlosrpg/WhatsApp-Automotive), wh
 the same key; **Settings › App update** installs and updates it, as it does Waze. That app decides who may see a message: only while the phone of the person it is for is connected to the
 car by Bluetooth. When the phone leaves, the notification goes and the card with it.
 
-- **Read aloud** uses the car's own voice; nothing of the message is sent anywhere.
+- **Read aloud** uses the car's own voice; nothing of the message is sent anywhere. A voice message is played instead (fetched from WhatsApp Automotive), from the card, the notifications panel, or when the assistant is asked (`whatsapp_play_voice`).
 - **Reply** starts the assistant, which asks what to answer, reads it back and sends it only after a spoken yes. The
   message goes to Gemini for this. Without a Gemini key the answer is dictated and sent with a tap.
 - **Mark as read** does so in WhatsApp too. A tap on the message opens the chat.

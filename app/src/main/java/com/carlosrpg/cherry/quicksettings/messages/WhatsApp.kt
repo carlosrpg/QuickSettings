@@ -19,6 +19,16 @@ object WhatsApp {
 
     fun installed(context: Context) = context.packageManager.resolveContentProvider(AUTHORITY, 0) != null
 
+    /** The sound of voice message [id] in [chat], fetched into a file to play; null when it could not be had. */
+    suspend fun voiceFile(context: Context, chat: String?, id: String): java.io.File? {
+        val answer = call(context, "voice", JSONObject().put("chat", chat).put("message", id))
+        val audio = answer.optString("audio").takeIf { answer.optBoolean("ok") && it.isNotEmpty() }
+            ?: return null.also { android.util.Log.w(TAG, "voice message not fetched: ${answer.optString("error")}") }
+        return withContext(Dispatchers.IO) {
+            java.io.File(context.cacheDir, "voice-message").apply { writeBytes(android.util.Base64.decode(audio, android.util.Base64.DEFAULT)) }
+        }
+    }
+
     /** One of its methods (status, chats, messages, find, send, read, voice; see its AssistantProvider). {ok, error} at the least. */
     suspend fun call(context: Context, method: String, args: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         try {
