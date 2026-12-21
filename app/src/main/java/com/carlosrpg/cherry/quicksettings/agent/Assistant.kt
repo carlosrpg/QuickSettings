@@ -340,6 +340,13 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             if (live(key, request)) return
             // No live model for this key (or none reachable): the step-by-step way, request by request.
             stepwise(key, request?.let { it.text?.let(Gemini::userText) ?: it.heard?.let(::spoken) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Whatever went wrong, the driver is told: a conversation never just stops.
+            Log.w(TAG, "conversation failed", e)
+            lastError = e.toString()
+            say(problem(e))
         } finally {
             panel.hide()
             _state.value = AgentState()
@@ -361,23 +368,35 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val focus = lowerOthers()
         try {
             repeat(MAX_LIVE_MODELS) {
-                val model = liveModel(key) ?: return false
+                val model = liveModel(key) ?: run {
+                    // The list could not even be asked for: the step-by-step way would only wait as long to fail the same way.
+                    val why = liveListError?.takeIf { it !is GeminiException } ?: return false
+                    liveListError = null
+                    say(problem(why))
+                    return true
+                }
                 val gate = ConfirmGate()
                 val tools = AgentTools(context, backend, store, gate, panel::show, ::playVoice)
                 try {
-                    LiveSession(
+                    val session = LiveSession(
                         key, model, systemPrompt(live = true), tools, gate, usage, KEEP_LISTENING_MS, config.pauseMs, panel.picks, { panel.shown },
                         onState = { _state.value = it }, describe = ::describe,
                         // After the wake phrase the chime has already played.
                         chime = heard == null && text == null,
                     ).also { if (wokeAt != 0L) Log.i(TAG, "wake to session: ${android.os.SystemClock.elapsedRealtime() - wokeAt} ms") }
-                        .run(firstAudio = sound, firstText = text)
+                    session.run(firstAudio = sound, firstText = text)
+                    // It ended without a word from the model: the driver hears why, as far as it can be told.
+                    if (!session.answered && text == null) when {
+                        session.micPeak < MIC_SILENT -> say(context.getString(R.string.agent_error_mic))
+                        !session.heardWords -> say(context.getString(R.string.agent_heard_nothing))
+                        else -> Unit // words it left unanswered, as told to when they are not for it
+                    }
                     return true
                 } catch (e: LiveException) {
                     Log.w(TAG, "live session with $model failed: ${e.message}")
                     lastError = e.message
                     if (!e.setup) {
-                        say(context.getString(R.string.agent_error_network))
+                        say(problem(e))
                         return true
                     }
                     // This model would not take the session (retired, not for this key): the next one, from now on.
@@ -390,10 +409,27 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
+    private var liveListError: Throwable? = null
+
+    /**
+     * What went wrong, in words for the driver: no internet on the car, Gemini refusing or busy, the connection to
+     * Google failing with the car online, or anything else by its name.
+     */
+    private fun problem(e: Throwable): String = context.getString(
+        when {
+            e is GeminiException && e.busy -> R.string.agent_error_busy
+            e is GeminiException -> R.string.agent_error_key
+            !online.value || e is java.net.UnknownHostException || e is java.net.NoRouteToHostException -> R.string.agent_error_offline
+            e is java.io.IOException -> R.string.agent_error_network
+            else -> R.string.agent_error_unexpected
+        },
+        e.javaClass.simpleName,
+    )
+
     /** The best live model for [key]; the list is read once per run of the app. Null when the key has none. */
     private suspend fun liveModel(key: String): String? {
         if (liveModels == null) liveModels = withContext(Dispatchers.IO) {
-            runCatching { Gemini.liveModels(key) }.onFailure { Log.w(TAG, "cannot list live models: $it") }.getOrNull()?.also { Log.i(TAG, "live models: $it") }
+            runCatching { Gemini.liveModels(key) }.onFailure { Log.w(TAG, "cannot list live models: $it"); liveListError = it }.getOrNull()?.also { Log.i(TAG, "live models: $it") }
         }
         return liveModels?.firstOrNull()
     }
@@ -420,13 +456,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 } catch (e: Exception) {
                     Log.w(TAG, "request failed", e)
                     lastError = e.toString()
-                    context.getString(
-                        when {
-                            e is GeminiException && e.busy -> R.string.agent_error_busy
-                            e is GeminiException -> R.string.agent_error_key
-                            else -> R.string.agent_error_network
-                        }
-                    )
+                    problem(e)
                 }
                 Log.i(TAG, "reply: $reply")
                 if (reply.trim().trimEnd('.').equals(NOTHING, ignoreCase = true)) {
@@ -774,6 +804,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         /** Why the last request failed, for the settings panel. */
         @Volatile var lastError: String? = null
             private set
+        /** A microphone whose loudest sample stayed under this gave no sound: the system is withholding it. */
+        private const val MIC_SILENT = 100
 
         /** The running assistant, for the debug build's typed requests. */
         var instance: Assistant? = null

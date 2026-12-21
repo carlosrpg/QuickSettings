@@ -59,6 +59,14 @@ class LiveSession(
     private val describe: (ToolCall) -> String,
     private val chime: Boolean = true,
 ) {
+    /** After [run]: words were heard, the model said or did something, and the loudest sample the microphone gave (0 to 32767). */
+    var heardWords = false
+        private set
+    var answered = false
+        private set
+    @Volatile var micPeak = 0
+        private set
+
     /** What the reader thread hands the conversation: everything but the sound, which goes straight to [Speaker]. */
     private sealed interface Event {
         data class Heard(val text: String) : Event
@@ -150,6 +158,7 @@ class LiveSession(
             when (event) {
                 null -> if (!modelBusy && !playing && !speaker.busy()) onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
                 is Event.Heard -> {
+                    if (event.text.isNotBlank()) heardWords = true
                     if (userTurn) {
                         gate.onUtterance()
                         userTurn = false
@@ -162,11 +171,13 @@ class LiveSession(
                     onState(AgentState(AgentPhase.LISTENING, words.toString().trim().takeLast(MAX_SHOWN)))
                 }
                 is Event.Said -> {
+                    answered = true
                     modelBusy = true
                     said.append(event.text)
                     onState(AgentState(AgentPhase.SPEAKING, said.toString().trim().takeLast(MAX_SHOWN)))
                 }
                 is Event.Calls -> {
+                    answered = true
                     modelBusy = true
                     owed = true
                     val responses = JSONArray()
@@ -310,6 +321,7 @@ class LiveSession(
                 if (n < 0) throw IOException("the microphone stopped (error $n)")
                 if (n == 0) continue
                 for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
+                if (peak > micPeak) micPeak = peak
                 if (++chunks % LEVEL_EVERY == 0) {
                     // Silence here (a few dozen at most) means the system is withholding the microphone from this app.
                     Log.d(TAG, "microphone, loudest sample $peak of 32767")
