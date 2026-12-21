@@ -75,6 +75,8 @@ object WakeWord {
     private const val HOLD_CHUNKS = 2
     /** Real phrases scored 0.86 and up on the test recordings; a forced fit of other speech scores far lower. */
     private const val MIN_CONFIDENCE = 0.6
+    /** Seconds of quiet before a wake phrase that does not begin the utterance: words run together in speech, a call follows a breath. */
+    private const val LEAD_GAP_S = 0.3
 
     /** The small models, by language; English for every other system language. */
     private val MODELS = mapOf(
@@ -456,9 +458,9 @@ object WakeWord {
      * Sound in, "the phrase was said" out. A recognizer that knows only a handful of words listens: the wake
      * phrases, each of their words on its own, and "anything else". The lone words are decoys: with only the
      * whole phrase to choose from, it bends similar speech onto it ("comprei um carro" became "olá carro"); with
-     * "carro" alone on offer it takes that instead. A phrase counts once the recognizer has finished the
-     * utterance (or held the phrase for [HOLD_CHUNKS] with more speech following) and is confident enough of
-     * each of its words. Quiet speech is turned up first, since the microphone's level differs a lot between
+     * "carro" alone on offer it takes that instead. A phrase counts where it opens what is said ([opening]), once
+     * the recognizer has finished the utterance (or held the phrase for [HOLD_CHUNKS] with more speech following)
+     * and is confident enough of each of its words. Quiet speech is turned up first, since the microphone's level differs a lot between
      * cars and seats.
      */
     internal class Detector(model: Model, phrases: List<String>) : AutoCloseable {
@@ -484,14 +486,16 @@ object WakeWord {
             val json = JSONObject(if (ended) spotter.result else spotter.partialResult)
             val text = json.optString(if (ended) "text" else "partial")
             if (text.isEmpty()) utterance = 0 else utterance++
-            if (!heardIn(text, wanted)) {
+            val words = json.optJSONArray(if (ended) "result" else "partial_result")?.let { list -> (0 until list.length()).map(list::getJSONObject) }.orEmpty()
+            val place = if (!heardIn(text, wanted)) null
+            else opening(words.map { plain(it.optString("word")) }, words.map { it.optDouble("start") }, words.map { it.optDouble("end") }, wanted)
+            if (place == null) {
                 held = 0
                 return false
             }
             // Mid-utterance the last word may still be growing: wait for the end, or for the phrase to have stood a while.
             if (!ended && ++held < HOLD_CHUNKS) return false
-            val words = json.optJSONArray(if (ended) "result" else "partial_result")
-            val confidence = confidenceOf(words, wanted)
+            val confidence = place.minOf { words[it].optDouble("conf", 1.0) }
             Log.i(TAG, "\"$text\" ${if (ended) "ended" else "held"}, confidence $confidence")
             this.ended = ended
             trailing = (" " + plain(text) + " ").let { said -> wanted.any { said.substringAfter(" $it ", "").isNotBlank() } }
@@ -499,20 +503,6 @@ object WakeWord {
             spotter.reset()
             held = 0
             return confidence >= MIN_CONFIDENCE
-        }
-
-        /** The least sure word of the phrase in [words] (the recognizer's word list, each with its `conf`); 1 when it gives none. */
-        private fun confidenceOf(words: org.json.JSONArray?, wanted: List<String>): Double {
-            words ?: return 1.0
-            val list = (0 until words.length()).map { words.getJSONObject(it) }
-            val names = list.map { plain(it.optString("word")) }
-            for (phrase in wanted) {
-                val parts = phrase.split(' ')
-                for (at in 0..names.size - parts.size) {
-                    if (names.subList(at, at + parts.size) == parts) return (at until at + parts.size).minOf { list[it].optDouble("conf", 1.0) }
-                }
-            }
-            return 1.0
         }
 
         override fun close() = spotter.close()
@@ -546,6 +536,22 @@ object WakeWord {
             return true
         }
         return false
+    }
+
+    /**
+     * Where one of the [wanted] phrases (already [plain]) opens what is being said, among the recognizer's words
+     * ([names], each with when it [starts] and [ends], in seconds): nothing before it, or a pause of [LEAD_GAP_S].
+     * A phrase in the middle of running speech (the radio, people talking) is nobody calling. Null when there is none,
+     * and when the recognizer gave no words to tell by.
+     */
+    internal fun opening(names: List<String>, starts: List<Double>, ends: List<Double>, wanted: List<String>): IntRange? {
+        for (phrase in wanted) {
+            val parts = phrase.split(' ')
+            for (at in 0..names.size - parts.size) {
+                if (names.subList(at, at + parts.size) == parts && (at == 0 || starts[at] - ends[at - 1] >= LEAD_GAP_S)) return at until at + parts.size
+            }
+        }
+        return null
     }
 
     /** Whether the recognizer's [text] has one of the [wanted] phrases (already [plain]) as consecutive words. */

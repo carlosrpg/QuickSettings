@@ -347,26 +347,26 @@ private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp) {
 private val CloseRed = Color(0xFFE5484D)
 
 @Composable
-fun AgentPanel(agent: AgentState, onClose: () -> Unit, tile: Dp = 56.dp) {
+fun AgentPanel(agent: AgentState, onClose: () -> Unit, tile: Dp = 84.dp) {
     Row(
-        Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(8.dp),
+        Modifier.widthIn(max = 840.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val close = stringResource(R.string.agent_overlay_close)
         Box(
-            Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(CloseRed).clickable(onClickLabel = close, onClick = onClose),
+            Modifier.size(tile).clip(RoundedCornerShape(18.dp)).background(CloseRed).clickable(onClickLabel = close, onClick = onClose),
             Alignment.Center,
         ) {
-            QsIcon(Icons.Close, Color.White, 30.dp, strokeWidth = 2.6f)
+            QsIcon(Icons.Close, Color.White, 45.dp, strokeWidth = 2.6f)
         }
-        Spacer(Modifier.width(12.dp))
-        AgentStatus(agent, Modifier.padding(end = 8.dp))
+        Spacer(Modifier.width(18.dp))
+        AgentStatus(agent, Modifier.padding(end = 12.dp), 72.dp, 30.sp)
     }
 }
 
 @Composable
-private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp) {
-    val (color, icon, label) = when (agent.phase) {
+private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp, label: TextUnit = 20.sp) {
+    val (color, icon, name) = when (agent.phase) {
         AgentPhase.LISTENING -> Triple(Qs.Route, Icons.Mic, R.string.agent_listening)
         AgentPhase.THINKING -> Triple(Qs.Warm, Icons.Voice, R.string.agent_thinking)
         AgentPhase.ACTING -> Triple(Qs.Mid, Icons.Play, R.string.agent_acting)
@@ -383,7 +383,7 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp)
         Spacer(Modifier.width(10.dp))
         val text = agent.text
         if (text == null) {
-            Shadowed { Text(stringResource(label), color = Qs.Text, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            Shadowed { Text(stringResource(name), color = Qs.Text, fontSize = label, lineHeight = label * 1.1f, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         } else {
             // What it is doing takes the top third of the tile's height, the words heard or said the other two thirds.
             val density = LocalDensity.current
@@ -392,7 +392,7 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp)
             Column(Modifier.height(tile)) {
                 Shadowed {
                     Box(Modifier.weight(1f), Alignment.CenterStart) {
-                        Text(stringResource(label), color = color, fontSize = labelLine * LABEL_TEXT, lineHeight = labelLine, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(stringResource(name), color = color, fontSize = labelLine * LABEL_TEXT, lineHeight = labelLine, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     ScrollingLines(text, textLine, Modifier.weight(2f))
                 }

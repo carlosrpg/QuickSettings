@@ -52,6 +52,7 @@ enum class Side { LEFT, RIGHT }
  * @property openOpacity how opaque the fully open drawer's glass is, 0.5 to 1 (fully opaque).
  * @property messageCards new WhatsApp messages (from WhatsApp Automotive) show as a card over any app.
  * @property messageText the card shows what was written; off, only who wrote.
+ * @property messageMutedGroups a message in a group muted in WhatsApp still shows, briefly and with nothing to do about it; off, it is not shown at all.
  * @property messageAnnounce the assistant says who wrote a new message and asks whether to read it, then whether to answer.
  * @property navApp the navigation app picked on the nav card: it opens and takes voice destinations. Null = the one last seen.
  */
@@ -71,6 +72,7 @@ data class QsConfig(
     val messageCards: Boolean = true,
     val messageText: Boolean = true,
     val messageAnnounce: Boolean = false,
+    val messageMutedGroups: Boolean = true,
     val carGesture: Boolean = false,
     val phoneControl: Boolean = false,
     val remoteAssist: Boolean = false,
@@ -146,6 +148,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MESSAGE_CARDS, next.messageCards)
             .putBoolean(KEY_MESSAGE_TEXT, next.messageText)
             .putBoolean(KEY_MESSAGE_ANNOUNCE, next.messageAnnounce)
+            .putBoolean(KEY_MESSAGE_MUTED_GROUPS, next.messageMutedGroups)
             .putBoolean(KEY_PHONE_CONTROL, next.phoneControl)
             .putBoolean(KEY_CAR_GESTURE, next.carGesture)
             .putBoolean(KEY_REMOTE_ASSIST, next.remoteAssist)
@@ -186,6 +189,7 @@ class SettingsStore(context: Context) {
             messageCards = prefs.getBoolean(KEY_MESSAGE_CARDS, true),
             messageText = prefs.getBoolean(KEY_MESSAGE_TEXT, true),
             messageAnnounce = prefs.getBoolean(KEY_MESSAGE_ANNOUNCE, false),
+            messageMutedGroups = prefs.getBoolean(KEY_MESSAGE_MUTED_GROUPS, true),
             phoneControl = prefs.getBoolean(KEY_PHONE_CONTROL, false),
             carGesture = prefs.getBoolean(KEY_CAR_GESTURE, false),
             remoteAssist = prefs.getBoolean(KEY_REMOTE_ASSIST, false),
@@ -221,6 +225,7 @@ class SettingsStore(context: Context) {
         private const val KEY_MESSAGE_CARDS = "message_cards"
         private const val KEY_MESSAGE_TEXT = "message_text"
         private const val KEY_MESSAGE_ANNOUNCE = "message_announce"
+        private const val KEY_MESSAGE_MUTED_GROUPS = "message_muted_groups"
         private const val KEY_PHONE_CONTROL = "phone_control"
         private const val KEY_CAR_GESTURE = "car_gesture"
         private const val KEY_REMOTE_ASSIST = "remote_assist"

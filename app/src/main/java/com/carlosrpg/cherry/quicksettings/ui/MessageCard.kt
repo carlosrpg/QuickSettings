@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +55,8 @@ class MessageActions(
     val reply: () -> Unit,
     val send: (String) -> Unit,
     val markRead: () -> Unit,
+    /** Mutes the conversation in WhatsApp itself, for a while. */
+    val mute: () -> Unit,
     val open: () -> Unit,
     val dismiss: () -> Unit,
 )
@@ -59,8 +65,9 @@ private val Bubble = Color(0xFF123A2B)
 private val WhatsAppGreen = Color(0xFF21C063)
 
 /**
- * A new message over whatever is on screen, the way Android Auto shows one: who wrote, what (when [showText]), and
- * three large buttons, to hear it, to answer by voice, and to be done with it. A tap on the message opens the chat.
+ * A new message over whatever is on screen, the way Android Auto shows one: who wrote, every unread message of the
+ * conversation (when [showText]), and large buttons, to hear them, to answer by voice, to be done with them and to
+ * mute the conversation. A tap on the message opens the chat. A message from a muted group has no buttons.
  */
 @Composable
 fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions: MessageActions) {
@@ -76,15 +83,21 @@ fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions:
             Picture(message)
             Column(Modifier.weight(1f)) {
                 QsText(message.title, 28.sp, weight = FontWeight.Bold)
-                val last = message.lines.last()
                 val count = message.lines.size
-                val text = when {
-                    !showText -> if (count == 1) stringResource(R.string.message_new) else stringResource(R.string.message_new_many, count)
-                    message.group -> "${last.sender}: ${last.text}"
-                    else -> last.text
+                if (!showText) Text(
+                    if (count == 1) stringResource(R.string.message_new) else stringResource(R.string.message_new_many, count),
+                    color = Qs.TextSoft, fontSize = 24.sp, lineHeight = 31.sp,
+                ) else {
+                    // All of them, the newest in view: more than fit scroll.
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(count) { scroll.scrollTo(scroll.maxValue) }
+                    Column(Modifier.heightIn(max = 250.dp).verticalScroll(scroll), Arrangement.spacedBy(4.dp)) {
+                        message.lines.forEachIndexed { i, line ->
+                            if (message.group && message.lines.getOrNull(i - 1)?.sender != line.sender) QsText(line.sender, 18.sp, Qs.Route, FontWeight.SemiBold)
+                            Text(line.text, color = Qs.TextSoft, fontSize = 24.sp, lineHeight = 31.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
-                Text(text, color = Qs.TextSoft, fontSize = 24.sp, lineHeight = 31.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (showText && count > 1) QsText(stringResource(R.string.message_more, count - 1), 18.sp, Qs.Muted)
             }
             GlassButton(Icons.Close, stringResource(R.string.message_dismiss), actions.dismiss, size = 64.dp, iconSize = 28.dp)
         }
@@ -92,7 +105,7 @@ fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions:
             step.text, Modifier.fillMaxWidth().clip(RoundedCornerShape(Qs.TileRadius)).background(Bubble).padding(18.dp),
             color = Qs.Text, fontSize = 25.sp, lineHeight = 33.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
         )
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        if (!message.silent) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             when (step) {
                 CardStep.Shown, CardStep.Reading, CardStep.Failed -> {
                     if (step == CardStep.Reading) CardButton(Icons.Stop, stringResource(R.string.message_stop), Qs.Route, actions.stopReading)
@@ -101,6 +114,7 @@ fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions:
                         val failed = step == CardStep.Failed
                         CardButton(Icons.Mic, stringResource(if (failed) R.string.message_failed else R.string.message_reply), if (failed) Qs.EnergyLow else Qs.Energy, actions.reply)
                         CardButton(Icons.Check, stringResource(R.string.message_mark_read), Qs.Text, actions.markRead)
+                        CardButton(Icons.Mute, stringResource(R.string.message_mute), Qs.Muted, actions.mute)
                     }
                 }
                 CardStep.Listening -> CardButton(Icons.Mic, stringResource(R.string.agent_listening), Qs.Route) { }

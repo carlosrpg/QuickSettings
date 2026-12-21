@@ -17,6 +17,19 @@ class AgentTest {
     }
 
     @Test
+    fun `the wake phrase counts only where it opens what is said`() {
+        val wanted = listOf("ola assistente")
+        fun at(vararg words: Triple<String, Double, Double>) = WakeWord.opening(words.map { it.first }, words.map { it.second }, words.map { it.third }, wanted)
+        assertThat(at(Triple("ola", 0.1, 0.4), Triple("assistente", 0.4, 1.0), Triple("unk", 1.0, 1.5))).isEqualTo(0..1)
+        // Running speech: the phrase follows the word before it with no pause.
+        assertThat(at(Triple("unk", 0.0, 1.0), Triple("ola", 1.05, 1.3), Triple("assistente", 1.3, 1.9))).isNull()
+        // A noise, a breath, then the call.
+        assertThat(at(Triple("unk", 0.0, 0.5), Triple("ola", 0.9, 1.2), Triple("assistente", 1.2, 1.8))).isEqualTo(1..2)
+        // No words to tell by: no wake.
+        assertThat(at()).isNull()
+    }
+
+    @Test
     fun `a word is known when the model's file lists it with its length`() {
         val vocabulary = byteArrayOf(9, 9) + byteArrayOf(5, 0, 0, 0) + "carro".toByteArray() + byteArrayOf(4, 0, 0, 0) + "olá".toByteArray() + byteArrayOf(7)
         assert(WakeWord.knows(vocabulary, "carro"))
@@ -287,5 +300,20 @@ class AgentTest {
         assertThat(manners.whyWait()).isEqualTo(MicManners.Reason.MUTING)
         now += MicManners.FIRST_BACK_OFF_MS
         assertThat(manners.whyWait()).isNull()
+    }
+
+    @Test
+    fun `a live conversation ends on the model's word, on silence, or when the cabin's talk goes unanswered`() {
+        fun over(ending: Boolean = false, busy: Boolean = false, playing: Boolean = false, idle: Long = 0, unanswered: Long = 0) =
+            LiveSession.over(ending, busy, playing, idle, unanswered, limitMs = 6_000)
+        assertThat(over(idle = 5_000)).isFalse()
+        assertThat(over(idle = 6_000)).isTrue()
+        // The model is working on an answer: silence alone does not end it.
+        assertThat(over(busy = true, idle = 10_000, unanswered = 10_000)).isFalse()
+        // It ended the conversation: at once after its turn, but never over its own voice.
+        assertThat(over(ending = true, busy = true, idle = 2_000)).isTrue()
+        assertThat(over(ending = true, playing = true, idle = 2_000)).isFalse()
+        // People keep talking and it keeps quiet, as told: the microphone does not stay open for ever.
+        assertThat(over(busy = true, idle = 100, unanswered = 30_000)).isTrue()
     }
 }

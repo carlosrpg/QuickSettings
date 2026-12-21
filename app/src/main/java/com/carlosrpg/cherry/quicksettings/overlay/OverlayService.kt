@@ -245,7 +245,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 updateMessageCard()
                 if (message == null) return@collectLatest
                 // The same message posted again (its picture came) is not news.
-                if (config.messageAnnounce && message.key to message.time != announced) {
+                if (config.messageAnnounce && !message.silent && message.key to message.time != announced) {
                     announced = message.key to message.time
                     announce()
                 }
@@ -254,7 +254,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                     when (step) {
                         CardStep.Reading, CardStep.Listening, CardStep.Sending -> return@collectLatest
                         CardStep.Sent -> delay(MESSAGE_SENT_MS)
-                        else -> delay(MESSAGE_CARD_MS)
+                        else -> delay(if (message.silent) MESSAGE_CARD_MS / 2 else MESSAGE_CARD_MS)
                     }
                     MessageStore.dismiss()
                 }
@@ -265,6 +265,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         lifecycleScope.launch {
             app.settings.config.collectLatest {
                 config = it
+                MessageStore.showMutedGroups = it.messageMutedGroups
                 if (!it.clusterMediaSync) app.clusterMedia.reset()
                 phones.setEnabled(it.phoneControl)
                 kick.trySend(Unit)
@@ -744,6 +745,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         } },
         markRead = { MessageStore.state.value?.chat?.let { chat ->
             lifecycleScope.launch { WhatsApp.call(this@OverlayService, "read", JSONObject().put("chat", chat)) }
+            MessageStore.dismiss()
+        } },
+        mute = { MessageStore.state.value?.chat?.let { chat ->
+            lifecycleScope.launch { WhatsApp.call(this@OverlayService, "mute", JSONObject().put("chat", chat)) }
             MessageStore.dismiss()
         } },
         open = { MessageStore.state.value?.let { message ->
@@ -1310,9 +1315,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val NOTIFICATION_ID = 1
         private const val AGENT_HIDE_DELAY_MS = 1_500L
         private const val AGENT_PANEL_MARGIN_DP = 12
-        private const val AGENT_PANEL_HEIGHT_DP = 84
+        private const val AGENT_PANEL_HEIGHT_DP = 126
         private const val MESSAGE_CARD_WIDTH_DP = 820
-        /** How long a message's card stays up untouched; its notification stays until it is read. */
+        /** How long a message's card stays up untouched (half of it from a muted group); its notification stays until it is read. */
         private const val MESSAGE_CARD_MS = 15_000L
         private const val MESSAGE_SENT_MS = 1_500L
         private const val MAX_QUOTED = 500

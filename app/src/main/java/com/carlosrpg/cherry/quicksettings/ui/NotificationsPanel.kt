@@ -157,6 +157,10 @@ fun NotificationsPanel(
         else {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 itemsIndexed(notices, key = { _, it -> it.key }) { i, notice ->
+                    // The list comes app by app: each app's name once, over its own.
+                    if (notices.getOrNull(i - 1)?.app != notice.app) QsText(
+                        notice.app, 20.sp, Qs.Muted, FontWeight.SemiBold, Modifier.padding(start = 12.dp, top = if (i == 0) 0.dp else 10.dp, bottom = 10.dp),
+                    )
                     NoticeCard(
                         notice, actions, showText || notice.message == null, ticks, opened == notice.key,
                         leaveAfterMs = if (clearing) CLEAR_STAGGER_MS * minOf(i, CLEAR_STAGGERED) else null,
@@ -324,7 +328,7 @@ private fun Opened(notice: Notice, actions: NoticeActions, instead: String?, hol
         CardStep.Sending -> listOf(Choice(Icons.Send, stringResource(R.string.message_sending), Qs.Muted) { })
         CardStep.Sent -> listOf(Choice(Icons.Check, stringResource(R.string.message_sent), Qs.Energy) { })
         else -> buildList {
-            notice.message?.let { message ->
+            notice.message?.takeIf { !it.silent }?.let { message ->
                 if (now == CardStep.Reading) add(Choice(Icons.Stop, stringResource(R.string.message_stop), Qs.Route, ::quiet))
                 else add(Choice(Icons.Volume, stringResource(R.string.message_read), Qs.Route) {
                     begin(CardStep.Reading) { actions.read(message); CardStep.Shown }

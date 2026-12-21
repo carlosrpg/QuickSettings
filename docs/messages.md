@@ -1,6 +1,7 @@
 # Messages
 
-New WhatsApp messages show as a card over any app, as on Android Auto: who wrote, what, and three buttons. They come
+New WhatsApp messages show as a card over any app, as on Android Auto: who wrote, every unread message of that
+conversation (more than fit scroll), and four buttons. They come
 from [WhatsApp Automotive](https://github.com/carlosrpg/WhatsApp-Automotive), which must be installed and signed with
 the same key; **Settings › App update** installs and updates it, as it does Waze. That app decides who may see a message: only while the phone of the person it is for is connected to the
 car by Bluetooth. When the phone leaves, the notification goes and the card with it.
@@ -9,6 +10,9 @@ car by Bluetooth. When the phone leaves, the notification goes and the card with
 - **Reply** starts the assistant, which asks what to answer, reads it back and sends it only after a spoken yes. The
   message goes to Gemini for this. Without a Gemini key the answer is dictated and sent with a tap.
 - **Mark as read** does so in WhatsApp too. A tap on the message opens the chat.
+- **Mute** mutes the conversation in WhatsApp itself for eight hours, on the phone as well.
+
+A message from a group the person has muted still shows, for half as long and with no buttons; it is never announced. Settings → Messages → Show muted groups switches these off altogether, in the notifications panel too.
 
 **Settings › Messages › Assistant announces messages** (off by default) has the assistant speak up for each new
 message: "You have a message from Ana. Do you want me to read it?", then it listens a few seconds. On a yes it reads

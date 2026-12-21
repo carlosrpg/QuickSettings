@@ -19,6 +19,7 @@ data class MessageLine(val sender: String, val text: String, val voice: String? 
  * @property chat WhatsApp's id of it, what an answer is sent to; null when the notification came without one.
  * @property title the person, or the group.
  * @property lines the unread messages, oldest first.
+ * @property silent from a group the person has muted: shown briefly, never announced, with nothing to do about it.
  */
 data class CarMessage(
     val key: String,
@@ -29,6 +30,7 @@ data class CarMessage(
     val time: Long,
     val picture: Bitmap?,
     val open: PendingIntent?,
+    val silent: Boolean = false,
 )
 
 /** What is said of [message] aloud: each sender once, then their messages. */
@@ -50,7 +52,7 @@ object MessageStore {
     private val announced = HashMap<String, Pair<Long, Int>>()
 
     fun posted(context: Context, sbn: StatusBarNotification) {
-        val message = read(context, sbn) ?: return
+        val message = read(context, sbn)?.takeIf(::wanted) ?: return
         val news = message.time to message.lines.size
         if (announced.put(message.key, news) != news || _state.value?.key == message.key) _state.value = message
     }
@@ -64,6 +66,12 @@ object MessageStore {
     fun dismiss() {
         _state.value = null
     }
+
+    /** Not a muted group's message while the driver has those switched off. */
+    internal fun wanted(message: CarMessage): Boolean = !message.silent || showMutedGroups
+
+    /** The setting, kept current by the overlay. */
+    @Volatile var showMutedGroups = true
 
     /** The conversation [sbn] tells of; null when it is not a message. */
     internal fun read(context: Context, sbn: StatusBarNotification): CarMessage? {
@@ -85,6 +93,7 @@ object MessageStore {
             time = last.timestamp,
             picture = n.getLargeIcon()?.loadDrawable(context)?.toBitmap(PICTURE_PX),
             open = n.contentIntent,
+            silent = extras.getBoolean("${WhatsApp.PACKAGE}.SILENT"),
         )
     }
 

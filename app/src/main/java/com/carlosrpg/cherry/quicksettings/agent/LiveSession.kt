@@ -40,7 +40,8 @@ class LiveException(message: String, val setup: Boolean) : IOException(message)
  *
  * Half duplex: while the answer plays, the microphone is not sent, so the model never hears itself from the
  * speakers (the head unit offers no echo cancelling an app can rely on). The microphone opens again once the answer
- * has played, and the conversation ends after [keepListeningMs] of the driver saying nothing.
+ * has played, and the conversation ends when the model says it is over ([END]), after [keepListeningMs] of the driver
+ * saying nothing, or once the model has left what it hears unanswered for a while (the cabin talking, not the driver).
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LiveSession(
@@ -111,29 +112,41 @@ class LiveSession(
         var words = StringBuilder()
         var userTurn = !waitingForModel // the next words heard start a new utterance of the driver's
         var modelBusy = waitingForModel
+        // The model owes an answer for certain (a typed request, a touched choice, a function's result), not only because something was heard.
+        var owed = waitingForModel
+        var ending = false
         var lastActivity = SystemClock.elapsedRealtime()
+        var lastModel = lastActivity
         while (true) {
             // Quiet: the answer has played and the driver says nothing. With choices on screen, a while longer to touch one.
             val playing = speaker.busy()
             val limit = if (panelShown()) PANEL_WAIT_MS else keepListeningMs
-            val idleFor = SystemClock.elapsedRealtime() - lastActivity
-            if (!modelBusy && !playing && idleFor >= limit) {
-                Log.i(TAG, "nothing more said: conversation over")
+            val now = SystemClock.elapsedRealtime()
+            val idleFor = now - lastActivity
+            if (over(ending, modelBusy, playing, idleFor, now - lastModel, limit)) {
+                Log.i(TAG, if (ending) "the model ended the conversation" else "nothing more said: conversation over")
                 return
             }
-            if (modelBusy && idleFor >= MODEL_SILENT_MS) throw LiveException("the model stopped answering", setup = false)
+            if (modelBusy && idleFor >= MODEL_SILENT_MS) {
+                // Only sounds it did not answer (as told to, when they are not for it): no failure to tell the driver of.
+                if (!owed) return
+                throw LiveException("the model stopped answering", setup = false)
+            }
             val event = select<Event?> {
                 events.onReceive { it }
                 picks.onReceive { choice ->
                     gate.onUtterance()
                     post(socket, JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(Gemini.userText("The driver touched this choice on the panel: $choice"))).put("turnComplete", true)))
                     modelBusy = true
+                    owed = true
+                    lastModel = SystemClock.elapsedRealtime()
                     null
                 }
                 onTimeout(TICK_MS) { null }
             }
             if (event != null) lastActivity = SystemClock.elapsedRealtime()
             if (playing) lastActivity = SystemClock.elapsedRealtime()
+            if (playing || event is Event.Said || event is Event.Calls) lastModel = SystemClock.elapsedRealtime()
             when (event) {
                 null -> if (!modelBusy && !playing && !speaker.busy()) onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
                 is Event.Heard -> {
@@ -155,21 +168,34 @@ class LiveSession(
                 }
                 is Event.Calls -> {
                     modelBusy = true
+                    owed = true
                     val responses = JSONArray()
                     for (call in event.calls) {
+                        if (call.name == END) {
+                            // Answered like any function, so the model can finish its sentence; the turn's end closes the session.
+                            ending = true
+                            responses.put(JSONObject().put("name", call.name).put("response", JSONObject().put("ok", true)).apply { call.id?.let { put("id", it) } })
+                            continue
+                        }
                         onState(AgentState(AgentPhase.ACTING, describe(call)))
                         val result = tools.run(call)
                         Log.i(TAG, "${call.name} ${call.args} -> ${result.toString().take(LOG_RESULT_CHARS)}")
                         responses.put(JSONObject().put("name", call.name).put("response", result).apply { call.id?.let { put("id", it) } })
                     }
                     post(socket, JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)))
-                    onState(AgentState(AgentPhase.THINKING, describe(event.calls.last())))
+                    event.calls.lastOrNull { it.name != END }?.let { onState(AgentState(AgentPhase.THINKING, describe(it))) }
                 }
                 Event.Interrupted -> speaker.flush()
                 Event.TurnComplete -> {
                     Log.i(TAG, "heard: ${words.toString().trim()}; answered: ${said.toString().trim()}")
                     modelBusy = false
+                    owed = false
                     userTurn = true
+                    if (ending) {
+                        while (speaker.busy()) kotlinx.coroutines.delay(TICK_MS)
+                        Log.i(TAG, "the model ended the conversation")
+                        return
+                    }
                 }
                 is Event.Closed -> {
                     if (modelBusy || event.why != null) Log.w(TAG, "session closed: ${event.why}")
@@ -204,6 +230,7 @@ class LiveSession(
         // The recording-only function is of no use here: the model hears the driver directly.
         val declarations = JSONArray()
         for (i in 0 until tools.declarations.length()) tools.declarations.getJSONObject(i).takeIf { it.optString("name") != AgentTools.HEARD }?.let(declarations::put)
+        declarations.put(JSONObject().put("name", END).put("description", "Ends the conversation and closes the microphone. Call it once the driver's request is done, or when what you heard was not meant for you."))
         return JSONObject().put(
             "setup",
             JSONObject()
@@ -375,6 +402,21 @@ class LiveSession(
     }
 
     companion object {
+        /** The function the model ends the conversation with. Live sessions only: the step-by-step way ends with each answer. */
+        const val END = "end_conversation"
+        /** After the model ended the conversation: this long for the rest of its turn to come, should the turn's end never be told. */
+        private const val ENDING_MS = 1_500L
+        /** The model has said and done nothing for this long while things were heard: they are not for it, and the microphone closes. */
+        private const val MAX_UNANSWERED_MS = 30_000L
+
+        /**
+         * Whether the conversation is over, the answer having played: the model ended it, the driver has said nothing
+         * for [limitMs], or the model has left everything heard for [unansweredMs] unanswered (people talking to each
+         * other keep the microphone hearing things, which must not keep it open for ever).
+         */
+        internal fun over(ending: Boolean, modelBusy: Boolean, playing: Boolean, idleMs: Long, unansweredMs: Long, limitMs: Long): Boolean =
+            !playing && ((ending && idleMs >= ENDING_MS) || (!modelBusy && idleMs >= limitMs) || unansweredMs >= MAX_UNANSWERED_MS)
+
         /**
          * A short rising chime (two soft notes, 0.2 s) at the answer's rate: the car heard the wake phrase and listens.
          */

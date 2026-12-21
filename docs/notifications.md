@@ -4,7 +4,8 @@ The car's own screen shows only the notifications of its own apps. The open draw
 the bell in the header, or a swipe right (left where a swipe right closes the drawer), brings it in. The sliders and
 the trips deck keep their own drags.
 
-The page is Android's own list, so it survives this app being killed, and dismissing here dismisses everywhere. Left out:
+The page is Android's own list, so it survives this app being killed, and dismissing here dismisses everywhere. It comes app by app
+(the app with the newest first, its name over its own), and within an app conversation by conversation. Left out:
 running services, the route, the player, downloads under way, notifications their app marked as minimal, and a group's
 summary while its members show. With **Settings › Messages › Show the text** off, a message only says who wrote.
 
