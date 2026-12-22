@@ -285,6 +285,7 @@
     <string name="update_failed">Update failed: %1$s</string>
     <string name="update_saved">Install refused (%1$s). The APK was saved to Download/%2$s: install it from the file manager.</string>
     <string name="waze_title">Waze for the car</string>
+    <string name="maps_title">Google Maps for the car</string>
     <string name="whatsapp_title">WhatsApp for the car</string>
     <string name="car_app_not_installed">Not installed</string>
     <string name="car_app_installed">Installed: %1$s</string>

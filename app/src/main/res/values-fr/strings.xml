@@ -284,6 +284,7 @@
     <string name="update_failed">Échec de la mise à jour : %1$s</string>
     <string name="update_saved">Installation refusée (%1$s). L’APK a été enregistré dans Download/%2$s : installez-le depuis le gestionnaire de fichiers.</string>
     <string name="waze_title">Waze pour la voiture</string>
+    <string name="maps_title">Google Maps pour la voiture</string>
     <string name="whatsapp_title">WhatsApp pour la voiture</string>
     <string name="car_app_not_installed">Non installé</string>
     <string name="car_app_installed">Installé : %1$s</string>
