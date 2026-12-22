@@ -31,6 +31,8 @@ import java.util.concurrent.ConcurrentHashMap
 /** An app of the car installed and updated from here: the latest release of [repo], whose tags are [tagPrefix] and the APK's version name. */
 enum class CarApp(val packageName: String, val repo: String, val tagPrefix: String, @StringRes val title: Int) {
     WAZE("com.carlosrpg.waze", "carlosrpg/waze-notify-patcher", "waze-", R.string.waze_title),
+    /** The patched build keeps Google Maps' own id: over an unpatched Maps (another signing key) the install is refused. */
+    MAPS("com.google.android.apps.maps", "carlosrpg/maps-cluster-patcher", "maps-", R.string.maps_title),
     WHATSAPP(WhatsApp.PACKAGE, "carlosrpg/WhatsApp-Automotive", "v", R.string.whatsapp_title),
 }
 

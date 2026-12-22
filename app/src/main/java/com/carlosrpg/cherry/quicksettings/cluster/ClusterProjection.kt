@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings.cluster
 
 import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
@@ -36,8 +37,10 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     val onCluster: StateFlow<String?> = _onCluster.asStateFlow()
 
     /** Apps [sendToCluster] keeps on both screens (a second window stays on the centre display), each with the
-     *  class of its main (map) activity. */
-    val dualWindowApps: Map<String, String> get() = DUAL_WINDOW_APPS
+     *  class of its main (map) activity. Google Maps counts only as the patched build, which has a cluster window. */
+    val dualWindowApps: Map<String, String>
+        get() = DUAL_WINDOW_APPS.filter { (pkg, app) -> app.secondCentreWindow || hasActivity(pkg, app.clusterActivity) }
+            .mapValues { it.value.mainActivity }
 
     /**
      * The cluster's display: display 2, else another 1920x720 one. Null when neither is listed
@@ -60,6 +63,7 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         val launch = launchIntentFor(packageName)?.setFlags(LAUNCH_FLAGS) ?: return false
         delayedLaunch?.let(handler::removeCallbacks)
         delayedLaunch = null
+        val dual = DUAL_WINDOW_APPS[packageName]
         return try {
             signals?.toCluster()
             if (packageName in PHONE_PROJECTIONS) {
@@ -69,13 +73,13 @@ class ClusterProjection(private val context: Context, private val signals: Clust
                     delayedLaunch = null
                     runCatching { context.startActivity(launch, fullscreenOn(display)) }
                 }.also { handler.postDelayed(it, PROJECTION_DELAY_MS) }
-            } else if (packageName in DUAL_WINDOW_APPS && startClusterWindow(packageName, display)) {
+            } else if (dual != null && startClusterWindow(packageName, dual.clusterActivity, display)) {
                 // its own window stays on the centre display; the map window opened (or came forward) on the cluster
-            } else if (packageName in DUAL_WINDOW_APPS && onBothScreens(packageName, display)) {
+            } else if (dual?.secondCentreWindow == true && onBothScreens(packageName, display)) {
                 // Already split: starting it again would rebuild its centre window (Waze closing and reopening).
             } else {
                 context.startActivity(launch, fullscreenOn(display))
-                if (packageName in DUAL_WINDOW_APPS) {
+                if (dual?.secondCentreWindow == true) {
                     // A second window of the same app stays on the centre display (search, reports) while the map
                     // stays on the cluster; it opens once the move above has settled.
                     val centre = launchIntentFor(packageName)?.setFlags(DUAL_WINDOW_FLAGS)
@@ -106,8 +110,8 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         val launch = launchIntentFor(packageName)
         return try {
             signals?.toCenter()
-            // its map window on the cluster closes (the patched Waze); its own one is on the centre display
-            if (packageName in DUAL_WINDOW_APPS) context.sendBroadcast(Intent(ACTION_CLOSE_CLUSTER_WINDOW).setPackage(packageName))
+            // its map window on the cluster closes (a patched app); its own one is on the centre display
+            DUAL_WINDOW_APPS[packageName]?.let { context.sendBroadcast(Intent(it.closeAction).setPackage(packageName)) }
             if (launch != null) context.startActivity(launch.setFlags(LAUNCH_FLAGS), fullscreenOn(Display.DEFAULT_DISPLAY))
             _onCluster.value = null
             true
@@ -117,19 +121,22 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     }
 
     /**
-     * Starts the patched Waze's map window, ClusterMainActivity, on the cluster [display]: a class of its own, opened as
-     * a document task, so it never lands on Waze's own task (which a launcher may have started from either of its
-     * activities) and a repeat start brings the same window forward. False when this Waze has no such activity (built
-     * before it): the caller then moves Waze's own window and opens a second one on the centre display.
+     * Starts a patched app's map window ([activity]) on the cluster [display]: a class of its own, opened as a
+     * document task, so it never lands on the app's own task (which a launcher may have started from any of its
+     * activities) and a repeat start brings the same window forward. False when the installed app has no such
+     * activity (a Waze built before it, an unpatched Google Maps): the caller then moves the app's own window.
      */
-    private fun startClusterWindow(packageName: String, display: Int): Boolean = try {
-        val intent = Intent().setClassName(packageName, CLUSTER_ACTIVITY)
+    private fun startClusterWindow(packageName: String, activity: String, display: Int): Boolean = try {
+        val intent = Intent().setClassName(packageName, activity)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         context.startActivity(intent, fullscreenOn(display))
         true
     } catch (e: ActivityNotFoundException) {
         false
     }
+
+    private fun hasActivity(packageName: String, activity: String): Boolean =
+        runCatching { context.packageManager.getActivityInfo(ComponentName(packageName, activity), 0) }.isSuccess
 
     /** Whether [packageName] has a window on the cluster [display] and one on the centre display; false when unknown. */
     private fun onBothScreens(packageName: String, display: Int): Boolean {
@@ -179,15 +186,38 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         const val PROJECTION_DELAY_MS = 650L
         val PHONE_PROJECTIONS = setOf("com.desaysv.vehicle.carplayapp", "com.google.android.projection.sink")
 
-        /** Apps that run a second window on the centre display while one is on the cluster: the patched Waze, whose
-         *  cluster layout is decided per window (stock Waze would move its cluster car marker). */
-        val DUAL_WINDOW_APPS = mapOf("com.carlosrpg.waze" to "com.waze.MainActivity")
+        /** Apps that keep a window on the centre display while their map shows on the cluster: the patched Waze and
+         *  the patched Google Maps, whose cluster layout is decided per window. */
+        val DUAL_WINDOW_APPS = mapOf(
+            "com.carlosrpg.waze" to DualWindowApp(
+                mainActivity = "com.waze.MainActivity",
+                clusterActivity = "com.carlosrpg.wazenotify.ClusterMainActivity",
+                closeAction = "com.carlosrpg.wazenotify.CLOSE_CLUSTER_WINDOW",
+                secondCentreWindow = true,
+            ),
+            // The patched build keeps Google Maps' own id; the unpatched app has no cluster window and is only moved.
+            "com.google.android.apps.maps" to DualWindowApp(
+                mainActivity = "com.google.android.maps.MapsActivity",
+                clusterActivity = "com.carlosrpg.mapscluster.ClusterMapsActivity",
+                closeAction = "com.carlosrpg.mapscluster.CLOSE_CLUSTER_WINDOW",
+                secondCentreWindow = false,
+            ),
+        )
         const val DUAL_WINDOW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
             Intent.FLAG_ACTIVITY_NEW_DOCUMENT
         const val DUAL_WINDOW_DELAY_MS = 800L
-        /** The patched Waze's map window for the cluster (its tools/cluster_activity.py). */
-        const val CLUSTER_ACTIVITY = "com.carlosrpg.wazenotify.ClusterMainActivity"
-        /** The patched Waze closes its cluster window on this broadcast (its ClusterLayout). */
-        const val ACTION_CLOSE_CLUSTER_WINDOW = "com.carlosrpg.wazenotify.CLOSE_CLUSTER_WINDOW"
     }
 }
+
+/**
+ * An app with a window on each screen. [mainActivity] shows its map on the centre display; the patched app declares
+ * [clusterActivity], its map window for the cluster (its tools/cluster_activity.py), and closes that window on the
+ * [closeAction] broadcast (its ClusterLayout). [secondCentreWindow]: a build without [clusterActivity] is moved to
+ * the cluster and gets a second window of [mainActivity] on the centre display (Waze); otherwise it is only moved.
+ */
+data class DualWindowApp(
+    val mainActivity: String,
+    val clusterActivity: String,
+    val closeAction: String,
+    val secondCentreWindow: Boolean,
+)

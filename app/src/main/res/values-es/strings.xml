@@ -284,6 +284,7 @@
     <string name="update_failed">Falló la actualización: %1$s</string>
     <string name="update_saved">Instalación rechazada (%1$s). El APK se guardó en Download/%2$s: instálalo desde el administrador de archivos.</string>
     <string name="waze_title">Waze para el auto</string>
+    <string name="maps_title">Google Maps para el auto</string>
     <string name="whatsapp_title">WhatsApp para el auto</string>
     <string name="car_app_not_installed">No instalado</string>
     <string name="car_app_installed">Instalado: %1$s</string>
