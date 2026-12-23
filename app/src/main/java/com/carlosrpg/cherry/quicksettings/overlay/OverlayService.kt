@@ -331,15 +331,25 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         lifecycleScope.launch {
             // "Waze on both screens" (setting): each time the patched Waze comes to the front on this screen, it gets
             // its second window, the map, on the cluster (or, with that window there, the cluster's view back).
-            val starts = app.cluster.dualWindowApps.keys.mapNotNull { pkg ->
-                runCatching { packageManager.getLaunchIntentForPackage(pkg)?.component?.className }.getOrNull()?.let { pkg to it }
-            }.toMap()
-            val dual = DualNavTrigger(app.cluster.dualWindowApps, starts)
+            // The apps change while this runs: a patched Google Maps installed or updated later has a cluster window
+            // the one before it had not. The trigger is rebuilt when they do.
+            var apps = emptyMap<String, String>()
+            var dual = DualNavTrigger(apps)
             val activities = HashMap<String, Boolean>()
             // Screens coming up on the centre display, from the accessibility service: usage stats miss a window moved
             // back from the cluster. Only activities count, so a popup (or this app's drawer) does not make Waze "come back".
             TapRelayService.centreScreens.collect { screen ->
                 if (!config.clusterDualNav) return@collect
+                val now = withContext(app.workerDispatcher) { app.cluster.dualWindowApps }
+                if (now != apps) {
+                    apps = now
+                    val starts = withContext(app.workerDispatcher) {
+                        now.keys.mapNotNull { pkg ->
+                            runCatching { packageManager.getLaunchIntentForPackage(pkg)?.component?.className }.getOrNull()?.let { pkg to it }
+                        }.toMap()
+                    }
+                    dual = DualNavTrigger(now, starts)
+                }
                 val isActivity = activities.getOrPut(screen) {
                     withContext(app.workerDispatcher) {
                         runCatching { packageManager.getActivityInfo(ComponentName.unflattenFromString(screen)!!, 0) }.isSuccess
