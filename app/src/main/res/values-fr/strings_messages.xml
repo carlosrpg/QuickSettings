@@ -29,7 +29,7 @@
     <string name="announce_ask">Vous avez un message de %1$s. Voulez-vous que je le lise ?</string>
     <string name="announce_ask_voice">Vous avez un message vocal de %1$s. Voulez-vous que je le fasse écouter ?</string>
     <string name="announce_reply">Voulez-vous répondre ?</string>
-    <string name="announce_send">Envoyer : %1$s ?</string>
+    <string name="announce_send">Votre message : %1$s. Je l\'envoie ?</string>
     <string name="announce_yes">oui,ouais,d\'accord,vas-y,lis,lis-le,joue,répondre,réponds,envoie,ok,yes</string>
     <string name="announce_no">non,pas maintenant,plus tard,no</string>
 </resources>

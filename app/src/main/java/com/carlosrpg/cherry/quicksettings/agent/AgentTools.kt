@@ -9,6 +9,7 @@ import app.jconfig.carbus.carinfo.CarItemCatalog
 import app.jconfig.carbus.carinfo.WriteCare
 import app.jconfig.carbus.carinfo.ClimateSwitch
 import app.jconfig.carbus.carinfo.RegenLevel
+import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.car.Assist
 import com.carlosrpg.cherry.quicksettings.media.VolumeChannel
@@ -341,7 +342,7 @@ class AgentTools(
         val signature = "whatsapp $chat $text"
         if (!gate.confirmed(signature)) {
             gate.asked(signature)
-            return blocked("NEEDS_CONFIRM").put("to", name).put("text", text)
+            return blocked("NEEDS_CONFIRM").put("to", name).put("text", text).put("say", context.getString(R.string.announce_send, text))
         }
         return WhatsApp.call(context, "send", JSONObject().put("chat", chat).put("text", text))
     }

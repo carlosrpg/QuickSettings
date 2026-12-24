@@ -289,23 +289,22 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /**
-     * Checks GitHub Pages for a newer build and installs it, with Android's own confirm screen.
-     * Below it the car's other apps ([CarApp]: Waze, WhatsApp): their latest GitHub releases are looked up when the
-     * panel shows, and a button installs one that is missing or updates one at another version.
+     * One button checks every app at once ([AppUpdater.refresh], which also runs by itself every two minutes). Then this
+     * app and the car's others ([CarApp]), each with a button when it is missing or at another version than the latest;
+     * the install shows Android's own confirm screen.
      */
     @Composable
     private fun UpdatePanel() = Panel(R.string.update_title) {
         val scope = rememberCoroutineScope()
-        var latest by remember { mutableStateOf<String?>(null) }
+        val latest by AppUpdater.latest.collectAsState()
         var message by remember { mutableStateOf<String?>(null) }
-        /** The package being checked or installed (this app or a [CarApp]); null when idle. One at a time. */
+        /** The package being installed (this app or a [CarApp]), or [CHECK]; null when idle. One at a time. */
         var busyFor by remember { mutableStateOf<String?>(null) }
         /** The APK of the install in progress: the refused-install fallback copies it to Download/. */
         var pendingApk by remember { mutableStateOf<java.io.File?>(null) }
         val context = this@SettingsActivity
         fun installedApps() = CarApp.entries.associateWith { AppUpdater.installedVersion(context, it.packageName) }
         var installed by remember { mutableStateOf(installedApps()) }
-        val releases = remember { mutableStateMapOf<CarApp, AppUpdater.Release>() }
         val failed = stringResource(R.string.update_failed, "%s")
         val waiting = stringResource(R.string.update_waiting)
         // The session's result: Android's confirm screen first, then success or the reason it failed.
@@ -355,52 +354,47 @@ class SettingsActivity : ComponentActivity() {
             }
         }
 
-        fun check(app: CarApp) = run(app.packageName) {
-            releases[app] = withContext(Dispatchers.IO) { AppUpdater.latest(app) }
-            busyFor = null
-        }
-        // Quietly: without internet each app just offers to check.
-        LaunchedEffect(Unit) {
-            CarApp.entries.forEach { app -> withContext(Dispatchers.IO) { runCatching { AppUpdater.latest(app) }.getOrNull() }?.let { releases[app] = it } }
-        }
-
-        val newer = latest?.let { AppUpdater.isNewer(it, BuildConfig.VERSION_NAME) } == true
-        QsText(stringResource(R.string.status_version, BuildConfig.VERSION_NAME), 14.sp, Qs.TextSoft)
-        latest?.let { QsText(stringResource(if (newer) R.string.update_latest else R.string.update_current, it), 14.sp, Qs.TextSoft) }
-        message?.let { Text(it, color = Qs.Warm, fontSize = 13.sp) }
-        val label = when {
-            busyFor == packageName -> stringResource(if (newer) R.string.update_downloading else R.string.update_checking)
-            newer -> stringResource(R.string.update_install, latest!!)
-            else -> stringResource(R.string.update_check)
-        }
-        GlassButton(null, label, {
-            run(packageName) {
-                if (!newer) {
-                    latest = withContext(Dispatchers.IO) { AppUpdater.latestVersion() }
-                    busyFor = null
-                } else withContext(Dispatchers.IO) {
-                    val apk = AppUpdater.download(context).also { pendingApk = it }
-                    AppUpdater.install(context, apk)
-                }
+        val checkLabel = stringResource(if (busyFor == CHECK) R.string.update_checking else R.string.update_check)
+        GlassButton(null, checkLabel, {
+            run(CHECK) {
+                AppUpdater.refresh(context)?.let { message = failed.format(it.message ?: it.javaClass.simpleName) }
+                installed = installedApps()
+                busyFor = null
             }
-        }, label = label)
+        }, label = checkLabel)
+        message?.let { Text(it, color = Qs.Warm, fontSize = 13.sp) }
+
+        QsText(stringResource(R.string.status_version, BuildConfig.VERSION_NAME), 14.sp, Qs.TextSoft)
+        latest.app?.let { version ->
+            if (AppUpdater.isNewer(version, BuildConfig.VERSION_NAME)) {
+                val action = if (busyFor == packageName) stringResource(R.string.update_downloading) else stringResource(R.string.update_install, version)
+                GlassButton(null, action, {
+                    run(packageName) {
+                        withContext(Dispatchers.IO) {
+                            val apk = AppUpdater.download(context).also { pendingApk = it }
+                            AppUpdater.install(context, apk)
+                        }
+                    }
+                }, label = action)
+            } else QsText(stringResource(R.string.update_current), 14.sp, Qs.TextSoft)
+        }
 
         CarApp.entries.forEach { app ->
             val version = installed[app]
-            val release = releases[app]
+            val release = latest.others[app]
             QsText(stringResource(app.title), 16.sp, weight = FontWeight.SemiBold)
             QsText(version?.let { stringResource(R.string.car_app_installed, it) } ?: stringResource(R.string.car_app_not_installed), 14.sp, Qs.TextSoft)
+            if (release == null) return@forEach // not looked up yet: there is nothing to offer
             // Any other version than the latest release counts as out of date.
             val action = when {
-                busyFor == app.packageName -> stringResource(if (release == null) R.string.update_checking else R.string.update_downloading)
-                release == null -> stringResource(R.string.update_check)
+                busyFor == app.packageName -> stringResource(R.string.update_downloading)
                 version == null -> stringResource(R.string.car_app_install, release.version)
                 version != release.version -> stringResource(R.string.update_install, release.version)
                 else -> null
             }
             if (action == null) QsText(stringResource(R.string.update_current), 14.sp, Qs.TextSoft)
             else GlassButton(null, action, {
-                if (release == null) check(app) else run(app.packageName) {
+                run(app.packageName) {
                     withContext(Dispatchers.IO) {
                         val apk = AppUpdater.download(context, app, release).also { pendingApk = it }
                         AppUpdater.install(context, apk, app.packageName)
@@ -1455,6 +1449,8 @@ fun WidgetType.subtitleRes(): Int = when (this) {
 /** Google AI Studio's page where a Gemini API key is created. */
 private const val KEY_PAGE = "https://aistudio.google.com/api-keys"
 private const val STATUS_REFRESH_MS = 1_500L
+/** What is under way in the update panel when it is the check of every app, not an install. */
+private const val CHECK = "check"
 
 private const val SETTINGS_FONT_SCALE = 1.25f
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
@@ -334,38 +335,37 @@ private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp) {
     }
 }
 
+private val CloseRed = Color(0xFFE5484D)
+
+/**
+ * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): a square button that ends
+ * the conversation, with the assistant's microphone as a badge on its corner. The top bar, always up meanwhile, says the rest.
+ */
+@Composable
+fun AgentPanel(onClose: () -> Unit) {
+    val close = stringResource(R.string.agent_overlay_close)
+    Box {
+        Box(
+            Modifier.padding(end = 8.dp, bottom = 8.dp).size(84.dp).clip(RoundedCornerShape(18.dp)).background(CloseRed)
+                .clickable(onClickLabel = close, onClick = onClose),
+            Alignment.Center,
+        ) {
+            QsIcon(Icons.Close, Color.White, 45.dp, strokeWidth = 2.6f)
+        }
+        Box(Modifier.align(Alignment.BottomEnd).size(36.dp).clip(CircleShape).background(Color.Black).padding(3.dp).clip(CircleShape).background(Qs.Route), Alignment.Center) {
+            QsIcon(Icons.Mic, Color.White, 19.dp, strokeWidth = 2.4f)
+        }
+    }
+}
+
 /**
  * The assistant in the song's place. Each phase has its own colour and icon, so a glance tells them apart: blue
  * and breathing with a microphone while it hears the driver, amber and breathing while it waits for the model,
  * violet and steady with a play mark while it carries out an action (named beside it), green while it answers.
  * The phase is a small coloured caption; the action or the answer under it gets two lines.
  */
-/**
- * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): a square button that ends
- * the conversation, then the assistant's state as the top bar shows it, on a dark card that reads over any screen.
- */
-private val CloseRed = Color(0xFFE5484D)
-
 @Composable
-fun AgentPanel(agent: AgentState, onClose: () -> Unit, tile: Dp = 84.dp) {
-    Row(
-        Modifier.widthIn(max = 840.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val close = stringResource(R.string.agent_overlay_close)
-        Box(
-            Modifier.size(tile).clip(RoundedCornerShape(18.dp)).background(CloseRed).clickable(onClickLabel = close, onClick = onClose),
-            Alignment.Center,
-        ) {
-            QsIcon(Icons.Close, Color.White, 45.dp, strokeWidth = 2.6f)
-        }
-        Spacer(Modifier.width(18.dp))
-        AgentStatus(agent, Modifier.padding(end = 12.dp), 72.dp, 30.sp)
-    }
-}
-
-@Composable
-private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp, label: TextUnit = 20.sp) {
+private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp) {
     val (color, icon, name) = when (agent.phase) {
         AgentPhase.LISTENING -> Triple(Qs.Route, Icons.Mic, R.string.agent_listening)
         AgentPhase.THINKING -> Triple(Qs.Warm, Icons.Voice, R.string.agent_thinking)
@@ -383,7 +383,7 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp = 48.dp,
         Spacer(Modifier.width(10.dp))
         val text = agent.text
         if (text == null) {
-            Shadowed { Text(stringResource(name), color = Qs.Text, fontSize = label, lineHeight = label * 1.1f, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            Shadowed { Text(stringResource(name), color = Qs.Text, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         } else {
             // What it is doing takes the top third of the tile's height, the words heard or said the other two thirds.
             val density = LocalDensity.current

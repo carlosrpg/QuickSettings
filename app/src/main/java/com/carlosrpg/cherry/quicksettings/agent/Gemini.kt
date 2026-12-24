@@ -107,11 +107,13 @@ object Gemini {
         return (0 until list.length()).mapNotNull(list::optJSONObject)
             .filter { m -> m.optJSONArray("supportedGenerationMethods")?.let { a -> (0 until a.length()).any { a.optString(it) == "generateContent" } } == true }
             .map { it.optString("name").removePrefix("models/") }
-            // Not the speech, picture, transcription and robot models, which the same list carries.
-            .filter { name -> name.startsWith("gemini") && OTHER_JOBS.none { it in name } }.sortedDescending()
+            .filter(::converses).sortedDescending()
     }
 
-    private val OTHER_JOBS = listOf("tts", "image", "transcribe", "robotics", "banana", "computer-use", "customtools", "embedding")
+    /** Not one of the speech, picture, transcription, translation and robot models, which the model list carries too. */
+    internal fun converses(name: String) = name.startsWith("gemini") && OTHER_JOBS.none { it in name }
+
+    private val OTHER_JOBS = listOf("tts", "image", "transcribe", "translate", "robotics", "banana", "computer-use", "customtools", "embedding")
 
     /** One call under `/v1beta/models`: a POST of [body], or a GET when there is none. */
     private fun call(key: String, path: String, body: String?, timeoutMs: Int = 60_000): JSONObject {
