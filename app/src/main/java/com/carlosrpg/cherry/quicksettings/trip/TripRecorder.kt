@@ -59,6 +59,9 @@ class TripRecorder(
     private val lock = Mutex()
     private val _live = MutableStateFlow<LiveTrip?>(null)
     val live: StateFlow<LiveTrip?> = _live.asStateFlow()
+    private val _ignition = MutableStateFlow<Boolean?>(null)
+    /** Whether the car is on, as last read; null until it could be read. */
+    val ignition: StateFlow<Boolean?> = _ignition.asStateFlow()
 
     private var listening = false
     private var passive = false
@@ -98,6 +101,7 @@ class TripRecorder(
         if (reading != null) {
             // The item can read "off" on the move: a car that moves is on.
             val on = if ((GpsSpeed.atLeast(reading.speedKmh) ?: 0) > 0) true else reading.ignitionOn
+            if (on != null) _ignition.value = on
             scope.launch { Notices.ignition(on, reading.timeMs) }
         }
         if (reading != null && reading.powerModeRaw != lastPowerRaw) {

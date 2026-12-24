@@ -20,6 +20,7 @@ data class MessageLine(val sender: String, val text: String, val voice: String? 
  * @property title the person, or the group.
  * @property lines the unread messages, oldest first.
  * @property silent from a group the person has muted: shown briefly, never announced, with nothing to do about it.
+ * @property canMute WhatsApp can mute it: its notification then has a button for that.
  */
 data class CarMessage(
     val key: String,
@@ -31,6 +32,7 @@ data class CarMessage(
     val picture: Bitmap?,
     val open: PendingIntent?,
     val silent: Boolean = false,
+    val canMute: Boolean = false,
 )
 
 /** What is said of [message] aloud: each sender once, then their messages. */
@@ -94,6 +96,7 @@ object MessageStore {
             picture = n.getLargeIcon()?.loadDrawable(context)?.toBitmap(PICTURE_PX),
             open = n.contentIntent,
             silent = extras.getBoolean("${WhatsApp.PACKAGE}.SILENT"),
+            canMute = n.actions.orEmpty().any { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MUTE },
         )
     }
 

@@ -1,6 +1,12 @@
 package com.carlosrpg.cherry.quicksettings.settings
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.Test
 
 class AppUpdaterTest {
@@ -15,6 +21,21 @@ class AppUpdaterTest {
         assertThat(AppUpdater.pendingOf(none, "0.2.0", "0.1.9", old, latest)).isEqualTo(AppUpdater.Pending("0.2.0", mapOf(CarApp.WAZE to waze)))
         assertThat(AppUpdater.pendingOf(none, "0.1.9", "0.1.9", mapOf(CarApp.WHATSAPP to "0.2.4"), latest)).isEqualTo(AppUpdater.Pending(others = mapOf(CarApp.WHATSAPP to whatsApp)))
         assertThat(AppUpdater.pendingOf(none, "0.1.9", "0.1.9", emptyMap(), emptyMap()).any).isFalse()
+    }
+
+    @Test
+    fun `it checks at once, on every start, and again after the wait`() = runBlocking {
+        val checks = Channel<Unit>(Channel.UNLIMITED)
+        val starts = MutableStateFlow(false)
+        val slow = launch { AppUpdater.keepChecking(starts, 60_000) { checks.send(Unit) } }
+        withTimeout(5_000) { checks.receive() }
+        assertThat(withTimeoutOrNull(100) { checks.receive() }).isNull() // waiting
+        starts.value = true
+        withTimeout(5_000) { checks.receive() }
+        slow.cancel()
+        val quick = launch { AppUpdater.keepChecking(starts, 10) { checks.send(Unit) } }
+        withTimeout(5_000) { repeat(3) { checks.receive() } }
+        quick.cancel()
     }
 
     @Test

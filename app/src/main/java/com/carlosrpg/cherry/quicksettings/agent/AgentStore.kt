@@ -12,8 +12,7 @@ import org.json.JSONObject
  * @property wake listen all the time for the wake phrase. Off by default: the microphone stays open.
  * @property wakePhrase the driver's own wake phrase, or several separated by commas; blank = the language's default.
  * @property pauseMs how long the driver must be quiet for a spoken request to count as finished.
- * @property overlay while a conversation is under way, a panel at the top left with a button that ends it, the
- *   assistant's state and what it heard or is doing.
+ * @property overlay while a conversation is under way, a button at the top left that ends it.
  * @property voice the car's sound channel the answers are spoken on: NAVIGATION, ASSISTANT or MEDIA.
  * @property model the Gemini model id; editable because the ids change every few months.
  * @property answering the models that answered the settings screen's last test, fastest first: where a request goes

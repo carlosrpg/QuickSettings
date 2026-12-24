@@ -245,11 +245,17 @@ class LiveSession(
         val declarations = JSONArray()
         for (i in 0 until tools.declarations.length()) tools.declarations.getJSONObject(i).takeIf { it.optString("name") != AgentTools.HEARD }?.let(declarations::put)
         declarations.put(JSONObject().put("name", END).put("description", "Ends the conversation and closes the microphone. Call it once the driver's request is done, or when what you heard was not meant for you."))
+        // The model waits for each result: most live models by default talk on meanwhile, and read a message back before hearing that they must ask.
+        for (i in 0 until declarations.length()) declarations.getJSONObject(i).put("behavior", "BLOCKING")
         return JSONObject().put(
             "setup",
             JSONObject()
                 .put("model", "models/$model")
-                .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
+                .put(
+                    "generationConfig",
+                    JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", VOICE)))),
+                )
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
                 .put(
@@ -419,6 +425,8 @@ class LiveSession(
     companion object {
         /** The function the model ends the conversation with. Live sessions only: the step-by-step way ends with each answer. */
         const val END = "end_conversation"
+        /** Google's name for the voice of every conversation: left out, each model speaks with one of its own choosing. */
+        private const val VOICE = "Zephyr"
         /** After the model ended the conversation: this long for the rest of its turn to come, should the turn's end never be told. */
         private const val ENDING_MS = 1_500L
         /** The model has said and done nothing for this long while things were heard: they are not for it, and the microphone closes. */
@@ -476,7 +484,7 @@ class LiveSession(
             return (0 until list.length()).mapNotNull(list::optJSONObject)
                 .filter { m -> m.optJSONArray("supportedGenerationMethods")?.let { a -> (0 until a.length()).any { a.optString(it) == "bidiGenerateContent" } } == true }
                 .map { it.optString("name").removePrefix("models/") }
-                .filter { it.startsWith("gemini") }
+                .filter(Gemini::converses)
                 .sortedWith(compareBy<String> { if ("native-audio" in it) 0 else 1 }.thenBy { if ("preview" in it || "exp" in it) 1 else 0 }.thenByDescending { it })
         }
     }

@@ -4,6 +4,10 @@ import android.os.Looper
 import android.os.Handler
 import android.os.HandlerThread
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.util.Log
 import app.jconfig.carbus.carinfo.CarBus
 import app.jconfig.carbus.carinfo.CarInfoProxy
 import app.jconfig.carbus.cluster.ClusterMedia
@@ -30,7 +34,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.asCoroutineDispatcher
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Process-wide singletons shared by the overlay service and the settings screen. */
@@ -54,6 +61,9 @@ class QuickSettingsApp : Application() {
     lateinit var trips: TripRecorder private set
     /** The voice assistant's settings and memories. */
     val agent by lazy { com.carlosrpg.cherry.quicksettings.agent.AgentStore(this) }
+    private val _online = MutableStateFlow(false)
+    /** The car has a working internet connection (the default network is validated). */
+    val online: StateFlow<Boolean> = _online.asStateFlow()
     /** The phones allowed to control the car, and the pairing in progress. */
     val phones by lazy {
         val prefs = getSharedPreferences("phones", MODE_PRIVATE)
@@ -76,8 +86,20 @@ class QuickSettingsApp : Application() {
         }
     }
 
+    private fun watchNetwork() {
+        val watch = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                _online.value = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+            override fun onLost(network: Network) { _online.value = false }
+        }
+        runCatching { getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(watch) }
+            .onFailure { Log.w("QuickSettingsApp", "cannot watch the network", it) }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        watchNetwork()
         val bus: CarBus = if (BuildConfig.USE_MOCK) seededMockBus() else CarInfoProxy
         bus.init(this) // must run on the main thread or the proxy never connects
         car = CarRepository(bus, scope, hideClimatePanel = ::hideClimatePanel)
@@ -97,12 +119,10 @@ class QuickSettingsApp : Application() {
         // notification listener after the process was killed, an app update) also brings the
         // drawer back. No-op until the overlay permission is granted.
         OverlayService.start(this)
-        // The update mark. Every two minutes: the wait stands still while the car sleeps, so a long one never ends.
+        // Updates of every app: at each start of the car, once its internet is up, and every two minutes. The car may
+        // only have slept, and the wait stands still meanwhile: the ignition is what tells the start then.
         scope.launch {
-            while (true) {
-                AppUpdater.refresh(this@QuickSettingsApp)
-                delay(UPDATE_CHECK_MS)
-            }
+            AppUpdater.keepChecking(combine(online, trips.ignition, ::Pair), UPDATE_CHECK_MS) { AppUpdater.refresh(this@QuickSettingsApp) }
         }
         // A force-stop takes the app's accessibility services (automation, tap pass-through) off
         // the list. Give the system time to bind them as usual (boot, an ordinary start) before

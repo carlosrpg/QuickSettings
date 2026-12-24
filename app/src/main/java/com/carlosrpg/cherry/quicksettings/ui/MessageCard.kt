@@ -67,7 +67,8 @@ private val WhatsAppGreen = Color(0xFF21C063)
 /**
  * A new message over whatever is on screen, the way Android Auto shows one: who wrote, every unread message of the
  * conversation (when [showText]), and large buttons, to hear them, to answer by voice, to be done with them and to
- * mute the conversation. A tap on the message opens the chat. A message from a muted group has no buttons.
+ * mute the conversation (where that can be done). A tap on the message opens the chat. A message from a muted group
+ * has no buttons.
  */
 @Composable
 fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions: MessageActions) {
@@ -114,7 +115,7 @@ fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions:
                         val failed = step == CardStep.Failed
                         CardButton(Icons.Mic, stringResource(if (failed) R.string.message_failed else R.string.message_reply), if (failed) Qs.EnergyLow else Qs.Energy, actions.reply)
                         CardButton(Icons.Check, stringResource(R.string.message_mark_read), Qs.Text, actions.markRead)
-                        CardButton(Icons.Mute, stringResource(R.string.message_mute), Qs.Muted, actions.mute)
+                        if (message.canMute) CardButton(Icons.Mute, stringResource(R.string.message_mute), Qs.Text, actions.mute)
                     }
                 }
                 CardStep.Listening -> CardButton(Icons.Mic, stringResource(R.string.agent_listening), Qs.Route) { }

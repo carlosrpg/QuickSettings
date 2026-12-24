@@ -16,9 +16,16 @@ import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.nav.DebugLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -55,6 +62,13 @@ object AppUpdater {
         val any get() = app != null || others.isNotEmpty()
     }
 
+    /** The newest versions found: this app's, and the release of each [CarApp], installed or not. */
+    data class Latest(val app: String? = null, val others: Map<CarApp, Release> = emptyMap())
+
+    private val _latest = MutableStateFlow(Latest())
+    /** Set by [refresh]: the settings screen shows it. */
+    val latest: StateFlow<Latest> = _latest.asStateFlow()
+
     private val _pending = MutableStateFlow(Pending())
     /** Set by [refresh]: the top bar's update mark and the drawer's update button follow it. */
     val pending: StateFlow<Pending> = _pending.asStateFlow()
@@ -72,12 +86,28 @@ object AppUpdater {
         others = installed.mapNotNull { (app, version) -> (latest[app] ?: before.others[app])?.takeIf { it.version != version }?.let { app to it } }.toMap(),
     )
 
-    /** Looks every version up and sets [pending]. Each lookup stands alone: one that fails does not hide what another found. */
-    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
-        fun <T> look(what: String, lookup: () -> T): T? = runCatching(lookup).onFailure { DebugLog.add("update $what", "check failed: $it") }.getOrNull()
+    /**
+     * Looks every app's version up, all at once, and sets [latest] and [pending]. Each lookup stands alone: one that
+     * fails does not hide what another found. Returns the first failure, null when all went well.
+     */
+    suspend fun refresh(context: Context): Throwable? = withContext(Dispatchers.IO) {
+        fun <T> look(what: String, lookup: () -> T) = async { runCatching(lookup).onFailure { DebugLog.add("update $what", "check failed: $it") } }
+        val own = look("app") { latestVersion() }
+        val others = CarApp.entries.map { app -> look(app.name) { app to latest(app) } }.awaitAll()
+        val ownVersion = own.await().getOrNull()
+        val releases = others.mapNotNull { it.getOrNull() }.toMap()
         val installed = CarApp.entries.mapNotNull { app -> installedVersion(context, app.packageName)?.let { app to it } }.toMap()
-        val latest = installed.keys.mapNotNull { app -> look(app.name) { latest(app) }?.let { app to it } }.toMap()
-        _pending.value = pendingOf(_pending.value, look("app") { latestVersion() }, BuildConfig.VERSION_NAME, installed, latest)
+        _latest.update { Latest(ownVersion ?: it.app, it.others + releases) }
+        _pending.update { pendingOf(it, ownVersion, BuildConfig.VERSION_NAME, installed, releases) }
+        (others + own.await()).firstNotNullOfOrNull { it.exceptionOrNull() }
+    }
+
+    /** Runs [check] now, at once on every change of [starts], and every [everyMs] in between. Never returns while [starts] lives. */
+    suspend fun keepChecking(starts: Flow<*>, everyMs: Long, check: suspend () -> Unit) = starts.distinctUntilChanged().collectLatest {
+        while (true) {
+            check()
+            delay(everyMs)
+        }
     }
 
     /**

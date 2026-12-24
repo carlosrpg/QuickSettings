@@ -1,16 +1,18 @@
 # Messages
 
 New WhatsApp messages show as a card over any app, as on Android Auto: who wrote, every unread message of that
-conversation (more than fit scroll), and four buttons. They come
+conversation (more than fit scroll), and four buttons. The card is always at the top of the screen; the assistant's
+Close button, when both are up, goes under it. They come
 from [WhatsApp Automotive](https://github.com/carlosrpg/WhatsApp-Automotive), which must be installed and signed with
 the same key; **Settings › App update** installs and updates it, as it does Waze. That app decides who may see a message: only while the phone of the person it is for is connected to the
 car by Bluetooth. When the phone leaves, the notification goes and the card with it.
 
 - **Read aloud** uses the car's own voice; nothing of the message is sent anywhere. A voice message is played instead (fetched from WhatsApp Automotive), from the card, the notifications panel, or when the assistant is asked (`whatsapp_play_voice`).
-- **Reply** starts the assistant, which asks what to answer, reads it back and sends it only after a spoken yes. The
-  message goes to Gemini for this. Without a Gemini key the answer is dictated and sent with a tap.
+- **Reply** starts the assistant, which asks what to answer, then reads the answer back and asks for a yes in one
+  sentence, and sends it only on that yes. The message goes to Gemini for this. Without a Gemini key the answer is dictated and sent with a tap.
 - **Mark as read** does so in WhatsApp too. A tap on the message opens the chat.
-- **Mute** mutes the conversation in WhatsApp itself for eight hours, on the phone as well.
+- **Mute** mutes the conversation in WhatsApp itself for eight hours, on the phone as well. Not shown where that would do
+  nothing (muted already, your own chat, a group you have left): the other buttons take its place.
 
 A message from a group the person has muted still shows, for half as long and with no buttons; it is never announced. Settings → Messages → Show muted groups switches these off altogether, in the notifications panel too.
 
@@ -18,7 +20,7 @@ A message from a group the person has muted still shows, for half as long and wi
 message: "You have a message from Ana. Do you want me to read it?", then it listens a few seconds. On a yes it reads
 the message, or plays a voice message (fetched from WhatsApp Automotive and played on the car, music paused), then
 asks "Do you want to reply?". On a yes the answer is taken by voice as with **Reply**; without a Gemini key it is
-dictated, read back as "Send: …?" and sent only on another yes. Silence or anything but a clear yes ends it; the card's
+dictated, read back as "Your message: … Shall I send it?" and sent only on another yes. Silence or anything but a clear yes ends it; the card's
 Stop does too. It stays quiet while the driver is already talking to the assistant.
 
 The card goes after 15 seconds. It does not show over CarPlay or Android Auto, where the phone announces the same

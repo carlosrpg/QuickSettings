@@ -117,6 +117,8 @@ class AgentTest {
                 {"name":"models/gemini-live-3.0-flash","supportedGenerationMethods":["bidiGenerateContent"]},
                 {"name":"models/gemini-3.0-flash-native-audio-preview-11","supportedGenerationMethods":["bidiGenerateContent"]},
                 {"name":"models/gemini-3.0-flash-native-audio","supportedGenerationMethods":["countTokens","bidiGenerateContent"]},
+                {"name":"models/gemini-transcribe-live-1","supportedGenerationMethods":["bidiGenerateContent"]},
+                {"name":"models/gemini-4-live-translate","supportedGenerationMethods":["bidiGenerateContent"]},
                 {"name":"models/veo-live","supportedGenerationMethods":["bidiGenerateContent"]}]}"""
         )
         assertThat(LiveSession.liveModels(response))

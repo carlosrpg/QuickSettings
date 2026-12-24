@@ -264,9 +264,8 @@
     <string name="update_title">Atualização do app</string>
     <string name="update_available">Atualização disponível</string>
     <string name="update_now">Instalar as atualizações disponíveis</string>
-    <string name="update_check">Procurar atualizações</string>
+    <string name="update_check">Procurar atualizações de todos os apps</string>
     <string name="update_checking">Verificando…</string>
-    <string name="update_latest">Versão mais recente: %1$s</string>
     <string name="update_current">Você já tem a versão mais recente.</string>
     <string name="update_install">Atualizar para %1$s</string>
     <string name="update_downloading">Baixando…</string>
@@ -341,7 +340,7 @@
     <string name="agent_enable">Assistente</string>
     <string name="agent_enable_hint">Um botão na gaveta aberta inicia. Ele responde em voz alta, controla o carro e pode usar qualquer app na tela por você. O que você diz e o que está na tela vão para o Gemini, do Google.</string>
     <string name="agent_overlay">Painel da conversa</string>
-    <string name="agent_overlay_hint">Enquanto você fala com o assistente, um painel no canto superior esquerdo mostra o que ele ouviu e está fazendo, com um botão que encerra a conversa.</string>
+    <string name="agent_overlay_hint">Enquanto você fala com o assistente, um botão no canto superior esquerdo encerra a conversa. A barra de informações mostra o que ele ouviu e está fazendo.</string>
     <string name="agent_overlay_close">Encerrar a conversa</string>
     <string name="agent_wake">Frase de ativação</string>
     <string name="agent_wake_hint">Diga “Assistente” e o que você quer de uma vez, sem precisar de pausa. A frase é detectada no próprio carro e nada é enviado até ela ser ouvida; a música continua tocando até lá. Um modelo de voz (cerca de 40 MB) é baixado uma vez.</string>
