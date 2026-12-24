@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Text
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,6 +91,7 @@ import com.carlosrpg.cherry.quicksettings.media.MediaRepository
 import com.carlosrpg.cherry.quicksettings.media.MediaState
 import com.carlosrpg.cherry.quicksettings.nav.NavState
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
+import com.carlosrpg.cherry.quicksettings.settings.Grants
 import com.carlosrpg.cherry.quicksettings.settings.QsConfig
 import com.carlosrpg.cherry.quicksettings.settings.Side
 import com.carlosrpg.cherry.quicksettings.settings.WidgetType
@@ -643,7 +645,7 @@ private fun MediaGuide(hud: Hud.Media) {
                 MediaZone.PREVIOUS -> stringResource(R.string.hud_release_previous)
                 else -> stringResource(if (hud.simulated) R.string.hud_volume_simulated else R.string.hud_media_volume)
             }
-            androidx.compose.material3.Text(
+            Text(
                 caption, color = if (z.isTrack) Qs.Text else Qs.Muted, fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 2,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -731,6 +733,23 @@ private fun PhoneQr(onClose: () -> Unit) {
             }
         }
       }
+    }
+}
+
+/** Over the cards while a permission only adb can give is missing: what to do about it. Gone within a beat of the last grant. */
+@Composable
+private fun MissingGrants(topBar: Boolean, ticks: StateFlow<Long>) {
+    val context = LocalContext.current
+    val tick by ticks.collectAsState()
+    val missing by produceState(false, tick, topBar) { value = withContext(Dispatchers.IO) { Grants.missing(context, topBar) } }
+    if (!missing) return
+    val shape = RoundedCornerShape(Qs.TileRadius)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Qs.Warm.copy(alpha = 0.16f)).border(1.dp, Qs.Warm.copy(alpha = 0.5f), shape).padding(horizontal = 20.dp, vertical = 14.dp),
+        Arrangement.spacedBy(6.dp),
+    ) {
+        Text(stringResource(R.string.grants_missing), color = Qs.Warm, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.grants_missing_how), color = Qs.Text, fontSize = 16.sp, lineHeight = 22.sp)
     }
 }
 
@@ -855,6 +874,7 @@ private fun OpenDrawer(
                     GlassButton(Icons.Tune, stringResource(R.string.action_settings), actions.openSettings, Modifier.width(Qs.TouchMin * 2))
                 }
             }
+            MissingGrants(config.topBar, actions.ticks)
             packRows(config.open, columns).forEach { row ->
                 // The trips card holds a deck of three-column cards and a date scale: half again as tall as the others.
                 Row(Modifier.weight(if (WidgetType.TRIPS in row) TRIPS_ROW_WEIGHT else 1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

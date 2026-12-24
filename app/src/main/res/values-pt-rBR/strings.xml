@@ -6,6 +6,8 @@
     <string name="tap_relay_description">Repete no app de trás os toques que caem na zona de deslize da borda da gaveta. Enquanto o assistente de voz atende um pedido, também lê a tela e toca, preenche e rola o que está nela.</string>
 
     <string name="quick_panel">Painel rápido</string>
+    <string name="grants_missing">Faltam permissões, por isso partes do QuickSettings ainda não funcionam</string>
+    <string name="grants_missing_how">1. Ative o ADB no menu de engenharia do carro.\n2. Conecte um computador Windows ou um celular Android ao carro com um cabo de dados.\n3. Nesse aparelho, abra https://carlosrpg.github.io/QuickSettings no Chrome e siga os passos de lá.</string>
     <string name="action_open_fully">Abrir a gaveta por completo</string>
     <string name="action_settings">Configurações</string>
     <string name="close">Fechar</string>

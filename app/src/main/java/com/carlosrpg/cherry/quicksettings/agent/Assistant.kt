@@ -131,7 +131,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     fun canListen() = micGranted()
 
-    /** Reads a message aloud on the car itself: nothing of it is sent anywhere. Ends early when anything else starts. */
+    /** Reads a message aloud. Ends early when anything else starts. */
     suspend fun readAloud(text: String) {
         alone { speak(text) }
     }
@@ -162,22 +162,22 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     }
 
     /** [play] from inside a conversation, which already has the microphone and the voice. */
-    private suspend fun playNow(file: java.io.File) {
+    private suspend fun playNow(file: java.io.File, gain: Int = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) {
         run {
             val usage = voiceUsage()
-            val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            val focus = takeFocus(usage, gain)
             val player = MediaPlayer()
             try {
                 suspendCancellableCoroutine<Unit> { cont ->
                     player.setAudioAttributes(attributes(usage))
                     player.setOnCompletionListener { if (cont.isActive) cont.resume(Unit) }
-                    player.setOnErrorListener { _, what, _ -> Log.w(TAG, "voice message not played: $what"); if (cont.isActive) cont.resume(Unit); true }
+                    player.setOnErrorListener { _, what, _ -> Log.w(TAG, "recording not played: $what"); if (cont.isActive) cont.resume(Unit); true }
                     player.setDataSource(file.path)
                     player.prepare()
                     player.start()
                 }
             } catch (e: java.io.IOException) {
-                Log.w(TAG, "voice message not played", e)
+                Log.w(TAG, "recording not played", e)
             } finally {
                 player.release()
                 audio.abandonAudioFocusRequest(focus)
@@ -704,10 +704,11 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         speak(text)
     }
 
-    /** Reads [text] aloud; returns when it has been said. */
+    /** Reads [text] aloud, in the voice of the conversations whenever it can be had; returns when it has been said. */
     private suspend fun speak(text: String) {
-        val usage = VOICE_USAGE[store.config.value.voice] ?: AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
-        // The car's own voice first: this head unit has no Android text-to-speech engine. It takes audio focus itself.
+        if (speakAsGemini(text)) return
+        val usage = voiceUsage()
+        // Then the car's own voice: this head unit has no Android text-to-speech engine. It takes audio focus itself.
         if (carVoice.say(text, usage)) return
         val engine = voice(usage) ?: return delay((text.length * READ_MS_PER_CHAR).coerceAtLeast(MIN_READ_MS))
         // Asked for as a navigation app asks before a turn instruction: the car lowers the music and lets the voice's channel through.
@@ -726,6 +727,26 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         } finally {
             audio.abandonAudioFocusRequest(focus)
         }
+    }
+
+    /** False, with nothing said, when there is no key or internet, or Gemini refuses or takes too long. */
+    private suspend fun speakAsGemini(text: String): Boolean {
+        if (!context.app.online.value) return false
+        val key = withContext(Dispatchers.IO) { store.apiKey }
+        if (key.isEmpty()) return false
+        val started = android.os.SystemClock.elapsedRealtime()
+        // Beside this coroutine, not in it: a request cannot be interrupted, and what cuts the voice off must not wait for it.
+        val sound = scope.async(Dispatchers.IO) { runCatching { Gemini.speech(key, text) } }.await()
+            .onFailure { Log.w(TAG, "Gemini did not say it, the car's own voice does: $it") }.getOrNull() ?: return false
+        Log.i(TAG, "voice ready in ${android.os.SystemClock.elapsedRealtime() - started} ms for ${text.length} characters")
+        val file = java.io.File(context.cacheDir, "speech.wav")
+        try {
+            withContext(Dispatchers.IO) { file.writeBytes(sound) }
+            playNow(file, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        } finally {
+            file.delete()
+        }
+        return true
     }
 
     /** The text-to-speech engine in the system language, speaking on [usage]; null when the car has none that works. */

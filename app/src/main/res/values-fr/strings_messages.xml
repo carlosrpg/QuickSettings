@@ -25,7 +25,7 @@
     <string name="messages_muted_groups">Afficher les groupes en sourdine</string>
     <string name="messages_muted_groups_hint">Un message d\'un groupe mis en sourdine dans WhatsApp s\'affiche quand même, deux fois moins longtemps, sans être annoncé et sans réponse possible. Désactivé : il ne s\'affiche pas.</string>
     <string name="messages_announce">L\'assistant annonce les messages</string>
-    <string name="messages_announce_hint">L\'assistant dit qui a écrit un nouveau message et demande s\'il doit le lire (un message vocal est joué), puis si vous voulez répondre. Répondez oui ou non à voix haute.</string>
+    <string name="messages_announce_hint">L\'assistant dit qui a écrit un nouveau message et demande s\'il doit le lire (un message vocal est joué), puis si vous voulez répondre. Répondez oui ou non à voix haute. Ce qui est lu est envoyé à Gemini, de Google, pour sa voix ; sans clé Gemini, la voix de la voiture le lit.</string>
     <string name="announce_ask">Vous avez un message de %1$s. Voulez-vous que je le lise ?</string>
     <string name="announce_ask_voice">Vous avez un message vocal de %1$s. Voulez-vous que je le fasse écouter ?</string>
     <string name="announce_reply">Voulez-vous répondre ?</string>

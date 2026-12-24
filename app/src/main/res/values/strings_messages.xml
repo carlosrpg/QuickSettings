@@ -25,7 +25,7 @@
     <string name="messages_muted_groups">Show muted groups</string>
     <string name="messages_muted_groups_hint">A message in a group you muted in WhatsApp still shows, for half as long, without being announced and with nothing to answer. Off: it is not shown at all.</string>
     <string name="messages_announce">Assistant announces messages</string>
-    <string name="messages_announce_hint">The assistant says who wrote a new message and asks whether to read it (a voice message is played), then whether to answer. Answer yes or no out loud.</string>
+    <string name="messages_announce_hint">The assistant says who wrote a new message and asks whether to read it (a voice message is played), then whether to answer. Answer yes or no out loud. What is read goes to Google\'s Gemini, for its voice; without a Gemini key the car\'s own voice reads it.</string>
     <string name="announce_ask">You have a message from %1$s. Do you want me to read it?</string>
     <string name="announce_ask_voice">You have a voice message from %1$s. Do you want me to play it?</string>
     <string name="announce_reply">Do you want to reply?</string>
