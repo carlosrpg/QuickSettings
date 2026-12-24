@@ -2,7 +2,7 @@
 
 New WhatsApp messages show as a card over any app, as on Android Auto: who wrote, every unread message of that
 conversation (more than fit scroll), and four buttons. The card is always at the top of the screen; the assistant's
-Close button, when both are up, goes under it. They come
+Close button, when both are up, sits at its left. They come
 from [WhatsApp Automotive](https://github.com/carlosrpg/WhatsApp-Automotive), which must be installed and signed with
 the same key; **Settings › App update** installs and updates it, as it does Waze. That app decides who may see a message: only while the phone of the person it is for is connected to the
 car by Bluetooth. When the phone leaves, the notification goes and the card with it.

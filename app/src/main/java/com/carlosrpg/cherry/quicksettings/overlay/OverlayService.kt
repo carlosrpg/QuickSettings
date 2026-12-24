@@ -662,8 +662,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     /**
      * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): up while the assistant
      * is in a conversation, at the top left just under the car's status bar (whose layer takes every touch above
-     * that line), under the message card while there is one: the button that ends the conversation. Only the panel
-     * itself takes touches.
+     * that line), beside the message card: the button that ends the conversation. Only the panel itself takes touches.
      */
     private fun updateAgentPanel() {
         val wanted = agentActive && app.agent.config.value.overlay && !carPlayFront
@@ -699,12 +698,12 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         x = px(AGENT_PANEL_MARGIN_DP)
-        y = barHeight() + px(AGENT_PANEL_MARGIN_DP) + (messageView?.let { it.height + px(AGENT_PANEL_MARGIN_DP) } ?: 0)
+        y = barHeight() + px(AGENT_PANEL_MARGIN_DP)
         title = "QuickSettings conversation panel"
     }
 
     /**
-     * The message card: up while there is a new message, always at the top: the conversation panel makes way for it.
+     * The message card: up while there is a new message, always at the top, with room at its left for the conversation panel.
      * Not over CarPlay or Android Auto, where the phone announces the same message itself.
      */
     private fun updateMessageCard() {
@@ -719,19 +718,17 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                     val message by MessageStore.state.collectAsState()
                     message?.let { MessageCard(it, cardStep, config.messageText, messageActions) }
                 } }
-                addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom -> if (bottom - top != oldBottom - oldTop) updateAgentPanel() }
             }.also { wm.addView(it, messageCardParams()) }
             wanted && view != null -> wm.updateViewLayout(view, messageCardParams())
             !wanted && view != null -> {
                 wm.removeView(view)
                 messageView = null
-                updateAgentPanel()
             }
         }
     }
 
     private fun messageCardParams() = WindowManager.LayoutParams(
-        minOf(wm.currentWindowMetrics.bounds.width() - px(2 * AGENT_PANEL_MARGIN_DP), px(MESSAGE_CARD_WIDTH_DP)),
+        minOf(wm.currentWindowMetrics.bounds.width() - px(2 * (AGENT_PANEL_WIDTH_DP + 2 * AGENT_PANEL_MARGIN_DP)), px(MESSAGE_CARD_WIDTH_DP)),
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -1325,6 +1322,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val NOTIFICATION_ID = 1
         private const val AGENT_HIDE_DELAY_MS = 1_500L
         private const val AGENT_PANEL_MARGIN_DP = 12
+        /** The conversation panel's own width, its badge included ([AgentPanel]). */
+        private const val AGENT_PANEL_WIDTH_DP = 92
         private const val MESSAGE_CARD_WIDTH_DP = 820
         /** How long a message's card stays up untouched (half of it from a muted group); its notification stays until it is read. */
         private const val MESSAGE_CARD_MS = 15_000L
