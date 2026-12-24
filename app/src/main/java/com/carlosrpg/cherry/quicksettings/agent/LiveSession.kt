@@ -254,7 +254,7 @@ class LiveSession(
                 .put(
                     "generationConfig",
                     JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
-                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", VOICE)))),
+                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", Gemini.VOICE)))),
                 )
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
@@ -425,8 +425,6 @@ class LiveSession(
     companion object {
         /** The function the model ends the conversation with. Live sessions only: the step-by-step way ends with each answer. */
         const val END = "end_conversation"
-        /** Google's name for the voice of every conversation: left out, each model speaks with one of its own choosing. */
-        private const val VOICE = "Zephyr"
         /** After the model ended the conversation: this long for the rest of its turn to come, should the turn's end never be told. */
         private const val ENDING_MS = 1_500L
         /** The model has said and done nothing for this long while things were heard: they are not for it, and the microphone closes. */

@@ -25,7 +25,7 @@
     <string name="messages_muted_groups">Mostrar grupos silenciados</string>
     <string name="messages_muted_groups_hint">Uma mensagem de um grupo silenciado no WhatsApp ainda aparece, pela metade do tempo, sem ser anunciada e sem opções de resposta. Desligado: não aparece.</string>
     <string name="messages_announce">Assistente anuncia mensagens</string>
-    <string name="messages_announce_hint">O assistente diz quem escreveu uma nova mensagem e pergunta se deve lê-la (uma mensagem de voz é tocada), e depois se você quer responder. Responda sim ou não em voz alta.</string>
+    <string name="messages_announce_hint">O assistente diz quem escreveu uma nova mensagem e pergunta se deve lê-la (uma mensagem de voz é tocada), e depois se você quer responder. Responda sim ou não em voz alta. O que é lido vai para o Gemini, do Google, pela voz dele; sem uma chave do Gemini, a voz do próprio carro lê.</string>
     <string name="announce_ask">Você tem uma mensagem de %1$s. Quer que eu leia?</string>
     <string name="announce_ask_voice">Você tem uma mensagem de voz de %1$s. Quer que eu toque?</string>
     <string name="announce_reply">Quer responder?</string>

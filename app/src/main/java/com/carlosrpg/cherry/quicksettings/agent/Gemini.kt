@@ -65,8 +65,10 @@ object Gemini {
             ?: throw IOException("empty answer (${candidate?.optString("finishReason") ?: response.optJSONObject("promptFeedback")?.optString("blockReason") ?: "no candidate"})")
     }
 
-    private fun parts(content: JSONObject): List<JSONObject> =
-        content.optJSONArray("parts")?.let { a -> (0 until a.length()).mapNotNull(a::optJSONObject) }.orEmpty()
+    private fun parts(content: JSONObject): List<JSONObject> = objects(content, "parts")
+
+    private fun objects(of: JSONObject, name: String): List<JSONObject> =
+        of.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull(a::optJSONObject) }.orEmpty()
 
     fun calls(content: JSONObject): List<ToolCall> = parts(content).mapNotNull { it.optJSONObject("functionCall") }.map {
         ToolCall(it.optString("name"), it.optJSONObject("args") ?: JSONObject(), it.optString("id").ifEmpty { null })
@@ -77,13 +79,38 @@ object Gemini {
         parts(content).filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }.trim()
 
     /** [body]: a [requestBody], already as text, so it can be sent from another thread while the conversation goes on. */
-    fun generate(key: String, model: String, body: String): JSONObject = call(key, "/${model.trim()}:generateContent", body, GENERATE_TIMEOUT_MS)
+    fun generate(key: String, model: String, body: String): JSONObject = call(key, "models/${model.trim()}:generateContent", body, GENERATE_TIMEOUT_MS)
+
+    /** Google's name for the assistant's voice, the same in a conversation ([LiveSession]) and out of one ([speech]): left out, each model speaks with one of its own choosing. */
+    internal const val VOICE = "Zephyr"
+
+    /** [text] read out word for word in [VOICE], as a WAV file's bytes. */
+    fun speech(key: String, text: String): ByteArray = spokenAudio(call(key, "interactions", speechBody(text).toString(), SPEECH_TIMEOUT_MS))
+
+    internal fun speechBody(text: String): JSONObject = JSONObject()
+        .put("model", SPEECH_MODEL)
+        // What stands in angle brackets is a stage direction to the model, never read out: a message may well hold a "<3".
+        .put("input", JSONArray().put(JSONObject().put("type", "user_input").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text.replace(Regex("[<>]"), " "))))))
+        .put("response_format", JSONObject().put("type", "audio"))
+        .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", VOICE))))
+        .put("store", false) // else Google keeps the text for days
+
+    internal fun spokenAudio(response: JSONObject): ByteArray {
+        val sound = objects(response, "steps").filter { it.optString("type") == "model_output" }.flatMap { objects(it, "content") }.firstOrNull { it.optString("type") == "audio" }
+        return java.util.Base64.getDecoder().decode(sound?.optString("data")?.ifEmpty { null } ?: throw IOException("no sound in the answer"))
+    }
+
+    // shortcut: a fixed model id, the quick one of the speech models; when Google retires it the car's own voice is heard again, and the id needs changing.
+    private const val SPEECH_MODEL = "gemini-3.8-flash-lite-tts"
+
+    /** Past this the car's own voice says it instead: the driver is waiting. */
+    private const val SPEECH_TIMEOUT_MS = 10_000
 
     /** A model that has not answered by now counts as busy: the next one is tried instead of the driver waiting a minute. */
     private const val GENERATE_TIMEOUT_MS = 25_000
 
     /** The models [key] may use for requests like the assistant's, newest names first. */
-    fun models(key: String): List<String> = modelNames(call(key, "?pageSize=1000", null))
+    fun models(key: String): List<String> = modelNames(call(key, "models?pageSize=1000", null))
 
     /**
      * Whether [model] answers a request right now, as the milliseconds it took; null when it is refused (busy,
@@ -91,7 +118,7 @@ object Gemini {
      */
     fun answersIn(key: String, model: String): Long? {
         val started = System.nanoTime()
-        return runCatching { call(key, "/$model:generateContent", JSONObject().put("contents", JSONArray().put(userText("Hi"))).toString(), TEST_TIMEOUT_MS) }
+        return runCatching { call(key, "models/$model:generateContent", JSONObject().put("contents", JSONArray().put(userText("Hi"))).toString(), TEST_TIMEOUT_MS) }
             .onFailure { android.util.Log.d("QsAgent", "model $model does not answer: ${(it as? GeminiException)?.status ?: ""} ${it.message?.take(90)}") }
             .map { (System.nanoTime() - started) / 1_000_000 }.getOrNull()
     }
@@ -99,7 +126,7 @@ object Gemini {
     private const val TEST_TIMEOUT_MS = 12_000
 
     /** The models [key] may hold a live, spoken session with, best first ([LiveSession.liveModels]). */
-    fun liveModels(key: String): List<String> = LiveSession.liveModels(call(key, "?pageSize=1000", null))
+    fun liveModels(key: String): List<String> = LiveSession.liveModels(call(key, "models?pageSize=1000", null))
 
     /** The ids in a model list answer that take generateContent, without their "models/" prefix. */
     internal fun modelNames(response: JSONObject): List<String> {
@@ -115,9 +142,9 @@ object Gemini {
 
     private val OTHER_JOBS = listOf("tts", "image", "transcribe", "translate", "robotics", "banana", "computer-use", "customtools", "embedding")
 
-    /** One call under `/v1beta/models`: a POST of [body], or a GET when there is none. */
+    /** One call under `/v1beta/`: a POST of [body], or a GET when there is none. */
     private fun call(key: String, path: String, body: String?, timeoutMs: Int = 60_000): JSONObject {
-        val c = URL("${HOST}v1beta/models$path").openConnection() as HttpURLConnection
+        val c = URL("${HOST}v1beta/$path").openConnection() as HttpURLConnection
         // Not disconnected afterwards: the connection stays open for the next step, which saves a handshake each time.
         try {
             c.connectTimeout = 10_000

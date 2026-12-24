@@ -7,6 +7,8 @@
 
     <!-- Panel -->
     <string name="quick_panel">Panel rápido</string>
+    <string name="grants_missing">Faltan permisos, por eso partes de QuickSettings todavía no funcionan</string>
+    <string name="grants_missing_how">1. Activa el ADB en el menú de ingeniería del auto.\n2. Conecta una computadora Windows o un teléfono Android al auto con un cable de datos.\n3. En ese dispositivo, abre https://carlosrpg.github.io/QuickSettings en Chrome y sigue los pasos de allí.</string>
     <string name="action_open_fully">Abrir el panel por completo</string>
     <string name="action_settings">Configuración</string>
     <string name="close">Cerrar</string>

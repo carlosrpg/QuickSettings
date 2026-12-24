@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The car's own speech synthesizer: the service its built-in voice assistant speaks through. The head unit has no
- * Android text-to-speech engine, so this is the only voice on the car. It speaks the language the car is set to,
+ * The car's own speech synthesizer: the service its built-in voice assistant speaks through. It stands in when Gemini's
+ * voice cannot be had ([Gemini.speech]); the head unit has no Android text-to-speech engine. It speaks the language the car is set to,
  * on the sound channel asked for, and takes audio focus itself while it speaks (music is lowered, not stopped).
  * How loud it is follows the car's own volume for that channel.
  *

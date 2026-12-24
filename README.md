@@ -198,7 +198,8 @@ force-stop, which takes them off Android's list:
 adb shell pm grant com.carlosrpg.cherry.quicksettings android.permission.WRITE_SECURE_SETTINGS
 ```
 
-Until a permission is granted, the app's settings screen lists it with the same command.
+Until a permission is granted, the app's settings screen lists it with the same command, and the open
+drawer shows a warning that leads to the setup page.
 
 ## Build
 

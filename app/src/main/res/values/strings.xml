@@ -8,6 +8,8 @@
 
     <!-- Drawer -->
     <string name="quick_panel">Quick panel</string>
+    <string name="grants_missing">Permissions are missing, so parts of QuickSettings don\'t work yet</string>
+    <string name="grants_missing_how">1. Turn on ADB in the car\'s engineering menu.\n2. Connect a Windows computer or an Android phone to the car with a data cable.\n3. On that device, open https://carlosrpg.github.io/QuickSettings in Chrome and follow the steps there.</string>
     <string name="action_open_fully">Open drawer fully</string>
     <string name="action_settings">Settings</string>
     <string name="close">Close</string>

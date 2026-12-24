@@ -110,6 +110,16 @@ class AgentTest {
     }
 
     @Test
+    fun `a text to read out goes word for word, without stage directions or being kept, and its sound comes back`() {
+        val body = Gemini.speechBody("Ana: te amo <3")
+        assertThat(body.getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0).getString("text")).isEqualTo("Ana: te amo  3")
+        assertThat(body.getBoolean("store")).isFalse()
+        val answer = JSONObject("""{"steps":[{"type":"thought"},{"type":"model_output","content":[{"type":"audio","mime_type":"audio/wav","data":"UklGRg=="}]}]}""")
+        assertThat(String(Gemini.spokenAudio(answer))).isEqualTo("RIFF")
+        assertThat(runCatching { Gemini.spokenAudio(JSONObject("""{"steps":[]}""")) }.exceptionOrNull()).isInstanceOf(java.io.IOException::class.java)
+    }
+
+    @Test
     fun `live sessions go to native audio models first, stable before preview`() {
         val response = JSONObject(
             """{"models":[

@@ -1,8 +1,6 @@
 package com.carlosrpg.cherry.quicksettings.settings
 
 import android.Manifest
-import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -1102,14 +1100,10 @@ class SettingsActivity : ComponentActivity() {
         else -> R.string.position_middle
     }
 
-    private fun hasUsageAccess() = getSystemService(android.app.AppOpsManager::class.java).unsafeCheckOpNoThrow(
-        android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), packageName,
-    ) == android.app.AppOpsManager.MODE_ALLOWED
-
     @Composable
     private fun Permissions(tapToOpen: Boolean, topBar: Boolean, weather: Boolean) {
         val overlay = OverlayService.canDraw(this)
-        val notifications = hasNotificationAccess()
+        val notifications = Grants.notifications(this)
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         // Only for the weather widget, so only asked while it is shown.
         val location = !weather || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -1118,7 +1112,7 @@ class SettingsActivity : ComponentActivity() {
         val needsRelay = !tapToOpen || topBar
         val tapRelay = !needsRelay || TapRelayService.instance != null
         // Optional, for the top bar only: the foreground activity, one of its full-screen signals.
-        val usage = !topBar || hasUsageAccess()
+        val usage = !topBar || Grants.usage(this)
         // The Wi-Fi and adb buttons do nothing until this service is connected.
         val automation by EngModeService.running.collectAsState()
         // Nothing to ask for: keep the screen about the drawer.
@@ -1211,7 +1205,7 @@ class SettingsActivity : ComponentActivity() {
             appendLine("raw ${app.car.debugRanges()}")
             appendLine("driver on right=${driverOnRight(this@SettingsActivity)}  layoutDir=${resources.configuration.layoutDirection}  locale=${resources.configuration.locales[0]}")
             appendLine("cluster display=${app.cluster.clusterDisplayId()}  displays=${app.cluster.describeDisplays()}  onCluster=${app.cluster.onCluster.value}")
-            appendLine("access=${hasNotificationAccess()}  listenerConnected=${listener != null}")
+            appendLine("access=${Grants.notifications(this@SettingsActivity)}  listenerConnected=${listener != null}")
             val now = android.os.SystemClock.elapsedRealtime()
             fun age(at: Long) = if (at == 0L) "never" else "${(now - at) / 1000} s ago"
             appendLine("feeds: car read ${age(app.car.lastReadAt)}  media read ${age(app.media.lastRefreshAt)}")
@@ -1247,9 +1241,6 @@ class SettingsActivity : ComponentActivity() {
             QsText(value, 14.sp, Qs.TextSoft)
         }
     }
-
-    private fun hasNotificationAccess(): Boolean = getSystemService(NotificationManager::class.java)
-        .isNotificationListenerAccessGranted(ComponentName(this, QsNotificationListener::class.java))
 
     /** Car builds often hide these settings pages; the adb command under the row is the fallback. */
     private fun open(intent: Intent) {

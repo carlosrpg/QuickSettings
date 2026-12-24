@@ -7,6 +7,8 @@
 
     <!-- Volet -->
     <string name="quick_panel">Volet rapide</string>
+    <string name="grants_missing">Des autorisations manquent, une partie de QuickSettings ne fonctionne donc pas encore</string>
+    <string name="grants_missing_how">1. Activez l\'ADB dans le menu d\'ingénierie de la voiture.\n2. Reliez un ordinateur Windows ou un téléphone Android à la voiture avec un câble de données.\n3. Sur cet appareil, ouvrez https://carlosrpg.github.io/QuickSettings dans Chrome et suivez les étapes.</string>
     <string name="action_open_fully">Ouvrir entièrement le volet</string>
     <string name="action_settings">Paramètres</string>
     <string name="close">Fermer</string>
