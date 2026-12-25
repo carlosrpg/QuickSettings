@@ -70,6 +70,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private val panel = OptionsPanel(context)
     private var job: Job? = null
     private val carVoice = CarVoice(context)
+    private val music = MusicLevel(context)
     private var tts: TextToSpeech? = null
     private val ttsReady = CompletableDeferred<Boolean>()
 
@@ -166,6 +167,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         run {
             val usage = voiceUsage()
             val focus = takeFocus(usage, gain)
+            lowerMusic(usage)
             val player = MediaPlayer()
             try {
                 suspendCancellableCoroutine<Unit> { cont ->
@@ -181,6 +183,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             } finally {
                 player.release()
                 audio.abandonAudioFocusRequest(focus)
+                music.restore()
             }
         }
     }
@@ -551,6 +554,11 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
      */
     private fun lowerOthers() = takeFocus(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
 
+    /** Not when the voice itself is set to the music's channel: it would go down with it. */
+    private fun lowerMusic(usage: Int) {
+        if (usage != AudioAttributes.USAGE_MEDIA) music.lower()
+    }
+
     private fun takeFocus(usage: Int, gain: Int): AudioFocusRequest =
         AudioFocusRequest.Builder(gain).setAudioAttributes(attributes(usage)).setOnAudioFocusChangeListener { }.build().also { audio.requestAudioFocus(it) }
 
@@ -706,7 +714,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     /** Reads [text] aloud, in the voice of the conversations whenever it can be had; returns when it has been said. */
     private suspend fun speak(text: String) {
-        if (speakAsGemini(text)) return
+        if (speakLive(text) || speakAsGemini(text)) return
         val usage = voiceUsage()
         // Then the car's own voice: this head unit has no Android text-to-speech engine. It takes audio focus itself.
         if (carVoice.say(text, usage)) return
@@ -729,7 +737,23 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
-    /** False, with nothing said, when there is no key or internet, or Gemini refuses or takes too long. */
+    /** In the conversations' own model and voice; false, with nothing said, without a key, internet or such a model. */
+    private suspend fun speakLive(text: String): Boolean {
+        if (!context.app.online.value) return false
+        val key = withContext(Dispatchers.IO) { store.apiKey }
+        val model = (if (key.isEmpty()) null else liveModel(key)) ?: return false
+        val locale = Locale.getDefault()
+        val usage = voiceUsage()
+        val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        try {
+            return LiveVoice.say(scope, key, model, text, "${locale.getDisplayLanguage(Locale.ENGLISH)} (${locale.toLanguageTag()})", usage) { lowerMusic(usage) }
+        } finally {
+            audio.abandonAudioFocusRequest(focus)
+            music.restore()
+        }
+    }
+
+    /** False, with nothing said, when there is no key or internet, or Gemini refuses (over ten a day with a free key) or takes too long. */
     private suspend fun speakAsGemini(text: String): Boolean {
         if (!context.app.online.value) return false
         val key = withContext(Dispatchers.IO) { store.apiKey }

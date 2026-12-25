@@ -380,7 +380,7 @@ class LiveSession(
      * Plays the model's voice (24 kHz mono) as it streams in, on the car's sound channel for [usage], from its own
      * thread. [busy] stays true until the last of it has been heard, plus a moment for the cabin to fall quiet.
      */
-    private class Speaker(usage: Int) {
+    internal class Speaker(usage: Int) {
         private val queue = LinkedBlockingQueue<ByteArray>()
         @Volatile private var playUntil = 0L
         private val track = AudioTrack.Builder()
@@ -456,7 +456,7 @@ class LiveSession(
 
         private const val CHIME_LEVEL = 9_000.0
         private const val TAG = "QsLive"
-        private const val ENDPOINT = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        internal const val ENDPOINT = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val RATE_IN = 16_000
         internal const val RATE_OUT = 24_000
         private const val CHUNK = RATE_IN / 10

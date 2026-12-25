@@ -120,6 +120,18 @@ class AgentTest {
     }
 
     @Test
+    fun `the live model reads a text out in the conversations' voice, and only its sound is played`() {
+        val setup = LiveVoice.setup("live-1", "Portuguese (pt-BR)").getJSONObject("setup")
+        assertThat(setup.getString("model")).isEqualTo("models/live-1")
+        assertThat(setup.toString()).contains("\"voiceName\":\"${Gemini.VOICE}\"")
+        assertThat(setup.toString()).contains("Portuguese (pt-BR)")
+        assertThat(LiveVoice.request("Ana: oi").toString()).contains("Ana: oi")
+        val content = JSONObject("""{"modelTurn":{"parts":[{"text":"thinking"},{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQI="}}]}}""")
+        assertThat(LiveVoice.sounds(content).single().toList()).containsExactly(1.toByte(), 2.toByte()).inOrder()
+        assertThat(LiveVoice.sounds(JSONObject())).isEmpty()
+    }
+
+    @Test
     fun `live sessions go to native audio models first, stable before preview`() {
         val response = JSONObject(
             """{"models":[
