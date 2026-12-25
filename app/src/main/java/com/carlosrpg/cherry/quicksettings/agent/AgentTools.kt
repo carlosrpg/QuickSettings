@@ -225,11 +225,19 @@ class AgentTools(
 
     /** Runs [call]; call on the main thread (car commands run there, as the drawer's do). Never throws. */
     suspend fun run(call: ToolCall): JSONObject = try {
-        dispatch(call.name, call.args)
+        dispatch(call.name, call.args).also { note(call, it) }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        fail(e.message ?: e.javaClass.simpleName)
+        fail(e.message ?: e.javaClass.simpleName).also { note(call, it) }
+    }
+
+    /** What the model asked for, as it heard it, and what it was told: what WhatsApp did is logged by [WhatsApp.call]. */
+    private fun note(call: ToolCall, result: JSONObject) {
+        if (call.name != "place_call" && call.name != "whatsapp_send") return
+        val app = call.args.optString("app").ifEmpty { "default ${store.config.value.memories["call_app"]}" }
+        WhatsApp.trace(if (call.name == "place_call") "assistant place_call ($app)" else "assistant whatsapp_send", call.args, result)
+            ?.let(WhatsApp.events::add)
     }
 
     private suspend fun dispatch(name: String, a: JSONObject): JSONObject = when (name) {

@@ -1,11 +1,21 @@
 package com.carlosrpg.cherry.quicksettings.agent
 
+import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.google.common.truth.Truth.assertThat
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 
 class AgentTest {
+    @Test
+    fun `the debug log tells why nobody was found, without a message or a whole number`() {
+        val nobody = JSONObject("""{"ok":true,"found":[],"near":[{"id":"5511977777777@c.us","name":"José"}],"looked":"chats 3, contacts 9, saved 0"}""")
+        assertThat(WhatsApp.trace("find", JSONObject().put("to", "Anxieta"), nobody)).isEqualTo("find \"Anxieta\" -> ok found 0[] near 1[José] looked: chats 3, contacts 9, saved 0")
+        val failed = WhatsApp.trace("send", JSONObject().put("to", "+55 11 97777-1234").put("chat", "5511977777777@c.us").put("text", "secret"), JSONObject("""{"ok":false,"error":"not_ready","pages":"open LOADING"}"""))
+        assertThat(failed).isEqualTo("send \"+** ** *****-1234\" -> failed error: not_ready pages: open LOADING")
+        assertThat(WhatsApp.trace("status", JSONObject(), JSONObject("""{"ok":true}"""))).isNull()
+    }
+
     @Test
     fun `the on-device recognizer's text wakes the car only on the whole phrase`() {
         val wanted = listOf("olá carro", "oi carro").map(::plain)

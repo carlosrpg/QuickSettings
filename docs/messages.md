@@ -32,5 +32,9 @@ assistant holds the microphone on this car.
 
 `place_call` calls someone in the app the driver named, else in the remembered `call_app` (with none, the assistant asks
 and remembers). On WhatsApp the call goes out with nothing opened: the contact's name as WhatsApp has it is asked back by
-voice first, and only a spoken yes calls. When nobody has the name said, similar names are offered to choose from. A card shows the call and its **End call** button over any app. Other apps are
+voice first, and only a spoken yes calls. When nobody has the name said, similar names are offered to choose from.
+
+When a call or a message does not go out, the debug log in the settings shows why, under "assistant calls and WhatsApp": the name as
+the assistant heard it, the names found or similar, how many chats and contacts WhatsApp had loaded, the state of its page
+and the error. Names are shown there, phone numbers only by their last four digits. A card shows the call and its **End call** button over any app. Other apps are
 opened, with the number filled in when there is one, and their call button is pressed after a yes.

@@ -81,6 +81,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.carlosrpg.cherry.quicksettings.BuildConfig
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.nav.DebugLog
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
 import com.carlosrpg.cherry.quicksettings.nav.QsNotificationListener
@@ -1249,6 +1250,8 @@ class SettingsActivity : ComponentActivity() {
             appendLine("nav route: ${nav?.let { "${it.packageName} \"${it.title}\" / \"${it.text}\" / \"${it.subText}\" arrow=${it.maneuver != null}" } ?: "none"}")
             appendLine("last nav app: ${NavStore.lastNavPackage}")
             appendLine("last nav notification: ${NavStore.lastSeen}")
+            appendLine("--- assistant calls and WhatsApp ${WhatsApp.version(this@SettingsActivity)} (newest last)")
+            WhatsApp.events.snapshot().ifEmpty { listOf("none") }.forEach { appendLine("  $it") }
             appendLine("--- posted now (${active.size})")
             active.forEach(::appendLine)
             appendLine("--- handed to the listener (newest last)")
