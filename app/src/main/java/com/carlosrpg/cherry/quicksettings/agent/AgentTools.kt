@@ -350,7 +350,7 @@ class AgentTools(
             if (name.isEmpty()) return fail("to missing: ask the driver whom to write to")
             val answer = WhatsApp.call(context, "find", JSONObject().put("to", name))
             val found = answer.optJSONArray("found") ?: return answer
-            if (found.length() == 0) return fail("nobody by that name or number on WhatsApp")
+            if (found.length() == 0) return nobody(answer)
             if (found.length() > 1) return JSONObject().put("ok", false).put("found", found)
             chat = found.getJSONObject(0).getString("id")
             name = found.getJSONObject(0).getString("name")
@@ -361,6 +361,12 @@ class AgentTools(
             return blocked("NEEDS_CONFIRM").put("to", name).put("text", text).put("say", context.getString(R.string.announce_send, text))
         }
         return WhatsApp.call(context, "send", JSONObject().put("chat", chat).put("text", text))
+    }
+
+    /** Nobody by the name said. Similar ones, when there are, are only for the driver to choose from: never taken by itself, even a single one. */
+    private fun nobody(answer: JSONObject): JSONObject {
+        val near = answer.optJSONArray("near")?.takeIf { it.length() > 0 } ?: return fail("nobody by that name or number on WhatsApp")
+        return fail("nobody by exactly that name; found has similar ones: ask the driver whether it is one of them, then call again with that one's name and id").put("found", near)
     }
 
     /** "Call X", in the app named or remembered; with none known the model is told to ask. */
@@ -394,14 +400,16 @@ class AgentTools(
         return launchables().filter { it.second == WhatsApp.PACKAGE || it.second == CAR_PHONE || it.second in diallers }
     }
 
+    private fun JSONArray?.people(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map(::getJSONObject)
+
     /** Goes out only on the driver's spoken yes, to the name as WhatsApp has it: what was heard may be someone else's. */
     private suspend fun whatsappCall(to: String, id: String): JSONObject {
         if (!WhatsApp.installed(context)) return fail("WhatsApp Automotive is not installed")
         val answer = WhatsApp.call(context, "find", JSONObject().put("to", to))
         val found = answer.optJSONArray("found") ?: return answer
-        val people = (0 until found.length()).map(found::getJSONObject)
-        val person = people.firstOrNull { it.getString("id") == id } ?: people.singleOrNull()
-            ?: return if (people.isEmpty()) fail("nobody by that name or number on WhatsApp") else JSONObject().put("ok", false).put("found", found)
+        val people = found.people()
+        val person = (people + answer.optJSONArray("near").people()).firstOrNull { it.getString("id") == id } ?: people.singleOrNull()
+            ?: return if (people.isEmpty()) nobody(answer) else JSONObject().put("ok", false).put("found", found)
         val chat = person.getString("id")
         val name = person.getString("name")
         val signature = "call $chat"
