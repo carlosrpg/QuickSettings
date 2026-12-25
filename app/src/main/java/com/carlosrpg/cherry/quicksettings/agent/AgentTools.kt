@@ -40,6 +40,8 @@ class AgentTools(
     private val showOptions: (title: String, html: String) -> Unit,
     /** Plays a WhatsApp voice message (conversation, message id) on the car and returns when it is over; false when it could not be had. */
     private val playVoice: suspend (chat: String, id: String) -> Boolean = { _, _ -> false },
+    /** A call has the microphone and the driver's ear from now on: the conversation is over. */
+    private val calling: () -> Unit = {},
 ) {
     /** A voice message is playing: the live session keeps the microphone shut, or the model would take it for the driver. */
     @Volatile var playing = false
@@ -93,6 +95,19 @@ class AgentTools(
             tool(
                 "open_url", "Opens a link in the app that handles it (https, geo:, tel:, an app's own deep link) and returns the screen.",
                 listOf(Param("url", "string", "The link."), Param("app", "string", "Package that must open it; optional.")), listOf("url"),
+            )
+        )
+        .put(
+            tool(
+                // Not "call": Gemini's live models close the session (1011) on a function of that name.
+                "place_call",
+                "Calls a person. On WhatsApp the call goes out by itself, with nothing opened; any other app is opened for you to work its screen. Answers found with several people when the name fits more than one: ask which, then call again with that one's name and id.",
+                listOf(
+                    Param("to", "string", "The person's name as the driver said it, or a phone number with country code."),
+                    Param("app", "string", "The calling app, only when the driver named one; default the remembered call_app."),
+                    Param("id", "string", "The person's id, from found."),
+                ),
+                listOf("to"),
             )
         )
         .put(tool("screen_read", "Lists what is on screen now: numbered items with their text, what can be done with each, and their position."))
@@ -167,7 +182,7 @@ class AgentTools(
         .put(
             tool(
                 "remember", "Keeps a fact about the driver for every later conversation; an empty value forgets it.",
-                listOf(Param("key", "string", "Short name, e.g. audio_app, video_app, navigation_app, communication_app, browser_app, home_address."), Param("value", "string", "What to keep; for an app, its package.")),
+                listOf(Param("key", "string", "Short name, e.g. audio_app, video_app, navigation_app, communication_app, call_app, browser_app, home_address."), Param("value", "string", "What to keep; for an app, its package.")),
                 listOf("key", "value"),
             )
         )
@@ -309,6 +324,7 @@ class AgentTools(
             }
         }
         "whatsapp_send" -> whatsappSend(a)
+        "place_call" -> placeCall(a)
         HEARD -> JSONObject().put("ok", true)
         "remember" -> {
             val key = a.optString("key")
@@ -345,6 +361,64 @@ class AgentTools(
             return blocked("NEEDS_CONFIRM").put("to", name).put("text", text).put("say", context.getString(R.string.announce_send, text))
         }
         return WhatsApp.call(context, "send", JSONObject().put("chat", chat).put("text", text))
+    }
+
+    /** "Call X", in the app named or remembered; with none known the model is told to ask. */
+    private suspend fun placeCall(a: JSONObject): JSONObject {
+        val to = a.optString("to").trim()
+        if (to.isEmpty()) return fail("to missing: ask the driver whom to call")
+        val named = a.optString("app").trim()
+        // Only WhatsApp gives ids: the call repeated after the driver's yes may come without the app.
+        val id = a.optString("id").trim()
+        if (id.isNotEmpty()) return whatsappCall(to, id)
+        val apps = callApps()
+        val pkg = if (named.isNotEmpty()) matchApp(named, apps + launchables()) ?: return fail("no such app; see list_apps")
+        else store.config.value.memories["call_app"]?.takeIf { context.packageManager.getLaunchIntentForPackage(it) != null }
+            ?: return fail("no default calling app yet: ask the driver which app to call with (installed: ${apps.joinToString { "${it.first} = ${it.second}" }}), remember it as call_app, then call again")
+        if (pkg == WhatsApp.PACKAGE) return whatsappCall(to, id)
+        // Nothing is dialled here: the app gets the number, or only opens, and its own call button is pressed after a yes.
+        val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null)).setPackage(pkg)
+        val filled = isPhoneNumber(to) && dial.resolveActivity(context.packageManager) != null
+        val before = screenNow()
+        context.startActivity((if (filled) dial else context.packageManager.getLaunchIntentForPackage(pkg) ?: return fail("this app cannot be opened")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return acted(true, LAUNCH_SETTLE_MS, before).put("app", pkg).put(
+            "note",
+            (if (filled) "the number is filled in. " else "find the person on this app's screen. ") +
+                "Nobody is being called yet: ask the driver whether to call, with the name exactly as the app shows it, and press the app's call button only after their yes",
+        )
+    }
+
+    /** Label and package of what can place a call: WhatsApp Automotive, the car's own phone app, and every app with a dialler. */
+    private fun callApps(): List<Pair<String, String>> {
+        val diallers = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")), 0).map { it.activityInfo.packageName }
+        return launchables().filter { it.second == WhatsApp.PACKAGE || it.second == CAR_PHONE || it.second in diallers }
+    }
+
+    /** Goes out only on the driver's spoken yes, to the name as WhatsApp has it: what was heard may be someone else's. */
+    private suspend fun whatsappCall(to: String, id: String): JSONObject {
+        if (!WhatsApp.installed(context)) return fail("WhatsApp Automotive is not installed")
+        val answer = WhatsApp.call(context, "find", JSONObject().put("to", to))
+        val found = answer.optJSONArray("found") ?: return answer
+        val people = (0 until found.length()).map(found::getJSONObject)
+        val person = people.firstOrNull { it.getString("id") == id } ?: people.singleOrNull()
+            ?: return if (people.isEmpty()) fail("nobody by that name or number on WhatsApp") else JSONObject().put("ok", false).put("found", found)
+        val chat = person.getString("id")
+        val name = person.getString("name")
+        val signature = "call $chat"
+        if (!gate.confirmed(signature)) {
+            gate.asked(signature)
+            return blocked("NEEDS_CONFIRM").put("to", name).put("id", chat).put("say", context.getString(R.string.call_confirm, name))
+        }
+        WhatsApp.holdMicrophone(context)
+        val result = WhatsApp.call(context, "call", JSONObject().put("chat", chat))
+        when {
+            result.optBoolean("ok") -> calling()
+            result.optString("error") == "no_microphone" -> {
+                WhatsApp.askMicrophone(context)
+                return fail("WhatsApp Automotive has no permission for the microphone: tell the driver to allow it on the screen now showing, then ask for the call again")
+            }
+        }
+        return result
     }
 
     private suspend fun carCommand(a: JSONObject): JSONObject {
@@ -514,6 +588,9 @@ class AgentTools(
         /** The function the model reports a recording's words with; the assistant then drops the recording from the later steps. */
         const val HEARD = "heard"
 
+        /** The head unit's own phone app: calls through the phone connected by Bluetooth. It takes no number from other apps. */
+        const val CAR_PHONE = "com.desaysv.bluetooth.phone"
+
         const val LAUNCH_SETTLE_MS = 2_000L
         const val TAP_SETTLE_MS = 900L
         /** While a screen settles after an action: how often it is read. */
@@ -539,6 +616,9 @@ class AgentTools(
         )
     }
 }
+
+/** [to] is a number to dial, not a name: digits with the usual marks between them. */
+internal fun isPhoneNumber(to: String) = to.count(Char::isDigit) >= 3 && to.all { it.isDigit() || it in "+-(). " }
 
 /** The package [name] means among [apps] (label to package): a package as given, else a label, exact before partial. */
 internal fun matchApp(name: String, apps: List<Pair<String, String>>): String? {

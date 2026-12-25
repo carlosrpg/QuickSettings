@@ -335,7 +335,7 @@ private fun NowPlaying(media: MediaState, modifier: Modifier, art: Dp) {
     }
 }
 
-private val CloseRed = Color(0xFFE5484D)
+internal val CloseRed = Color(0xFFE5484D)
 
 /**
  * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): a square button that ends

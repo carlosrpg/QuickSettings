@@ -274,6 +274,8 @@
     <string name="voice_error_mic">The microphone could not be used (error %1$d).</string>
     <string name="voice_error_busy">Voice input is busy with another app. Try again (error %1$d).</string>
     <string name="voice_error_other">Voice search failed (error %1$d).</string>
+    <string name="app_dpi">Size on the centre screen</string>
+    <string name="app_dpi_hint">The higher, the bigger everything is drawn. Changes at once, also on an open map.</string>
     <string name="update_title">App update</string>
     <string name="update_available">Update available</string>
     <string name="update_now">Install the available updates</string>

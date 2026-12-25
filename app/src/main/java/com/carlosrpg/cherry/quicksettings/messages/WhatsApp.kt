@@ -1,6 +1,7 @@
 package com.carlosrpg.cherry.quicksettings.messages
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,18 @@ object WhatsApp {
         }
     }
 
-    /** One of its methods (status, chats, messages, find, send, read, voice; see its AssistantProvider). {ok, error} at the least. */
+    /** Android 11 gives an app off screen the microphone only through a service that an app with a window showing started: this one. */
+    fun holdMicrophone(context: Context) {
+        runCatching { context.startForegroundService(Intent().setClassName(PACKAGE, "$PACKAGE.CallService")) }.onFailure { Log.w(TAG, "call service not started", it) }
+    }
+
+    /** Its screen, asking for the microphone. */
+    fun askMicrophone(context: Context) {
+        runCatching { context.startActivity(Intent().setClassName(PACKAGE, "$PACKAGE.MainActivity").putExtra("microphone", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Log.w(TAG, "not opened", it) }
+    }
+
+    /** One of its methods (status, chats, messages, find, send, read, voice, call; see its AssistantProvider). {ok, error} at the least. */
     suspend fun call(context: Context, method: String, args: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         try {
             val answer = context.contentResolver.call(Uri.parse("content://$AUTHORITY"), method, args.toString(), null)?.getString("json")

@@ -45,6 +45,32 @@ internal fun spoken(message: CarMessage, says: (who: String, text: String) -> St
     return parts.mapIndexed { i, (who, text) -> says(if (message.group && i == 0) inGroup(who, message.title) else who, text) }.joinToString(". ")
 }
 
+/** A WhatsApp call going out or on; [end] hangs up. */
+data class CarCall(val key: String, val name: String, val status: String, val end: PendingIntent)
+
+/** The call card's content, as WhatsApp Automotive's call notification tells it. */
+object CallStore {
+    private val _state = MutableStateFlow<CarCall?>(null)
+    val state: StateFlow<CarCall?> = _state.asStateFlow()
+
+    fun posted(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        if (sbn.packageName != WhatsApp.PACKAGE || n.category != Notification.CATEGORY_CALL) return
+        val end = n.actions?.firstOrNull()?.actionIntent ?: return
+        fun text(key: String) = n.extras.getCharSequence(key)?.toString().orEmpty()
+        _state.value = CarCall(sbn.key, text(Notification.EXTRA_TITLE), text(Notification.EXTRA_TEXT), end)
+    }
+
+    fun removed(key: String) {
+        if (_state.value?.key == key) _state.value = null
+    }
+
+    /** The car no longer tells of notifications: nor would it tell of the call's end. */
+    fun clear() {
+        _state.value = null
+    }
+}
+
 /** The message card's content: the conversation that wrote last, until it is read, answered, dismissed or locked away. */
 object MessageStore {
     private val _state = MutableStateFlow<CarMessage?>(null)

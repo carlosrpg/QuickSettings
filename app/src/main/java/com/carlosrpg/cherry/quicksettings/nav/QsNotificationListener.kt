@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.messages.CallStore
 import com.carlosrpg.cherry.quicksettings.messages.MessageStore
 import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.notifications.Notices
@@ -217,6 +218,7 @@ class QsNotificationListener : NotificationListenerService() {
         instance = this
         DebugLog.add("listener", "listener connected, ${activeNotifications.orEmpty().size} active")
         reload()
+        activeNotifications.orEmpty().forEach(CallStore::posted)
         val navs = activeNotifications.orEmpty().filter(::isNavApp)
         navs.lastOrNull()?.let { NavStore.rememberApp(it.packageName) }
         NavStore.publish(navs.mapNotNull(::route).lastOrNull())
@@ -227,6 +229,7 @@ class QsNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         DebugLog.add(sbn.key, "+ " + describe(sbn))
         if (!isMinor(sbn)) Notices.posted(this, sbn)
+        CallStore.posted(sbn)
         if (sbn.packageName == WhatsApp.PACKAGE) return MessageStore.posted(this, sbn)
         if (!isNavApp(sbn)) return
         NavStore.rememberApp(sbn.packageName)
@@ -241,6 +244,7 @@ class QsNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         DebugLog.add(sbn.key, "- ${sbn.packageName}")
         Notices.removed(sbn.key)
+        CallStore.removed(sbn.key)
         if (sbn.packageName == WhatsApp.PACKAGE) return MessageStore.removed(sbn.key)
         val current = NavStore.state.value ?: return
         if (current.packageName == sbn.packageName && isNavApp(sbn)) NavStore.publish(null)
@@ -249,6 +253,7 @@ class QsNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         instance = null
         Notices.disconnected()
+        CallStore.clear()
         DebugLog.add("listener", "listener disconnected")
         NavStore.publish(null)
     }
@@ -285,7 +290,7 @@ class QsNotificationListener : NotificationListenerService() {
     private fun describe(sbn: StatusBarNotification): String {
         val n = sbn.notification
         // The debug log is open to anyone in the car; a message is only for the one it was sent to.
-        fun short(key: String) = if (n.category == Notification.CATEGORY_MESSAGE) "(private)" else n.extras.getCharSequence(key)?.toString()?.take(DEBUG_TEXT_CHARS)
+        fun short(key: String) = if (n.category == Notification.CATEGORY_MESSAGE || n.category == Notification.CATEGORY_CALL) "(private)" else n.extras.getCharSequence(key)?.toString()?.take(DEBUG_TEXT_CHARS)
         @Suppress("DEPRECATION")
         val ownLayout = n.contentView != null || n.bigContentView != null || n.headsUpContentView != null
         return "${sbn.packageName} cat=${n.category} ongoing=${sbn.isOngoing} icon=${n.getLargeIcon() != null} " +

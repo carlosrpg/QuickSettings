@@ -32,4 +32,6 @@
     <string name="announce_send">Your message: %1$s. Shall I send it?</string>
     <string name="announce_yes">yes,yeah,yep,sure,ok,okay,read it,play it,please,go ahead,reply,send</string>
     <string name="announce_no">no,nope,not now,later,don\'t,do not</string>
+    <string name="call_confirm">Call %1$s on WhatsApp?</string>
+    <string name="call_end">End call</string>
 </resources>
