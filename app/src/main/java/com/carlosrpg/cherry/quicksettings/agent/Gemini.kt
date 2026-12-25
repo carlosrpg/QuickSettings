@@ -81,18 +81,52 @@ object Gemini {
     /** [body]: a [requestBody], already as text, so it can be sent from another thread while the conversation goes on. */
     fun generate(key: String, model: String, body: String): JSONObject = call(key, "models/${model.trim()}:generateContent", body, GENERATE_TIMEOUT_MS)
 
-    /** Google's name for the assistant's voice, the same in a conversation ([LiveSession]) and out of one ([speech]): left out, each model speaks with one of its own choosing. */
-    internal const val VOICE = "Zephyr"
+    /**
+     * Google's names for the voices the driver picks from: three of a woman, three of a man. One is always named, the
+     * same in a conversation ([LiveSession]) and out of one ([LiveVoice], [speech]): left out, each model speaks with one of its own choosing.
+     */
+    val VOICES = listOf("Zephyr", "Sulafat", "Despina", "Charon", "Iapetus", "Fenrir")
 
-    /** [text] read out word for word in [VOICE], as a WAV file's bytes. */
-    fun speech(key: String, text: String): ByteArray = spokenAudio(call(key, "interactions", speechBody(text).toString(), SPEECH_TIMEOUT_MS))
+    /** [locale]'s language as the models are told it: "Portuguese as spoken in Brazil (pt-BR)". */
+    internal fun languageName(locale: java.util.Locale): String =
+        locale.getDisplayLanguage(java.util.Locale.ENGLISH) + (if (locale.country.isEmpty()) "" else " as spoken in ${locale.getDisplayCountry(java.util.Locale.ENGLISH)}") + " (${locale.toLanguageTag()})"
 
-    internal fun speechBody(text: String): JSONObject = JSONObject()
+    /** The live models that refused to be told a language, found out by asking: they go by their instructions alone. */
+    private val noLanguage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** How the message of a session's failure starts when the model did not take its setup. */
+    internal const val REFUSED = "setup refused"
+
+    /** How a live model is to speak: with [voice], in [language] (a tag such as pt-BR), without which the accent wanders. */
+    internal fun speechConfig(voice: String, language: String?): JSONObject = JSONObject()
+        .put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice)))
+        .apply { language?.let { put("languageCode", it) } }
+
+    /** Opens a live session by [open], which is given the language to ask for; once more without one when [model] refuses it. */
+    internal fun <T> withLanguage(model: String, language: String, open: (String?) -> T): T {
+        if (model in noLanguage) return open(null)
+        return try {
+            open(language)
+        } catch (e: IOException) {
+            // Only what the model itself turned down; a net that failed says nothing of its languages. Refused for
+            // another reason it is refused again, and that is what the caller hears of.
+            if (e.message?.startsWith(REFUSED) != true) throw e
+            open(null).also {
+                noLanguage += model
+                android.util.Log.i("QsAgent", "$model takes no language: ${e.message}")
+            }
+        }
+    }
+
+    /** [text] read out word for word in [voice], as a WAV file's bytes. */
+    fun speech(key: String, text: String, voice: String): ByteArray = spokenAudio(call(key, "interactions", speechBody(text, voice).toString(), SPEECH_TIMEOUT_MS))
+
+    internal fun speechBody(text: String, voice: String): JSONObject = JSONObject()
         .put("model", SPEECH_MODEL)
         // What stands in angle brackets is a stage direction to the model, never read out: a message may well hold a "<3".
         .put("input", JSONArray().put(JSONObject().put("type", "user_input").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text.replace(Regex("[<>]"), " "))))))
         .put("response_format", JSONObject().put("type", "audio"))
-        .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", VOICE))))
+        .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", voice))))
         .put("store", false) // else Google keeps the text for days
 
     internal fun spokenAudio(response: JSONObject): ByteArray {

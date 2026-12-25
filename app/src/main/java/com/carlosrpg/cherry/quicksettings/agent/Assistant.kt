@@ -154,6 +154,19 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     } == true
 
+    /** Lets the driver hear the voice just picked. */
+    fun sampleVoice() {
+        scope.launch {
+            alone {
+                try {
+                    say(context.getString(R.string.agent_speaker_sample))
+                } finally {
+                    _state.value = AgentState()
+                }
+            }
+        }
+    }
+
     private suspend fun playVoice(chat: String, id: String): Boolean =
         WhatsApp.voiceFile(context, chat, id)?.let { playNow(it); true } ?: false
 
@@ -370,7 +383,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                         key, model, systemPrompt(live = true), tools, gate, usage, KEEP_LISTENING_MS, config.pauseMs, panel.picks, { panel.shown },
                         onState = { _state.value = it }, describe = ::describe,
                         // After the wake phrase the chime has already played.
-                        chime = heard == null && text == null,
+                        speaker = config.speaker, language = Locale.getDefault().toLanguageTag(), chime = heard == null && text == null,
                     ).also { if (wokeAt != 0L) Log.i(TAG, "wake to session: ${android.os.SystemClock.elapsedRealtime() - wokeAt} ms") }
                     session.run(firstAudio = sound, firstText = text)
                     // It ended without a word from the model: the driver hears why, as far as it can be told.
@@ -674,7 +687,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val config = store.config.value
         val memories = config.memories.entries.joinToString("; ") { "${it.key} = ${it.value}" }.ifEmpty { "nothing yet" }
         val wake = config.wakePhrase.ifBlank { context.getString(R.string.agent_wake_phrases).replace("|", ", ") }
-        val language = "${locale.getDisplayLanguage(Locale.ENGLISH)} (${locale.toLanguageTag()})"
+        val language = Gemini.languageName(locale)
         return """
             LANGUAGE: ALWAYS speak and write in $language, the car's system language. This holds for every answer and question, whatever language the driver, the screen, an app, a web page or a function result uses, and even when these instructions are in English. Never answer in English unless the system language is English.
             You are the automotive voice assistant of a Jaecoo 7 plug-in hybrid, running on its Android Automotive head unit. The driver speaks to you and hears your answer read aloud while driving, so be brief and fast: take the most direct action with as few function calls as you can, and never explain what you are about to do.
@@ -742,11 +755,10 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         if (!context.app.online.value) return false
         val key = withContext(Dispatchers.IO) { store.apiKey }
         val model = (if (key.isEmpty()) null else liveModel(key)) ?: return false
-        val locale = Locale.getDefault()
         val usage = voiceUsage()
         val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         try {
-            return LiveVoice.say(scope, key, model, text, "${locale.getDisplayLanguage(Locale.ENGLISH)} (${locale.toLanguageTag()})", usage) { lowerMusic(usage) }
+            return LiveVoice.say(scope, key, model, text, store.config.value.speaker, Locale.getDefault(), usage) { lowerMusic(usage) }
         } finally {
             audio.abandonAudioFocusRequest(focus)
             music.restore()
@@ -760,7 +772,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         if (key.isEmpty()) return false
         val started = android.os.SystemClock.elapsedRealtime()
         // Beside this coroutine, not in it: a request cannot be interrupted, and what cuts the voice off must not wait for it.
-        val sound = scope.async(Dispatchers.IO) { runCatching { Gemini.speech(key, text) } }.await()
+        val sound = scope.async(Dispatchers.IO) { runCatching { Gemini.speech(key, text, store.config.value.speaker) } }.await()
             .onFailure { Log.w(TAG, "Gemini did not say it, the car's own voice does: $it") }.getOrNull() ?: return false
         Log.i(TAG, "voice ready in ${android.os.SystemClock.elapsedRealtime() - started} ms for ${text.length} characters")
         val file = java.io.File(context.cacheDir, "speech.wav")
