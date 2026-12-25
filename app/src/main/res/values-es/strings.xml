@@ -397,6 +397,15 @@
     <string name="agent_acting">Haciendo</string>
     <string name="agent_pause">Pausa que termina una petición</string>
     <string name="agent_pause_hint">Cuánto silencio hace falta para que empiece a trabajar. Más corta es más rápida; más larga perdona una pausa para pensar.</string>
+    <string name="agent_speaker">Voz</string>
+    <string name="agent_speaker_hint">Se usa en todo lo que dice el asistente. Toca una para elegirla y oírla.</string>
+    <string name="agent_speaker_sample">¡Hola! Así te voy a hablar en el auto.</string>
+    <string name="agent_speaker_bright">Femenina, alegre</string>
+    <string name="agent_speaker_warm">Femenina, cálida</string>
+    <string name="agent_speaker_smooth">Femenina, suave</string>
+    <string name="agent_speaker_calm">Masculina, tranquila</string>
+    <string name="agent_speaker_clear">Masculina, clara</string>
+    <string name="agent_speaker_lively">Masculina, animada</string>
     <string name="agent_voice">Canal de la voz</string>
     <string name="agent_voice_hint">El canal de sonido del auto por el que se dicen las respuestas. Si no las oyes, prueba otro.</string>
     <string name="agent_voice_navigation">Navegación</string>

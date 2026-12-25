@@ -400,6 +400,15 @@
     <string name="agent_pause">Pause that ends a request</string>
     <string name="agent_pause_hint">How long you must be quiet before it starts working. Shorter is quicker; longer forgives a pause for thought.</string>
     <string name="agent_pause_value" translatable="false">%1$.1f s</string>
+    <string name="agent_speaker">Voice</string>
+    <string name="agent_speaker_hint">Used for everything the assistant says. Tap one to choose it and hear it.</string>
+    <string name="agent_speaker_sample">Hi! This is how I will talk to you in the car.</string>
+    <string name="agent_speaker_bright">Female, bright</string>
+    <string name="agent_speaker_warm">Female, warm</string>
+    <string name="agent_speaker_smooth">Female, smooth</string>
+    <string name="agent_speaker_calm">Male, calm</string>
+    <string name="agent_speaker_clear">Male, clear</string>
+    <string name="agent_speaker_lively">Male, lively</string>
     <string name="agent_voice">Voice channel</string>
     <string name="agent_voice_hint">The car’s sound channel the answers are spoken on. If you cannot hear the answers, try another.</string>
     <string name="agent_voice_navigation">Navigation</string>

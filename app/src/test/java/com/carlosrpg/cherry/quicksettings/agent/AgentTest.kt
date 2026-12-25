@@ -111,12 +111,37 @@ class AgentTest {
 
     @Test
     fun `a text to read out goes word for word, without stage directions or being kept, and its sound comes back`() {
-        val body = Gemini.speechBody("Ana: te amo <3")
+        val body = Gemini.speechBody("Ana: te amo <3", "Charon")
         assertThat(body.getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0).getString("text")).isEqualTo("Ana: te amo  3")
         assertThat(body.getBoolean("store")).isFalse()
         val answer = JSONObject("""{"steps":[{"type":"thought"},{"type":"model_output","content":[{"type":"audio","mime_type":"audio/wav","data":"UklGRg=="}]}]}""")
         assertThat(String(Gemini.spokenAudio(answer))).isEqualTo("RIFF")
         assertThat(runCatching { Gemini.spokenAudio(JSONObject("""{"steps":[]}""")) }.exceptionOrNull()).isInstanceOf(java.io.IOException::class.java)
+    }
+
+    @Test
+    fun `the live model reads a text out in the conversations' voice, and only its sound is played`() {
+        val setup = LiveVoice.setup("live-1", "Charon", java.util.Locale.forLanguageTag("pt-BR"), "pt-BR").getJSONObject("setup")
+        assertThat(setup.getString("model")).isEqualTo("models/live-1")
+        assertThat(setup.toString()).contains("\"voiceName\":\"Charon\"")
+        assertThat(setup.toString()).contains("\"languageCode\":\"pt-BR\"")
+        assertThat(setup.toString()).contains("Portuguese as spoken in Brazil (pt-BR)")
+        assertThat(LiveVoice.request("Ana: oi").toString()).contains("Ana: oi")
+        val content = JSONObject("""{"modelTurn":{"parts":[{"text":"thinking"},{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQI="}}]}}""")
+        assertThat(LiveVoice.sounds(content).single().toList()).containsExactly(1.toByte(), 2.toByte()).inOrder()
+        assertThat(LiveVoice.sounds(JSONObject())).isEmpty()
+    }
+
+    @Test
+    fun `a model that refuses a language is asked again without, and from then on not at all`() {
+        val asked = mutableListOf<String?>()
+        val open = { language: String? -> asked += language; if (language != null) throw java.io.IOException("setup refused: no such field") else "open" }
+        repeat(2) { assertThat(Gemini.withLanguage("picky", "pt-BR", open)).isEqualTo("open") }
+        assertThat(asked).containsExactly("pt-BR", null, null).inOrder()
+        // A net that failed is not the model's refusal: nothing is tried again, and the language is asked for next time.
+        asked.clear()
+        repeat(2) { runCatching { Gemini.withLanguage("offline", "pt-BR") { asked += it; throw java.io.IOException("timeout") } } }
+        assertThat(asked).containsExactly("pt-BR", "pt-BR")
     }
 
     @Test

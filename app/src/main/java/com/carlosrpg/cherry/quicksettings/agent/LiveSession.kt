@@ -57,6 +57,8 @@ class LiveSession(
     private val panelShown: () -> Boolean,
     private val onState: (AgentState) -> Unit,
     private val describe: (ToolCall) -> String,
+    private val speaker: String,
+    private val language: String,
     private val chime: Boolean = true,
 ) {
     /** After [run]: words were heard, the model said or did something, and the loudest sample the microphone gave (0 to 32767). */
@@ -94,7 +96,7 @@ class LiveSession(
         val mic = launch(Dispatchers.IO) { record(speaker, heard) }
         var socket: WebSocket? = null
         try {
-            socket = withContext(Dispatchers.IO) { open() }
+            socket = withContext(Dispatchers.IO) { Gemini.withLanguage(model, language, ::open) }
             Log.i(TAG, "$model ready in ${SystemClock.elapsedRealtime() - started} ms")
             val events = Channel<Event>(Channel.UNLIMITED)
             launch(Dispatchers.IO) { read(socket, speaker, events) }
@@ -223,15 +225,15 @@ class LiveSession(
     }
 
     /** Connects and sends the setup; returns once the model has accepted it. */
-    private fun open(): WebSocket {
+    private fun open(language: String?): WebSocket {
         val socket = try {
             WebSocket.connect("$ENDPOINT?key=$key")
         } catch (e: IOException) {
             throw LiveException("cannot reach the Live API: ${e.message}", setup = true)
         }
         try {
-            socket.send(setup().toString())
-            val first = socket.receive() ?: throw LiveException("setup refused: ${socket.closeReason ?: "no reason given"}", setup = true)
+            socket.send(setup(language).toString())
+            val first = socket.receive() ?: throw LiveException("${Gemini.REFUSED}: ${socket.closeReason ?: "no reason given"}", setup = true)
             if (!JSONObject(first).has("setupComplete")) throw LiveException("unexpected setup answer: ${first.take(200)}", setup = true)
             return socket
         } catch (e: Exception) {
@@ -240,7 +242,7 @@ class LiveSession(
         }
     }
 
-    private fun setup(): JSONObject {
+    private fun setup(language: String?): JSONObject {
         // The recording-only function is of no use here: the model hears the driver directly.
         val declarations = JSONArray()
         for (i in 0 until tools.declarations.length()) tools.declarations.getJSONObject(i).takeIf { it.optString("name") != AgentTools.HEARD }?.let(declarations::put)
@@ -254,7 +256,7 @@ class LiveSession(
                 .put(
                     "generationConfig",
                     JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
-                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", Gemini.VOICE)))),
+                        .put("speechConfig", Gemini.speechConfig(speaker, language)),
                 )
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
@@ -380,7 +382,7 @@ class LiveSession(
      * Plays the model's voice (24 kHz mono) as it streams in, on the car's sound channel for [usage], from its own
      * thread. [busy] stays true until the last of it has been heard, plus a moment for the cabin to fall quiet.
      */
-    private class Speaker(usage: Int) {
+    internal class Speaker(usage: Int) {
         private val queue = LinkedBlockingQueue<ByteArray>()
         @Volatile private var playUntil = 0L
         private val track = AudioTrack.Builder()
@@ -456,7 +458,7 @@ class LiveSession(
 
         private const val CHIME_LEVEL = 9_000.0
         private const val TAG = "QsLive"
-        private const val ENDPOINT = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        internal const val ENDPOINT = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val RATE_IN = 16_000
         internal const val RATE_OUT = 24_000
         private const val CHUNK = RATE_IN / 10

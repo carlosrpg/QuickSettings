@@ -725,6 +725,22 @@ class SettingsActivity : ComponentActivity() {
         ValueSlider(R.string.agent_pause, R.string.agent_pause_hint, agent.pauseMs / 1000f, 0.4f..2f, 0.1f, { stringResource(R.string.agent_pause_value, it) }) { v ->
             store.update { it.copy(pauseMs = (v * 10).roundToInt() * 100) }
         }
+        QsText(stringResource(R.string.agent_speaker), 16.sp, weight = FontWeight.SemiBold)
+        Text(stringResource(R.string.agent_speaker_hint), color = Qs.Muted, fontSize = 13.sp)
+        com.carlosrpg.cherry.quicksettings.agent.Gemini.VOICES.zip(
+            listOf(R.string.agent_speaker_bright, R.string.agent_speaker_warm, R.string.agent_speaker_smooth, R.string.agent_speaker_calm, R.string.agent_speaker_clear, R.string.agent_speaker_lively)
+        ).chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (speaker, name) ->
+                    val on = speaker == agent.speaker
+                    val label = stringResource(name)
+                    GlassButton(null, label, {
+                        store.update { it.copy(speaker = speaker) }
+                        com.carlosrpg.cherry.quicksettings.agent.Assistant.instance?.sampleVoice()
+                    }, Modifier.weight(1f), label = label, tint = if (on) Qs.Route else Qs.Text, background = if (on) Qs.Route.copy(alpha = 0.16f) else Qs.Button)
+                }
+            }
+        }
         QsText(stringResource(R.string.agent_voice), 16.sp, weight = FontWeight.SemiBold)
         Text(stringResource(R.string.agent_voice_hint), color = Qs.Muted, fontSize = 13.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
