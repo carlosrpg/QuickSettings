@@ -273,6 +273,8 @@
     <string name="voice_error_mic">Le microphone n’a pas pu être utilisé (erreur %1$d).</string>
     <string name="voice_error_busy">La saisie vocale est occupée par une autre application. Réessayez (erreur %1$d).</string>
     <string name="voice_error_other">La recherche vocale a échoué (erreur %1$d).</string>
+    <string name="app_dpi">Taille sur l\'écran central</string>
+    <string name="app_dpi_hint">Plus la valeur est haute, plus tout est grand. Le changement est immédiat, même carte ouverte.</string>
     <string name="update_title">Mise à jour de l’application</string>
     <string name="update_available">Mise à jour disponible</string>
     <string name="update_now">Installer les mises à jour disponibles</string>

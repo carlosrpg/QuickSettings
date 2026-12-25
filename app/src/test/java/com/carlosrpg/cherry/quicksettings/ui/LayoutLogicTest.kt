@@ -1,6 +1,9 @@
 package com.carlosrpg.cherry.quicksettings.ui
 
 import androidx.compose.ui.geometry.Offset
+import com.carlosrpg.cherry.quicksettings.settings.CarApp
+import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_APP_DPI
+import com.carlosrpg.cherry.quicksettings.settings.QsConfig
 import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
 import com.carlosrpg.cherry.quicksettings.settings.WidgetType
 import com.carlosrpg.cherry.quicksettings.settings.WidgetType.ASSIST
@@ -112,6 +115,23 @@ class LayoutLogicTest {
     }
 
     @Test
+    fun `a swipe up the list cannot use closes the drawer, one that scrolled it does not`() {
+        var closed = 0
+        val drag = ScrollToClose(96f) { closed++ }
+        fun move(used: Float, left: Float) = drag.onPostScroll(Offset(0f, used), Offset(0f, left), androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput)
+        fun up() = kotlinx.coroutines.runBlocking { drag.onPreFling(androidx.compose.ui.unit.Velocity.Zero) }
+        // At the end of the list: closes once, however far it goes on.
+        repeat(5) { move(0f, -40f) }
+        assertThat(closed).isEqualTo(1)
+        up()
+        // It scrolled first, then reached the end: a scroll.
+        move(-40f, 0f); repeat(5) { move(0f, -40f) }; up()
+        // Two short ones do not add up, and down is not up.
+        move(0f, -60f); up(); move(0f, -60f); up(); repeat(5) { move(0f, 40f) }
+        assertThat(closed).isEqualTo(1)
+    }
+
+    @Test
     fun `youtube apps search through their own page`() {
         assertThat(youtubeSearchUrl("com.google.android.youtube", "lo fi beats"))
             .isEqualTo("https://www.youtube.com/results?search_query=lo+fi+beats")
@@ -137,5 +157,12 @@ class LayoutLogicTest {
         assertThat(leaves(100f, 0f, 900, 700f)).isFalse()
         assertThat(leaves(100f, 900f, 900, 700f)).isTrue()
         assertThat(leaves(400f, -900f, 900, 700f)).isFalse()
+    }
+
+    @Test
+    fun `Waze and Maps each have their own size, large until changed`() {
+        val config = QsConfig(wazeDpi = 300)
+        assertThat(config.dpiOf(CarApp.WAZE)).isEqualTo(300)
+        assertThat(config.dpiOf(CarApp.MAPS)).isEqualTo(DEFAULT_APP_DPI)
     }
 }

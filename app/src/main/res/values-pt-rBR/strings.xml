@@ -263,6 +263,8 @@
     <string name="voice_error_mic">Não foi possível usar o microfone (erro %1$d).</string>
     <string name="voice_error_busy">A entrada de voz está ocupada por outro app. Tente de novo (erro %1$d).</string>
     <string name="voice_error_other">A busca por voz falhou (erro %1$d).</string>
+    <string name="app_dpi">Tamanho na tela central</string>
+    <string name="app_dpi_hint">Quanto maior, maior fica tudo. Muda na hora, mesmo com o mapa aberto.</string>
     <string name="update_title">Atualização do app</string>
     <string name="update_available">Atualização disponível</string>
     <string name="update_now">Instalar as atualizações disponíveis</string>

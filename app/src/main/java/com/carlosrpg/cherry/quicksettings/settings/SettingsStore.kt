@@ -87,7 +87,14 @@ data class QsConfig(
     val topBarTextScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE,
     val hideVoiceAvatar: Boolean = false,
     val openOpacity: Float = DEFAULT_OPEN_OPACITY,
-)
+    val wazeDpi: Int = DEFAULT_APP_DPI,
+    val mapsDpi: Int = DEFAULT_APP_DPI,
+) {
+    fun dpiOf(app: CarApp) = if (app == CarApp.WAZE) wazeDpi else mapsDpi
+}
+
+/** Waze's and Maps' density on the centre screen: large, to be read and touched while driving. The patched apps start with the same. */
+const val DEFAULT_APP_DPI = 360
 
 /** Clear of the J7's own status icons on the left and its clock and icons on the right. */
 const val DEFAULT_TOP_BAR_START_DP = 230
@@ -161,6 +168,8 @@ class SettingsStore(context: Context) {
             .putInt(KEY_TOP_BAR_START, next.topBarStartDp)
             .putInt(KEY_TOP_BAR_END, next.topBarEndDp)
             .putFloat(KEY_TOP_BAR_TEXT_SCALE, next.topBarTextScale)
+            .putInt(KEY_WAZE_DPI, next.wazeDpi)
+            .putInt(KEY_MAPS_DPI, next.mapsDpi)
             .putBoolean(KEY_HIDE_VOICE_AVATAR, next.hideVoiceAvatar)
             .putFloat(KEY_OPEN_OPACITY, next.openOpacity)
             .apply()
@@ -204,6 +213,8 @@ class SettingsStore(context: Context) {
             topBarStartDp = prefs.getInt(KEY_TOP_BAR_START, DEFAULT_TOP_BAR_START_DP),
             topBarEndDp = prefs.getInt(KEY_TOP_BAR_END, DEFAULT_TOP_BAR_END_DP),
             topBarTextScale = prefs.getFloat(KEY_TOP_BAR_TEXT_SCALE, DEFAULT_TOP_BAR_TEXT_SCALE),
+            wazeDpi = prefs.getInt(KEY_WAZE_DPI, DEFAULT_APP_DPI),
+            mapsDpi = prefs.getInt(KEY_MAPS_DPI, DEFAULT_APP_DPI),
             hideVoiceAvatar = prefs.getBoolean(KEY_HIDE_VOICE_AVATAR, false),
             openOpacity = prefs.getFloat(KEY_OPEN_OPACITY, DEFAULT_OPEN_OPACITY),
         )
@@ -238,6 +249,8 @@ class SettingsStore(context: Context) {
         private const val KEY_TOP_BAR_START = "top_bar_start_dp"
         private const val KEY_TOP_BAR_END = "top_bar_end_dp"
         private const val KEY_TOP_BAR_TEXT_SCALE = "top_bar_text_scale"
+        private const val KEY_WAZE_DPI = "waze_dpi"
+        private const val KEY_MAPS_DPI = "maps_dpi"
         private const val KEY_HIDE_VOICE_AVATAR = "hide_voice_avatar"
         private const val KEY_OPEN_OPACITY = "open_opacity"
 

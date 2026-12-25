@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -799,7 +800,7 @@ private fun OpenDrawer(
     if (noticesShown) NotificationsPanel(
         actions.notices, config.messageText, actions.ticks, if (pageDir > 0) Icons.ChevronRight else Icons.ChevronLeft,
         onBack = { scope.launch { page.animateTo(0f, PageSpring) } }, actions.holdOpen,
-        Modifier.fillMaxSize().graphicsLayer { translationX = (page.value - 1f) * size.width * pageDir }.padding(24.dp),
+        (if (fromTop) Modifier.nestedScroll(remember(actions) { ScrollToClose(swipePx, actions.close) }) else Modifier).fillMaxSize().graphicsLayer { translationX = (page.value - 1f) * size.width * pageDir }.padding(24.dp),
     )
     Row(
         Modifier.fillMaxSize().graphicsLayer {

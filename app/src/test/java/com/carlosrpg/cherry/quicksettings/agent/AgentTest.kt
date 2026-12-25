@@ -76,6 +76,12 @@ class AgentTest {
     }
 
     @Test
+    fun `a number to dial is told from a name`() {
+        listOf("+55 (11) 91111-1111", "190", "11911111111").forEach { assertThat(isPhoneNumber(it)).isTrue() }
+        listOf("Ana", "Ana 2", "Posto 24 horas", "").forEach { assertThat(isPhoneNumber(it)).isFalse() }
+    }
+
+    @Test
     fun `function calls are read from the answer and answered with their ids`() {
         val content = JSONObject(
             """{"role":"model","parts":[

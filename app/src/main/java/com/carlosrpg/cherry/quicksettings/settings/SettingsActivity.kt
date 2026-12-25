@@ -301,6 +301,8 @@ class SettingsActivity : ComponentActivity() {
         /** The APK of the install in progress: the refused-install fallback copies it to Download/. */
         var pendingApk by remember { mutableStateOf<java.io.File?>(null) }
         val context = this@SettingsActivity
+        val store = context.app.settings
+        val config by store.config.collectAsState()
         fun installedApps() = CarApp.entries.associateWith { AppUpdater.installedVersion(context, it.packageName) }
         var installed by remember { mutableStateOf(installedApps()) }
         val failed = stringResource(R.string.update_failed, "%s")
@@ -382,6 +384,12 @@ class SettingsActivity : ComponentActivity() {
             val release = latest.others[app]
             QsText(stringResource(app.title), 16.sp, weight = FontWeight.SemiBold)
             QsText(version?.let { stringResource(R.string.car_app_installed, it) } ?: stringResource(R.string.car_app_not_installed), 14.sp, Qs.TextSoft)
+            if (version != null && app != CarApp.WHATSAPP) ValueSlider(R.string.app_dpi, R.string.app_dpi_hint, config.dpiOf(app).toFloat(), 160f..480f, 20f, { "${it.roundToInt()} dpi" }) { v ->
+                val dpi = v.roundToInt()
+                store.update { if (app == CarApp.WAZE) it.copy(wazeDpi = dpi) else it.copy(mapsDpi = dpi) }
+                // Open, it redraws at once; closed, it asks as it starts.
+                sendBroadcast(Intent("com.carlosrpg.UI_DPI").setPackage(app.packageName).putExtra("dpi", dpi))
+            }
             if (release == null) return@forEach // not looked up yet: there is nothing to offer
             // Any other version than the latest release counts as out of date.
             val action = when {

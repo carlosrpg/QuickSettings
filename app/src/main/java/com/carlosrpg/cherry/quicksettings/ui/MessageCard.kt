@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.R
+import com.carlosrpg.cherry.quicksettings.messages.CarCall
 import com.carlosrpg.cherry.quicksettings.messages.CarMessage
 
 /** Where the card is with its message: just shown, being read aloud, or with an answer dictated, on its way, or refused. */
@@ -127,6 +128,28 @@ fun MessageCard(message: CarMessage, step: CardStep, showText: Boolean, actions:
                 CardStep.Sent -> CardButton(Icons.Check, stringResource(R.string.message_sent), Qs.Energy) { }
             }
         }
+    }
+}
+
+/** The height of [CallCard], which the message card keeps clear of. */
+const val CALL_CARD_HEIGHT_DP = 112
+
+/** A call under way, over whatever is on screen: with whom, and the button that ends it. */
+@Composable
+fun CallCard(call: CarCall, end: () -> Unit) {
+    val shape = RoundedCornerShape(Qs.DrawerRadius)
+    Row(
+        Modifier.fillMaxWidth().height(CALL_CARD_HEIGHT_DP.dp).clip(shape).background(Color(0xFF0E121A)).border(1.dp, Qs.Hairline, shape).padding(start = 24.dp, end = 14.dp),
+        Arrangement.spacedBy(18.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            QsText(call.name, 28.sp, weight = FontWeight.Bold)
+            QsText(call.status, 20.sp, WhatsAppGreen, FontWeight.SemiBold)
+        }
+        Box(
+            Modifier.height(84.dp).clip(RoundedCornerShape(Qs.TileRadius)).background(CloseRed).clickable(role = Role.Button, onClick = end).padding(horizontal = 26.dp),
+            Alignment.Center,
+        ) { QsText(stringResource(R.string.call_end), 22.sp, Color.White, FontWeight.Bold) }
     }
 }
 

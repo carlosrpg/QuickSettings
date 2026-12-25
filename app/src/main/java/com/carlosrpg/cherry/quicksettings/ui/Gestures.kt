@@ -17,6 +17,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -197,6 +200,32 @@ fun Modifier.swipeToClose(dx: Float, dy: Float, thresholdPx: Float, onSwipe: () 
                 }
             }
         }
+    }
+}
+
+/**
+ * [swipeToClose] upwards for a page that scrolls, whose list takes every vertical drag: what the list has no use for
+ * (it is short, or at its end) adds up to the swipe. A drag that moved the list first only scrolls.
+ */
+class ScrollToClose(private val thresholdPx: Float, private val onSwipe: () -> Unit) : NestedScrollConnection {
+    private var travelled = 0f
+    private var scrolled = false
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (consumed.y != 0f) scrolled = true
+        if (scrolled) return Offset.Zero
+        val before = travelled
+        travelled = (travelled - available.y).coerceAtLeast(0f)
+        if (before < thresholdPx && travelled >= thresholdPx) onSwipe()
+        return Offset.Zero
+    }
+
+    /** The finger is up: the next drag counts from nothing. */
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        travelled = 0f
+        scrolled = false
+        return Velocity.Zero
     }
 }
 

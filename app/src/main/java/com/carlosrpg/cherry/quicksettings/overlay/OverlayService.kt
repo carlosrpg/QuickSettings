@@ -66,12 +66,15 @@ import com.carlosrpg.cherry.quicksettings.ui.DrawerRoot
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
 import com.carlosrpg.cherry.quicksettings.messages.CarMessage
 import com.carlosrpg.cherry.quicksettings.messages.MessageLine
+import com.carlosrpg.cherry.quicksettings.messages.CallStore
 import com.carlosrpg.cherry.quicksettings.messages.MessageStore
 import com.carlosrpg.cherry.quicksettings.messages.WhatsApp
 import com.carlosrpg.cherry.quicksettings.messages.spoken
 import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_HIDDEN_APPS
 import com.carlosrpg.cherry.quicksettings.ui.CardStep
 import com.carlosrpg.cherry.quicksettings.ui.MessageActions
+import com.carlosrpg.cherry.quicksettings.ui.CALL_CARD_HEIGHT_DP
+import com.carlosrpg.cherry.quicksettings.ui.CallCard
 import com.carlosrpg.cherry.quicksettings.ui.MessageCard
 import org.json.JSONObject
 import android.widget.Toast
@@ -142,6 +145,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var agentPanelView: ComposeView? = null
     /** A new message's card, at the top of the screen. */
     private var messageView: ComposeView? = null
+    private var callView: ComposeView? = null
     private var cardStep by mutableStateOf<CardStep>(CardStep.Shown)
     /** What the card is doing (reading aloud, taking an answer); the card's closing ends it. */
     private var cardJob: Job? = null
@@ -259,6 +263,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 }
             }
         }
+        lifecycleScope.launch { CallStore.state.map { it != null }.distinctUntilChanged().collect(::updateCallCard) }
         // The panel's setting, switched while a conversation is under way.
         lifecycleScope.launch { app.agent.config.map { it.overlay }.distinctUntilChanged().collect { updateAgentPanel() } }
         lifecycleScope.launch {
@@ -445,6 +450,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         agentPanelView = null
         messageView?.let(wm::removeView)
         messageView = null
+        callView?.let(wm::removeView)
+        callView = null
         topZoneView?.let { view -> gestures.post { wm.removeView(view) } }
         topZoneView = null
         // Runs the removals above first.
@@ -727,16 +734,40 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
     }
 
-    private fun messageCardParams() = WindowManager.LayoutParams(
-        minOf(wm.currentWindowMetrics.bounds.width() - px(2 * (AGENT_PANEL_WIDTH_DP + 2 * AGENT_PANEL_MARGIN_DP)), px(MESSAGE_CARD_WIDTH_DP)),
+    /** The call card: up for as long as the call is, over any app, as nothing else on screen can end it. */
+    private fun updateCallCard(on: Boolean) {
+        val view = callView
+        if (on && view == null) callView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@OverlayService)
+            setViewTreeSavedStateRegistryOwner(this@OverlayService)
+            setContent { Ltr {
+                val call by CallStore.state.collectAsState()
+                call?.let { CallCard(it) { runCatching { it.end.send() }.onFailure { e -> Log.w(TAG, "the call was not ended", e) } } }
+            } }
+        }.also { wm.addView(it, cardParams("QuickSettings call", px(CALL_CARD_WIDTH_DP), barHeight() + px(AGENT_PANEL_MARGIN_DP))) }
+        else if (!on && view != null) {
+            wm.removeView(view)
+            callView = null
+        }
+        updateMessageCard()
+    }
+
+    private fun messageCardParams() = cardParams(
+        "QuickSettings message", px(MESSAGE_CARD_WIDTH_DP),
+        // Under the call's.
+        barHeight() + px(AGENT_PANEL_MARGIN_DP) + if (callView != null) px(CALL_CARD_HEIGHT_DP + AGENT_PANEL_MARGIN_DP) else 0,
+    )
+
+    private fun cardParams(name: String, widest: Int, top: Int) = WindowManager.LayoutParams(
+        minOf(wm.currentWindowMetrics.bounds.width() - px(2 * (AGENT_PANEL_WIDTH_DP + 2 * AGENT_PANEL_MARGIN_DP)), widest),
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        y = barHeight() + px(AGENT_PANEL_MARGIN_DP)
-        title = "QuickSettings message"
+        y = top
+        title = name
     }
 
     private val messageActions = MessageActions(
@@ -1325,6 +1356,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         /** The conversation panel's own width, its badge included ([AgentPanel]). */
         private const val AGENT_PANEL_WIDTH_DP = 92
         private const val MESSAGE_CARD_WIDTH_DP = 820
+        private const val CALL_CARD_WIDTH_DP = 560
         /** How long a message's card stays up untouched (half of it from a muted group); its notification stays until it is read. */
         private const val MESSAGE_CARD_MS = 15_000L
         private const val MESSAGE_SENT_MS = 1_500L
