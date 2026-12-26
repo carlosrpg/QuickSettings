@@ -19,6 +19,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -38,9 +39,10 @@ class LiveException(message: String, val setup: Boolean) : IOException(message)
  * recording, a transcript, a separate request per step or a speech synthesizer, which is where the old assistant's
  * seconds went.
  *
- * Half duplex: while the answer plays, the microphone is not sent, so the model never hears itself from the
+ * Over a WebSocket ([run]) it is half duplex: while the answer plays, the microphone is not sent, so the model never hears itself from the
  * speakers (the head unit offers no echo cancelling an app can rely on). The microphone opens again once the answer
- * has played, and the conversation ends when the model says it is over ([END]), after [keepListeningMs] of the driver
+ * has played. Over WebRTC ([runDuplex]), which cancels the echo itself, it stays open and the driver can speak over the
+ * answer. Either way the conversation ends when the model says it is over ([END]), after [keepListeningMs] of the driver
  * saying nothing, or once the model has left what it hears unanswered for a while (the cabin talking, not the driver).
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -69,9 +71,22 @@ class LiveSession(
     @Volatile var micPeak = 0
         private set
 
-    /** What the reader thread hands the conversation: everything but the sound, which goes straight to [Speaker]. */
-    private sealed interface Event {
-        data class Heard(val text: String) : Event
+    /** What the conversation is held over: a WebSocket, or WebRTC ([Duplex]). */
+    internal interface Line {
+        /** The model's voice is being heard, or was a moment ago. */
+        fun busy(): Boolean
+        /** When (elapsed realtime) the sound that came in so far will have been heard; 0 when sound plays as it comes. */
+        fun playedAt(): Long
+        /** The driver spoke over the answer: what is left of it is dropped. */
+        fun flush()
+        suspend fun send(text: String)
+        suspend fun send(results: List<Pair<ToolCall, JSONObject>>)
+    }
+
+    /** What the line's reader hands the conversation: everything but the sound, which is played at once. */
+    internal sealed interface Event {
+        /** [overAnswer]: spoken while the car's own voice was being heard, so it may be an echo of that. */
+        data class Heard(val text: String, val overAnswer: Boolean = false) : Event
         data class Said(val text: String) : Event
         data class Calls(val calls: List<ToolCall>) : Event
         data object Interrupted : Event
@@ -101,11 +116,7 @@ class LiveSession(
             val events = Channel<Event>(Channel.UNLIMITED)
             launch(Dispatchers.IO) { read(socket, speaker, events) }
             launch(Dispatchers.IO) { send(socket, firstAudio, heard) }
-            if (firstText != null) {
-                gate.onUtterance()
-                post(socket, JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(Gemini.userText(firstText))).put("turnComplete", true)))
-            }
-            converse(socket, speaker, events, waitingForModel = firstText != null)
+            converse(SocketLine(socket, speaker), events, firstText)
         } finally {
             mic.cancel()
             socket?.close()
@@ -115,21 +126,67 @@ class LiveSession(
         }
     }
 
-    private suspend fun post(socket: WebSocket, message: JSONObject) = withContext(Dispatchers.IO) { socket.send(message.toString()) }
+    /** [run] with the microphone open all along. Throws a [LiveException] with setup set when it never got going: nothing was said or done yet. */
+    suspend fun runDuplex(context: android.content.Context, firstText: String?) = coroutineScope {
+        val started = SystemClock.elapsedRealtime()
+        val events = Channel<Event>(Channel.UNLIMITED)
+        val duplex = Duplex(context, usage, { events.trySend(it) }, { if (it > micPeak) micPeak = it })
+        try {
+            onState(AgentState(AgentPhase.THINKING))
+            duplex.connect(key, Interactions.body(system, speaker, language, pauseMs, declarations()))
+            Log.i(TAG, "${Interactions.MODEL} over WebRTC ready in ${SystemClock.elapsedRealtime() - started} ms")
+            // Only now can the driver be heard, so only now does the car say it listens.
+            if (chime && firstText == null) Chime.play(usage)
+            // A voice message being played is no echo WebRTC knows of: the model would take it for the driver.
+            launch { while (true) { duplex.listen(!tools.playing); delay(TICK_MS) } }
+            converse(duplex, events, firstText)
+        } finally {
+            coroutineContext.cancelChildren()
+            duplex.close()
+        }
+    }
 
-    private suspend fun converse(socket: WebSocket, speaker: Speaker, events: Channel<Event>, waitingForModel: Boolean) {
+    private class SocketLine(private val socket: WebSocket, private val speaker: Speaker) : Line {
+        override fun busy() = speaker.busy()
+        override fun playedAt() = speaker.playedAt()
+        override fun flush() = speaker.flush()
+        override suspend fun send(text: String) =
+            post(JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(Gemini.userText(text))).put("turnComplete", true)))
+        override suspend fun send(results: List<Pair<ToolCall, JSONObject>>) {
+            val responses = JSONArray()
+            for ((call, result) in results) responses.put(JSONObject().put("name", call.name).put("response", result).apply { call.id?.let { put("id", it) } })
+            post(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)))
+        }
+        private suspend fun post(message: JSONObject) = withContext(Dispatchers.IO) { socket.send(message.toString()) }
+    }
+
+    private suspend fun converse(line: Line, events: Channel<Event>, firstText: String?) {
+        val waitingForModel = firstText != null
+        if (firstText != null) {
+            gate.onUtterance()
+            line.send(firstText)
+            onState(AgentState(AgentPhase.THINKING))
+        }
         var said = StringBuilder()
+        // The answer's words, each with when its sound will have been heard: Google sends them ahead of it.
+        val captions = ArrayDeque<Pair<Long, String>>()
+        var shown = StringBuilder()
         var words = StringBuilder()
         var userTurn = !waitingForModel // the next words heard start a new utterance of the driver's
         var modelBusy = waitingForModel
         // The model owes an answer for certain (a typed request, a touched choice, a function's result), not only because something was heard.
         var owed = waitingForModel
         var ending = false
+        var overAnswer = false // what the driver said last was begun while the car was speaking
         var lastActivity = SystemClock.elapsedRealtime()
         var lastModel = lastActivity
         while (true) {
             // Quiet: the answer has played and the driver says nothing. With choices on screen, a while longer to touch one.
-            val playing = speaker.busy()
+            val playing = line.busy()
+            if (playing && captions.isNotEmpty() && captions.first().first <= SystemClock.elapsedRealtime()) {
+                while (captions.isNotEmpty() && captions.first().first <= SystemClock.elapsedRealtime()) shown.append(captions.removeFirst().second)
+                onState(AgentState(AgentPhase.SPEAKING, shown.toString().trim().takeLast(MAX_SHOWN)))
+            }
             val limit = if (panelShown()) PANEL_WAIT_MS else keepListeningMs
             val now = SystemClock.elapsedRealtime()
             val idleFor = now - lastActivity
@@ -146,7 +203,7 @@ class LiveSession(
                 events.onReceive { it }
                 picks.onReceive { choice ->
                     gate.onUtterance()
-                    post(socket, JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(Gemini.userText("The driver touched this choice on the panel: $choice"))).put("turnComplete", true)))
+                    line.send("The driver touched this choice on the panel: $choice")
                     modelBusy = true
                     owed = true
                     lastModel = SystemClock.elapsedRealtime()
@@ -158,64 +215,68 @@ class LiveSession(
             if (playing) lastActivity = SystemClock.elapsedRealtime()
             if (playing || event is Event.Said || event is Event.Calls) lastModel = SystemClock.elapsedRealtime()
             when (event) {
-                null -> when {
-                    // The voice has started: show the words now (the transcript may have arrived before the first audio chunk).
-                    speaker.busy() && said.isNotBlank() -> onState(AgentState(AgentPhase.SPEAKING, said.toString().trim().takeLast(MAX_SHOWN)))
-                    !modelBusy && !speaker.busy() -> onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
-                }
+                null -> if (!modelBusy && !playing && !line.busy()) onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
                 is Event.Heard -> {
                     if (event.text.isNotBlank()) heardWords = true
                     if (userTurn) {
-                        gate.onUtterance()
+                        overAnswer = event.overAnswer
+                        // Never a yes to a question the car is still asking: that may be the car hearing itself.
+                        if (!event.overAnswer) gate.onUtterance()
                         userTurn = false
                         said = StringBuilder()
+                        shown = StringBuilder()
+                        captions.clear()
                         words = StringBuilder()
                     }
                     modelBusy = true
                     words.append(event.text)
                     // The driver's own words on the bar, as they are heard.
-                    onState(AgentState(AgentPhase.LISTENING, words.toString().trim().takeLast(MAX_SHOWN)))
+                    onState(AgentState(AgentPhase.LISTENING, words.toString().trim().takeLast(MAX_SHOWN).ifEmpty { null }))
                 }
                 is Event.Said -> {
                     answered = true
                     modelBusy = true
                     said.append(event.text)
-                    // Show the words only once the voice is actually playing: the transcript can arrive before the first audio
-                    // chunk (Google gives no ordering between them), which is what showed the text ahead of the sound. Until then
-                    // the tick branch above flushes it as soon as the speaker is busy.
-                    if (speaker.busy()) onState(AgentState(AgentPhase.SPEAKING, said.toString().trim().takeLast(MAX_SHOWN)))
+                    captions += line.playedAt() to event.text
                 }
                 is Event.Calls -> {
                     answered = true
                     modelBusy = true
                     owed = true
-                    val responses = JSONArray()
+                    val results = mutableListOf<Pair<ToolCall, JSONObject>>()
                     for (call in event.calls) {
                         if (call.name == END) {
                             // Answered like any function, so the model can finish its sentence; the turn's end closes the session.
                             ending = true
-                            responses.put(JSONObject().put("name", call.name).put("response", JSONObject().put("ok", true)).apply { call.id?.let { put("id", it) } })
+                            results += call to JSONObject().put("ok", true)
                             continue
                         }
                         onState(AgentState(AgentPhase.ACTING, describe(call)))
                         val result = tools.run(call)
+                        if (overAnswer && NEEDS_CONFIRM in result.toString()) result.put("note", "The driver spoke while you were still asking, which does not count as a yes. Ask the whole question once more, then wait for the answer.")
                         Log.i(TAG, "${call.name} ${call.args} -> ${result.toString().take(LOG_RESULT_CHARS)}")
-                        responses.put(JSONObject().put("name", call.name).put("response", result).apply { call.id?.let { put("id", it) } })
+                        results += call to result
                     }
-                    post(socket, JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)))
+                    line.send(results)
                     // A function can take minutes (a voice message played): the waits count from its end.
                     lastModel = SystemClock.elapsedRealtime()
                     lastActivity = lastModel
                     event.calls.lastOrNull { it.name != END }?.let { onState(AgentState(AgentPhase.THINKING, describe(it))) }
                 }
-                Event.Interrupted -> speaker.flush()
+                Event.Interrupted -> {
+                    // The driver has more to say, whatever the answer was about to end.
+                    line.flush()
+                    captions.clear()
+                    userTurn = true
+                    ending = false
+                }
                 Event.TurnComplete -> {
                     Log.i(TAG, "heard: ${words.toString().trim()}; answered: ${said.toString().trim()}")
                     modelBusy = false
                     owed = false
                     userTurn = true
                     if (ending) {
-                        while (speaker.busy()) kotlinx.coroutines.delay(TICK_MS)
+                        while (line.busy()) delay(TICK_MS)
                         Log.i(TAG, "the model ended the conversation")
                         return
                     }
@@ -224,7 +285,7 @@ class LiveSession(
                     if (modelBusy || event.why != null) Log.w(TAG, "session closed: ${event.why}")
                     // A session the server ends after answering (a time limit) is no failure for the driver.
                     if (modelBusy) throw LiveException("session closed: ${event.why ?: "no reason given"}", setup = false)
-                    while (speaker.busy()) kotlinx.coroutines.delay(TICK_MS)
+                    while (line.busy()) delay(TICK_MS)
                     return
                 }
             }
@@ -249,14 +310,18 @@ class LiveSession(
         }
     }
 
-    private fun setup(language: String?): JSONObject {
+    private fun declarations(): JSONArray {
         // The recording-only function is of no use here: the model hears the driver directly.
         val declarations = JSONArray()
         for (i in 0 until tools.declarations.length()) tools.declarations.getJSONObject(i).takeIf { it.optString("name") != AgentTools.HEARD }?.let(declarations::put)
         declarations.put(JSONObject().put("name", END).put("description", "Ends the conversation and closes the microphone. Call it once the driver's request is done, or when what you heard was not meant for you."))
         // The model waits for each result: most live models by default talk on meanwhile, and read a message back before hearing that they must ask.
         for (i in 0 until declarations.length()) declarations.getJSONObject(i).put("behavior", "BLOCKING")
-        return JSONObject().put(
+        return declarations
+    }
+
+    private fun setup(language: String?): JSONObject =
+        JSONObject().put(
             "setup",
             JSONObject()
                 .put("model", "models/$model")
@@ -266,7 +331,7 @@ class LiveSession(
                         .put("speechConfig", Gemini.speechConfig(speaker, language)),
                 )
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-                .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
+                .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations())))
                 .put(
                     "realtimeInputConfig",
                     JSONObject().put(
@@ -277,7 +342,6 @@ class LiveSession(
                 .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject()),
         )
-    }
 
     /** The reader thread: sound to [speaker] at once, everything else to [events]. */
     private suspend fun read(socket: WebSocket, speaker: Speaker, events: Channel<Event>) {
@@ -415,6 +479,8 @@ class LiveSession(
             queue.put(pcm)
         }
 
+        fun playedAt() = playUntil
+
         fun busy() = queue.isNotEmpty() || SystemClock.elapsedRealtime() < playUntil + TAIL_MS
 
         /** The driver spoke over the answer: what is left of it is dropped. */
@@ -480,11 +546,19 @@ class LiveSession(
         /** The text kept for the bar: far more than its two lines, which roll to the end of it. */
         private const val MAX_SHOWN = 1_200
         private const val LOG_RESULT_CHARS = 400
+        private const val NEEDS_CONFIRM = "NEEDS_CONFIRM"
 
         /**
-         * The models [key] may hold a live session with, best first: the native audio ones (their own voice, the
-         * quickest answers), then the other live ones. Read from the model list rather than fixed, since the ids
-         * change every few months.
+         * The live models in the order they are used, so that the voice is the same one every time: it is the model that
+         * makes the voice, and two of them say the same name differently. Gemini 4 first: quick, told the car's language,
+         * and with no daily limit for a free key, where Gemini Live 1 has one of 20 requests.
+         * shortcut: ids known in 2026-12; one that is gone is not in the key's list and the next is used.
+         */
+        private val KNOWN = listOf("gemini-4-live", Interactions.MODEL, "gemini-3.8-live")
+
+        /**
+         * The models a key may hold a live session with, best first: the [KNOWN] ones, then any other, stable before
+         * preview and newest name first. The "native-audio" ones come last: Google's old generation, which cannot be told a language.
          */
         internal fun liveModels(response: JSONObject): List<String> {
             val list = response.optJSONArray("models") ?: return emptyList()
@@ -492,7 +566,10 @@ class LiveSession(
                 .filter { m -> m.optJSONArray("supportedGenerationMethods")?.let { a -> (0 until a.length()).any { a.optString(it) == "bidiGenerateContent" } } == true }
                 .map { it.optString("name").removePrefix("models/") }
                 .filter(Gemini::converses)
-                .sortedWith(compareBy<String> { if ("native-audio" in it) 0 else 1 }.thenBy { if ("preview" in it || "exp" in it) 1 else 0 }.thenByDescending { it })
+                .sortedWith(
+                    compareBy<String> { KNOWN.indexOf(it).let { at -> if (at < 0) KNOWN.size else at } }
+                        .thenBy { "native-audio" in it }.thenBy { "preview" in it || "exp" in it }.thenByDescending { it },
+                )
         }
     }
 }

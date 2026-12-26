@@ -297,7 +297,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 if (!micGranted()) throw SecurityException("microphone not granted")
                 val model = WakeWord.model(context)
                 val phrases = WakeWord.phrases(context, model, store.config.value.wakePhrase)
-                val live = liveModels?.isNotEmpty() == true
+                // Over WebRTC the microphone opens only once connected: the request is heard out here first, so none of it is lost.
+                val live = liveModels?.isNotEmpty() == true && !duplexOn()
                 val heard = WakeWord.hear(context, model, phrases, store.config.value.pauseMs, atWake = live) {
                     // Heard: the chime at once, from the listening thread, before anything else is set up.
                     wokeAt = android.os.SystemClock.elapsedRealtime()
@@ -365,37 +366,43 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         // Sure of every word: the text, which the model answers soonest. Otherwise the sound itself.
         val text = request?.text ?: heard?.takeIf { !it.text.isNullOrBlank() && it.confidence >= MIN_TEXT_CONFIDENCE }?.let { "$TRANSCRIBED${it.text}" }
         val sound = heard?.audio?.takeIf { text == null }
-        val config = store.config.value
         val usage = voiceUsage()
         val focus = lowerOthers()
-        // Models that would not start a session this conversation. Kept local, not removed from the shared list, so the
-        // chosen model (and its voice) returns next conversation instead of drifting away for the rest of the app's run.
-        val failed = mutableSetOf<String>()
+        val refused = mutableSetOf<String>()
         try {
+            if (duplexOn()) {
+                val words = text ?: heard?.let { transcribe(it) }?.let { "$TRANSCRIBED$it" }
+                val session = liveSession(key, Interactions.MODEL, usage, chime = heard == null && text == null)
+                try {
+                    session.runDuplex(context, words)
+                    tellIfUnheard(session, words)
+                    return true
+                } catch (e: LiveException) {
+                    Log.w(TAG, "conversation over WebRTC failed: ${e.message}")
+                    lastError = e.message
+                    // Something was said or done already: starting over could do it twice.
+                    if (session.answered) {
+                        say(problem(e))
+                        return true
+                    }
+                    // Held the other way for a while, so that not every request waits for this to fail first.
+                    duplexAfter = System.currentTimeMillis() + BUSY_MEMORY_MS
+                }
+            }
             repeat(MAX_LIVE_MODELS) {
-                val model = nextLiveModel(key, failed) ?: run {
+                val model = liveModel(key, refused) ?: run {
                     // The list could not even be asked for: the step-by-step way would only wait as long to fail the same way.
                     val why = liveListError?.takeIf { it !is GeminiException } ?: return false
                     liveListError = null
                     say(problem(why))
                     return true
                 }
-                val gate = ConfirmGate()
-                val tools = AgentTools(context, backend, store, gate, panel::show, ::playVoice, ::cancel)
+                // After the wake phrase the chime has already played.
+                val session = liveSession(key, model, usage, chime = heard == null && text == null)
+                if (wokeAt != 0L) Log.i(TAG, "wake to session: ${android.os.SystemClock.elapsedRealtime() - wokeAt} ms")
                 try {
-                    val session = LiveSession(
-                        key, model, systemPrompt(live = true), tools, gate, usage, KEEP_LISTENING_MS, config.pauseMs, panel.picks, { panel.shown },
-                        onState = { _state.value = it }, describe = ::describe,
-                        // After the wake phrase the chime has already played.
-                        speaker = config.speaker, language = Locale.getDefault().toLanguageTag(), chime = heard == null && text == null,
-                    ).also { if (wokeAt != 0L) Log.i(TAG, "wake to session: ${android.os.SystemClock.elapsedRealtime() - wokeAt} ms") }
                     session.run(firstAudio = sound, firstText = text)
-                    // It ended without a word from the model: the driver hears why, as far as it can be told.
-                    if (!session.answered && text == null) when {
-                        session.micPeak < MIC_SILENT -> say(context.getString(R.string.agent_error_mic))
-                        !session.heardWords -> say(context.getString(R.string.agent_heard_nothing))
-                        else -> Unit // words it left unanswered, as told to when they are not for it
-                    }
+                    tellIfUnheard(session, text)
                     return true
                 } catch (e: LiveException) {
                     Log.w(TAG, "live session with $model failed: ${e.message}")
@@ -404,9 +411,9 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                         say(problem(e))
                         return true
                     }
-                    // This model would not start the session (retired, not for this key): the next one this conversation.
-                    // It stays in the list, so the preferred model and its voice come back on the next conversation.
-                    failed += model
+                    // The next one now, and this one again later: for good, a moment without net would leave the driver with another voice.
+                    refused += model
+                    if (e.message?.startsWith(Gemini.REFUSED) == true) busyUntil[model] = System.currentTimeMillis() + BUSY_MEMORY_MS
                 }
             }
             return false
@@ -414,6 +421,30 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             audio.abandonAudioFocusRequest(focus)
         }
     }
+
+    private fun liveSession(key: String, model: String, usage: Int, chime: Boolean): LiveSession {
+        val config = store.config.value
+        val gate = ConfirmGate()
+        return LiveSession(
+            key, model, systemPrompt(live = true), AgentTools(context, backend, store, gate, panel::show, ::playVoice, ::cancel), gate, usage, KEEP_LISTENING_MS, config.pauseMs,
+            panel.picks, { panel.shown }, onState = { _state.value = it }, describe = ::describe, speaker = config.speaker, language = Locale.getDefault().toLanguageTag(), chime = chime,
+        )
+    }
+
+    /** It ended without a word from the model: the driver hears why, as far as it can be told. [asked]: the request, when it was not spoken into the session. */
+    private suspend fun tellIfUnheard(session: LiveSession, asked: String?) {
+        if (session.answered || asked != null) return
+        when {
+            session.micPeak < MIC_SILENT -> say(context.getString(R.string.agent_error_mic))
+            !session.heardWords -> say(context.getString(R.string.agent_heard_nothing))
+            else -> Unit // words it left unanswered, as told to when they are not for it
+        }
+    }
+
+    /** Conversations go over WebRTC now: switched on, and it did not fail a moment ago. */
+    private fun duplexOn() = store.config.value.duplex && System.currentTimeMillis() >= duplexAfter
+
+    private var duplexAfter = 0L
 
     private var liveListError: Throwable? = null
 
@@ -432,15 +463,14 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         e.javaClass.simpleName,
     )
 
-    /** The best live model for [key]; the list is read once per run of the app. Null when the key has none. */
-    private suspend fun liveModel(key: String): String? = nextLiveModel(key, emptySet())
-
-    /** The best live model for [key] that is not in [failed] (tried and refused this conversation). The list is read once per app run. */
-    private suspend fun nextLiveModel(key: String, failed: Set<String>): String? {
+    /** The best live model for [key] that is none of [refused] and turned nothing down lately; the list is read once per run of the app. Null when there is none. */
+    private suspend fun liveModel(key: String, refused: Set<String> = emptySet()): String? {
         if (liveModels == null) liveModels = withContext(Dispatchers.IO) {
             runCatching { Gemini.liveModels(key) }.onFailure { Log.w(TAG, "cannot list live models: $it"); liveListError = it }.getOrNull()?.also { Log.i(TAG, "live models: $it") }
         }
-        return nextModel(liveModels, failed)
+        val now = System.currentTimeMillis()
+        // Texts are read out in the voice the conversations are held in.
+        return nextModel(liveModels.orEmpty(), refused + busyUntil.filterValues { it > now }.keys, Interactions.MODEL.takeIf { store.config.value.duplex })
     }
 
     /** The old way, one model request per step, for keys and moments without a live model. */
@@ -728,47 +758,39 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         "- The request reaches you as a recording from the cabin microphone. It may start with the wake phrase ($wake), which is not part of the request. When the recording holds no request for you (only the wake phrase, noise, music, or people talking to each other), answer with the single word $NOTHING.\n" +
             "- With your first function call for a recording, also call ${AgentTools.HEARD} with the request's words: the later steps then go without the recording, which is faster. Not needed when you answer without calling a function."
 
-    /** Shows [text] in the top bar and reads it aloud; returns when it has been said (or read, with no voice on the car). */
-    private suspend fun say(text: String) {
-        _state.value = AgentState(AgentPhase.SPEAKING, text)
-        speak(text)
+    /** Reads [text] aloud, shown in the top bar once it is heard; returns when it has been said (or read, with no voice on the car). */
+    private suspend fun say(text: String) = coroutineScope {
+        _state.value = AgentState(AgentPhase.THINKING)
+        val sound = CompletableDeferred<Unit>()
+        val caption = launch {
+            // A voice slow to come does not keep the words from the driver.
+            withTimeoutOrNull(CAPTION_MS) { sound.await() }
+            _state.value = AgentState(AgentPhase.SPEAKING, text)
+        }
+        speak(text) { sound.complete(Unit) }
+        caption.cancel()
     }
 
     /**
-     * Reads [text] aloud, in the voice of the conversations whenever it can be had; returns when it has been said.
-     *
-     * The engines are tried in order and the first that speaks wins. Each is guarded: any failure — a socket or transport
-     * fault, a refused or slow model, a quota, a vendor LinkageError — falls through to the next, so a reply is never lost
-     * and the voice never hangs. One engine is used per message (not live spliced with the speech model), so the voice
-     * does not change mid-use. The live model is primary, to match the conversation voice; unless the driver prefers the
-     * car's own voice ([AgentConfig.carVoiceForMessages]), which is local and quicker to start but not the conversation voice.
+     * Reads [text] aloud and returns when it has been said, [onSound] called as it starts. In the voice of the
+     * conversations whenever it can be had, else the one most like it; first in the car's own when the driver chose
+     * that ([AgentConfig.carVoiceForMessages]). A voice that fails in whatever way hands over to the next.
      */
-    private suspend fun speak(text: String) {
+    private suspend fun speak(text: String, onSound: () -> Unit = {}) {
         val usage = voiceUsage()
-        val carFirst = store.config.value.carVoiceForMessages
-        val engines = buildList<Pair<String, suspend () -> Boolean>> {
-            if (carFirst) add("car" to { carVoice.say(text, usage) })
-            add("live" to { speakLive(text) })
-            if (!carFirst) add("car" to { carVoice.say(text, usage) })
-            // The speech model only as a last network resort: a free key may use it ten times a day, and its voice is not the live one.
-            add("speech" to { speakAsGemini(text) })
-        }
-        for ((name, engine) in engines) {
+        val own: suspend () -> Boolean = { carVoice.say(text, usage, onSound) }
+        val google = listOf<suspend () -> Boolean>({ speakLive(text, onSound) }, { speakAsGemini(text, onSound) })
+        for (voice in if (store.config.value.carVoiceForMessages) listOf(own) + google else google + own) {
             try {
-                if (engine()) return
+                if (voice()) return
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
-                // Throwable, not Exception: the vendor voice can throw a LinkageError on a device whose native library is missing.
-                Log.w(TAG, "voice engine $name failed; trying the next", e)
+            } catch (e: Exception) {
+                Log.w(TAG, "a voice failed, the next one says it", e)
             }
         }
-        // Nothing spoke: the device text-to-speech engine, or a silent wait so the caller's flow goes on.
-        runCatching { speakWithTts(text, usage) }.onFailure {
-            if (it is CancellationException) throw it
-            Log.w(TAG, "text-to-speech failed", it)
-            delay((text.length * READ_MS_PER_CHAR).coerceAtLeast(MIN_READ_MS))
-        }
+        onSound()
+        speakWithTts(text, usage)
     }
 
     /** The device's own text-to-speech engine (none on this head unit), or a silent wait the length of the words. */
@@ -793,14 +815,14 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     }
 
     /** In the conversations' own model and voice; false, with nothing said, without a key, internet or such a model. */
-    private suspend fun speakLive(text: String): Boolean {
+    private suspend fun speakLive(text: String, onSound: () -> Unit): Boolean {
         if (!context.app.online.value) return false
         val key = withContext(Dispatchers.IO) { store.apiKey }
         val model = (if (key.isEmpty()) null else liveModel(key)) ?: return false
         val usage = voiceUsage()
         val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         try {
-            return LiveVoice.say(scope, key, model, text, store.config.value.speaker, Locale.getDefault(), usage) { lowerMusic(usage) }
+            return LiveVoice.say(scope, key, model, text, store.config.value.speaker, Locale.getDefault(), usage) { lowerMusic(usage); onSound() }
         } finally {
             audio.abandonAudioFocusRequest(focus)
             music.restore()
@@ -808,7 +830,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     }
 
     /** False, with nothing said, when there is no key or internet, or Gemini refuses (over ten a day with a free key) or takes too long. */
-    private suspend fun speakAsGemini(text: String): Boolean {
+    private suspend fun speakAsGemini(text: String, onSound: () -> Unit): Boolean {
         if (!context.app.online.value) return false
         val key = withContext(Dispatchers.IO) { store.apiKey }
         if (key.isEmpty()) return false
@@ -820,6 +842,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val file = java.io.File(context.cacheDir, "speech.wav")
         try {
             withContext(Dispatchers.IO) { file.writeBytes(sound) }
+            onSound()
             playNow(file, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         } finally {
             file.delete()
@@ -857,15 +880,19 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private const val READ_MS_PER_CHAR = 60L
         private const val MIN_READ_MS = 2_500L
         private const val PANEL_WAIT_MS = 30_000L
+        /** The words of a text read aloud wait this long for its sound. */
+        private const val CAPTION_MS = 4_000L
         private const val SAMPLES_PER_MS = 16
         /** After an answer, how long the microphone stays open for the driver to go on without starting again. */
         private const val KEEP_LISTENING_MS = 6_000L
         private const val MAX_LIVE_MODELS = 3
-        /** The live models the key may use, best first; read once per app run. A model that refuses is skipped for the current conversation only ([nextModel]). */
+        /** The live models the key may use, best first; read once. */
         @Volatile private var liveModels: List<String>? = null
 
-        /** The first of [models] not in [failed]; null when the list is null, empty, or every model has failed. Pure, for testing. */
-        internal fun nextModel(models: List<String>?, failed: Set<String>): String? = models?.firstOrNull { it !in failed }
+        /** [preferred] when it may be had, else the first of [models]; none of [refused]. */
+        internal fun nextModel(models: List<String>, refused: Set<String>, preferred: String?): String? =
+            (models - refused).let { left -> left.find { it == preferred } ?: left.firstOrNull() }
+
         private const val BAD_REQUEST = 400
         /**
          * The least sure word of a request must reach this for the car's own transcript to be sent instead of the recording.

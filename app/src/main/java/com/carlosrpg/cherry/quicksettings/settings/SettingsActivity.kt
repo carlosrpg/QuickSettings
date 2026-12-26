@@ -751,6 +751,7 @@ class SettingsActivity : ComponentActivity() {
             }
         }
         SwitchRow(R.string.agent_car_voice, R.string.agent_car_voice_hint, agent.carVoiceForMessages) { store.update { it.copy(carVoiceForMessages = !it.carVoiceForMessages) } }
+        SwitchRow(R.string.agent_duplex, R.string.agent_duplex_hint, agent.duplex) { store.update { it.copy(duplex = !it.duplex) } }
         QsText(stringResource(R.string.agent_voice), 16.sp, weight = FontWeight.SemiBold)
         Text(stringResource(R.string.agent_voice_hint), color = Qs.Muted, fontSize = 13.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

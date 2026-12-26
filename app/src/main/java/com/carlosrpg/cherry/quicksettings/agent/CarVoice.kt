@@ -29,12 +29,14 @@ class CarVoice(private val context: Context) {
     private var service: IBinder? = null
     /** The usage the open session speaks on; [NO_SESSION] when none is open. */
     private var usage = NO_SESSION
+    @Volatile private var onBegin: (() -> Unit)? = null
     @Volatile private var onEnd: (() -> Unit)? = null
 
     private val listener = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code !in PLAY_BEGIN..PROGRESS) return super.onTransact(code, data, reply, flags)
             data.enforceInterface(LISTENER)
+            if (code == PLAY_BEGIN) onBegin?.invoke()
             if (code == PLAY_COMPLETED || code == PLAY_INTERRUPTED) onEnd?.invoke()
             reply?.writeNoException()
             return true
@@ -42,10 +44,10 @@ class CarVoice(private val context: Context) {
     }
 
     /**
-     * Speaks [text] on [usage] (an `AudioAttributes` usage) and returns once it has been said. False when the car has
+     * Speaks [text] on [usage] (an `AudioAttributes` usage), [begins] called as it starts, and returns once it has been said. False when the car has
      * no such service or it refused: nothing was spoken, and the caller falls back to another voice.
      */
-    suspend fun say(text: String, usage: Int): Boolean {
+    suspend fun say(text: String, usage: Int, begins: () -> Unit = {}): Boolean {
         val binder = bind() ?: return false
         val done = CompletableDeferred<Unit>()
         try {
@@ -60,6 +62,7 @@ class CarVoice(private val context: Context) {
                     if (opened != 0) return@withContext opened
                     this@CarVoice.usage = usage
                 }
+                onBegin = begins
                 onEnd = { done.complete(Unit) }
                 call(binder, START_SPEAK) { writeString(speakable(text)) }
             }
@@ -81,6 +84,7 @@ class CarVoice(private val context: Context) {
             this.usage = NO_SESSION
             return false
         } finally {
+            onBegin = null
             onEnd = null
             // Stopped by the driver, or timed out: the voice is cut off.
             if (!done.isCompleted) withContext(NonCancellable + Dispatchers.IO) { runCatching { call(binder, STOP_SPEAK) } }

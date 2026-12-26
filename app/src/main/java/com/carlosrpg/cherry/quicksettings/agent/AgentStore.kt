@@ -12,6 +12,7 @@ import org.json.JSONObject
  * @property wake listen all the time for the wake phrase. Off by default: the microphone stays open.
  * @property wakePhrase the driver's own wake phrase, or several separated by commas; blank = the language's default.
  * @property pauseMs how long the driver must be quiet for a spoken request to count as finished.
+ * @property duplex the microphone stays open while the car speaks ([Duplex]), so the driver can speak over an answer.
  * @property overlay while a conversation is under way, a button at the top left that ends it.
  * @property voice the car's sound channel the answers are spoken on: NAVIGATION, ASSISTANT or MEDIA.
  * @property speaker whose voice it is, one of [Gemini.VOICES].
@@ -31,6 +32,7 @@ data class AgentConfig(
     val voice: String = "NAVIGATION",
     val speaker: String = Gemini.VOICES.first(),
     val carVoiceForMessages: Boolean = false,
+    val duplex: Boolean = false,
     val overlay: Boolean = true,
     val model: String = DEFAULT_MODEL,
     val answering: List<String> = emptyList(),
@@ -65,6 +67,7 @@ class AgentStore(context: Context) {
             voice = prefs.getString("voice", null) ?: "NAVIGATION",
             speaker = prefs.getString("speaker", null)?.takeIf { it in Gemini.VOICES } ?: Gemini.VOICES.first(),
             carVoiceForMessages = prefs.getBoolean("car_voice_messages", false),
+            duplex = prefs.getBoolean("duplex", false),
             overlay = prefs.getBoolean("overlay", true),
             model = prefs.getString("model", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL,
             answering = prefs.getString("answering", null).orEmpty().split(',').filter { it.isNotBlank() },
@@ -88,7 +91,7 @@ class AgentStore(context: Context) {
     fun update(transform: (AgentConfig) -> AgentConfig) {
         val next = transform(_config.value)
         _config.value = next
-        prefs.edit().putBoolean("enabled", next.enabled).putBoolean("wake", next.wake).putString("wake_phrase", next.wakePhrase).putInt("pause_ms", next.pauseMs).putString("voice", next.voice).putString("speaker", next.speaker).putBoolean("car_voice_messages", next.carVoiceForMessages).putBoolean("overlay", next.overlay).putString("model", next.model.trim()).putString("answering", next.answering.joinToString(","))
+        prefs.edit().putBoolean("enabled", next.enabled).putBoolean("wake", next.wake).putString("wake_phrase", next.wakePhrase).putInt("pause_ms", next.pauseMs).putString("voice", next.voice).putString("speaker", next.speaker).putBoolean("car_voice_messages", next.carVoiceForMessages).putBoolean("duplex", next.duplex).putBoolean("overlay", next.overlay).putString("model", next.model.trim()).putString("answering", next.answering.joinToString(","))
             .putString("memories", JSONObject(next.memories).toString()).apply()
     }
 

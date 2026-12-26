@@ -177,7 +177,7 @@ object Gemini {
     private val OTHER_JOBS = listOf("tts", "image", "transcribe", "translate", "robotics", "banana", "computer-use", "customtools", "embedding")
 
     /** One call under `/v1beta/`: a POST of [body], or a GET when there is none. */
-    private fun call(key: String, path: String, body: String?, timeoutMs: Int = 60_000): JSONObject {
+    internal fun call(key: String, path: String, body: String?, timeoutMs: Int = 60_000): JSONObject {
         val c = URL("${HOST}v1beta/$path").openConnection() as HttpURLConnection
         // Not disconnected afterwards: the connection stays open for the next step, which saves a handshake each time.
         try {
