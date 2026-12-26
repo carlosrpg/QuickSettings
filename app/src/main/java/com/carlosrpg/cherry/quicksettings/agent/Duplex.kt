@@ -47,6 +47,7 @@ internal class Duplex(
     private val completed = CompletableDeferred<Unit>()
     private val reader = Interactions.Reader(::busy)
     private var microphone: AudioTrack? = null
+    private var audio: JavaAudioDeviceModule? = null
     /** What was made, to be given back in the opposite order. */
     private val made = ArrayDeque<() -> Unit>()
 
@@ -95,22 +96,31 @@ internal class Duplex(
                 override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode?, message: String?) = lost("the microphone: $message")
                 override fun onWebRtcAudioRecordError(message: String?) = lost("the microphone: $message")
             })
+            .setAudioTrackErrorCallback(object : JavaAudioDeviceModule.AudioTrackErrorCallback {
+                override fun onWebRtcAudioTrackInitError(message: String?) = lost("the sound: $message")
+                override fun onWebRtcAudioTrackStartError(code: JavaAudioDeviceModule.AudioTrackStartErrorCode?, message: String?) = lost("the sound: $message")
+                override fun onWebRtcAudioTrackError(message: String?) = lost("the sound: $message")
+            })
             .createAudioDeviceModule()
+        this.audio = audio
         made.addFirst(audio::release)
         val factory = PeerConnectionFactory.builder().setAudioDeviceModule(audio).createPeerConnectionFactory()
         made.addFirst(factory::dispose)
-        val peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(emptyList()), Observer()) ?: throw IOException("no connection could be made")
-        made.addFirst(peer::dispose)
         val source = factory.createAudioSource(
             MediaConstraints().apply {
                 for (clean in listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter")) mandatory.add(MediaConstraints.KeyValuePair(clean, "true"))
             },
         )
-        made.addLast(source::dispose)
+        made.addFirst(source::dispose)
         val track = factory.createAudioTrack("microphone", source)
+        made.addFirst(track::dispose)
         microphone = track
+        val peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(emptyList()), Observer()) ?: throw IOException("no connection could be made")
+        made.addFirst(peer::dispose)
         peer.addTrack(track)
-        listenTo(peer.createDataChannel("events", DataChannel.Init()))
+        val events = peer.createDataChannel("events", DataChannel.Init())
+        made.addFirst(events::dispose)
+        listenTo(events)
         return peer
     }
 
@@ -185,6 +195,9 @@ internal class Duplex(
 
     /** Ends the conversation at Google too, where a free key may have only five open, and gives the microphone back. */
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
+        // Quiet at once: taking leave of Google takes a moment.
+        audio?.setSpeakerMute(true)
+        audio?.setMicrophoneMute(true)
         if (channel != null) withTimeoutOrNull(COMPLETE_MS) {
             runCatching { send(Interactions.complete()) }.onSuccess { completed.await() }
         }

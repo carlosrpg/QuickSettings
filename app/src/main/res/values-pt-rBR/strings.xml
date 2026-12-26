@@ -406,7 +406,7 @@
     <string name="agent_car_voice">Usar a voz do próprio carro para mensagens</string>
     <string name="agent_car_voice_hint">Lê as mensagens e os avisos com a voz integrada do carro, que começa rápido. Não é a voz da conversa, fala no idioma do carro e funciona só na central.</string>
     <string name="agent_duplex">Falar por cima do assistente (experimental)</string>
-    <string name="agent_duplex_hint">O microfone fica aberto enquanto ele responde, para você poder interromper. Usa outro modelo do Gemini, que uma chave gratuita só pode usar cerca de 20 vezes por dia; passado isso, ou se não conseguir conectar, as conversas seguem como antes. Se ele ouvir a própria voz no seu carro, desligue.</string>
+    <string name="agent_duplex_hint">O microfone fica aberto enquanto ele responde, para você poder interromper. Usa outro modelo do Gemini: demora alguns segundos a mais para começar, e uma chave gratuita só pode usá-lo cerca de 20 vezes por dia. Passado isso, ou se não conseguir conectar, as conversas seguem como antes. Se ele ouvir a própria voz no seu carro, desligue.</string>
     <string name="agent_no_key">Primeiro informe a chave de API do Gemini nas configurações do QuickSettings.</string>
     <string name="agent_error_key">O Gemini recusou o pedido. Confira a chave de API e o modelo nas configurações.</string>
     <string name="agent_error_busy">O Gemini diz que este modelo está ocupado ou sem cota agora. Tente de novo em instantes ou escolha outro modelo nas configurações.</string>

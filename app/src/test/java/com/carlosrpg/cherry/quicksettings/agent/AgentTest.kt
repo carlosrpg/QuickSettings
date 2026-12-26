@@ -175,18 +175,6 @@ class AgentTest {
     }
 
     @Test
-    fun `a live model that refused is passed over, and used again afterwards`() {
-        val models = listOf("a", "b", "c")
-        assertThat(Assistant.nextModel(models, emptySet(), null)).isEqualTo("a")
-        assertThat(Assistant.nextModel(models, setOf("a"), null)).isEqualTo("b")
-        assertThat(Assistant.nextModel(models, models.toSet(), null)).isNull()
-        assertThat(Assistant.nextModel(emptyList(), emptySet(), "c")).isNull()
-        assertThat(Assistant.nextModel(models, emptySet(), "c")).isEqualTo("c")
-        assertThat(Assistant.nextModel(models, setOf("c"), "c")).isEqualTo("a")
-        assertThat(Assistant.nextModel(models, emptySet(), "not in the key's list")).isEqualTo("a")
-    }
-
-    @Test
     fun `a WebRTC conversation is set up as the other live ones are`() {
         val declarations = JSONArray().put(JSONObject().put("name", "car_command").put("description", "d").put("parameters", JSONObject().put("type", "OBJECT")).put("behavior", "BLOCKING"))
         val body = Interactions.body("You are a car.", "Charon", "pt-BR", 800, declarations)
@@ -227,6 +215,11 @@ class AgentTest {
         answering = false
         assertThat(read("""{"event_type":"output.transcript.delta","transcript_id":"u2","text":"sim"}""")).isEqualTo(LiveSession.Event.Heard("sim", overAnswer = true))
         assertThat(read("""{"event_type":"output.interrupted"}""")).isEqualTo(LiveSession.Event.Interrupted)
+        // The answer is over, but the driver is still speaking: so is the turn.
+        assertThat(read("""{"event_type":"interaction.status_update","status":"idle"}""")).isNull()
+        read("""{"event_type":"output.transcript.stop","transcript_id":"u2"}""")
+        read("""{"event_type":"output.transcript.stop","transcript_id":"u1"}""")
+        read("""{"event_type":"interaction.status_update","status":"in_progress"}""")
         assertThat(read("""{"event_type":"interaction.status_update","status":"idle"}""")).isEqualTo(LiveSession.Event.TurnComplete)
         assertThat(read("""{"event_type":"error","error":{"message":"no"}}""")).isEqualTo(LiveSession.Event.Closed("no"))
         assertThat(read("""{"event_type":"step.start"}""")).isNull()

@@ -171,6 +171,13 @@ class LiveSession(
         // The answer's words, each with when its sound will have been heard: Google sends them ahead of it.
         val captions = ArrayDeque<Pair<Long, String>>()
         var shown = StringBuilder()
+        fun caption() {
+            val now = SystemClock.elapsedRealtime()
+            if (!line.busy() || captions.isEmpty() || captions.first().first > now) return
+            while (captions.isNotEmpty() && captions.first().first <= now) shown.append(captions.removeFirst().second)
+            onState(AgentState(AgentPhase.SPEAKING, shown.toString().trim().takeLast(MAX_SHOWN)))
+        }
+        suspend fun hearOut() { while (line.busy()) { caption(); delay(TICK_MS) } }
         var words = StringBuilder()
         var userTurn = !waitingForModel // the next words heard start a new utterance of the driver's
         var modelBusy = waitingForModel
@@ -183,10 +190,7 @@ class LiveSession(
         while (true) {
             // Quiet: the answer has played and the driver says nothing. With choices on screen, a while longer to touch one.
             val playing = line.busy()
-            if (playing && captions.isNotEmpty() && captions.first().first <= SystemClock.elapsedRealtime()) {
-                while (captions.isNotEmpty() && captions.first().first <= SystemClock.elapsedRealtime()) shown.append(captions.removeFirst().second)
-                onState(AgentState(AgentPhase.SPEAKING, shown.toString().trim().takeLast(MAX_SHOWN)))
-            }
+            caption()
             val limit = if (panelShown()) PANEL_WAIT_MS else keepListeningMs
             val now = SystemClock.elapsedRealtime()
             val idleFor = now - lastActivity
@@ -218,7 +222,8 @@ class LiveSession(
                 null -> if (!modelBusy && !playing && !line.busy()) onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
                 is Event.Heard -> {
                     if (event.text.isNotBlank()) heardWords = true
-                    if (userTurn) {
+                    // Over WebRTC a sentence begins with no words yet: after an answer, even one cut off, it is a new turn. One turn is one yes.
+                    if (userTurn || (event.text.isEmpty() && said.isNotEmpty())) {
                         overAnswer = event.overAnswer
                         // Never a yes to a question the car is still asking: that may be the car hearing itself.
                         if (!event.overAnswer) gate.onUtterance()
@@ -253,7 +258,7 @@ class LiveSession(
                         }
                         onState(AgentState(AgentPhase.ACTING, describe(call)))
                         val result = tools.run(call)
-                        if (overAnswer && NEEDS_CONFIRM in result.toString()) result.put("note", "The driver spoke while you were still asking, which does not count as a yes. Ask the whole question once more, then wait for the answer.")
+                        if (overAnswer && result.optString("blocked") == "NEEDS_CONFIRM") result.put("note", "The driver spoke while you were still asking, which does not count as a yes. Ask the whole question once more, then wait for the answer.")
                         Log.i(TAG, "${call.name} ${call.args} -> ${result.toString().take(LOG_RESULT_CHARS)}")
                         results += call to result
                     }
@@ -267,7 +272,6 @@ class LiveSession(
                     // The driver has more to say, whatever the answer was about to end.
                     line.flush()
                     captions.clear()
-                    userTurn = true
                     ending = false
                 }
                 Event.TurnComplete -> {
@@ -276,7 +280,7 @@ class LiveSession(
                     owed = false
                     userTurn = true
                     if (ending) {
-                        while (line.busy()) delay(TICK_MS)
+                        hearOut()
                         Log.i(TAG, "the model ended the conversation")
                         return
                     }
@@ -285,7 +289,7 @@ class LiveSession(
                     if (modelBusy || event.why != null) Log.w(TAG, "session closed: ${event.why}")
                     // A session the server ends after answering (a time limit) is no failure for the driver.
                     if (modelBusy) throw LiveException("session closed: ${event.why ?: "no reason given"}", setup = false)
-                    while (line.busy()) delay(TICK_MS)
+                    hearOut()
                     return
                 }
             }
@@ -546,7 +550,6 @@ class LiveSession(
         /** The text kept for the bar: far more than its two lines, which roll to the end of it. */
         private const val MAX_SHOWN = 1_200
         private const val LOG_RESULT_CHARS = 400
-        private const val NEEDS_CONFIRM = "NEEDS_CONFIRM"
 
         /**
          * The live models in the order they are used, so that the voice is the same one every time: it is the model that

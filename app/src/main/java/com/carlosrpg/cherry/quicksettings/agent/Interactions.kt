@@ -73,8 +73,8 @@ internal object Interactions {
                 )
                 "interaction.status_update" -> when (val status = message.optString("status")) {
                     "in_progress" -> working = true
-                    // Said once at the start too, before anything was asked.
-                    "idle" -> if (working) {
+                    // Said once at the start too, before anything was asked. And while the driver speaks nothing is over.
+                    "idle" -> if (working && transcripts.isEmpty()) {
                         working = false
                         return LiveSession.Event.TurnComplete
                     }
