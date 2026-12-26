@@ -403,6 +403,8 @@
     <string name="agent_voice_navigation">Navegação</string>
     <string name="agent_voice_assistant">Assistente</string>
     <string name="agent_voice_media">Mídia</string>
+    <string name="agent_car_voice">Usar a voz do próprio carro para mensagens</string>
+    <string name="agent_car_voice_hint">Lê as mensagens e os avisos com a voz integrada do carro, que começa rápido. Não é a voz da conversa, fala no idioma do carro e funciona só na central.</string>
     <string name="agent_no_key">Primeiro informe a chave de API do Gemini nas configurações do QuickSettings.</string>
     <string name="agent_error_key">O Gemini recusou o pedido. Confira a chave de API e o modelo nas configurações.</string>
     <string name="agent_error_busy">O Gemini diz que este modelo está ocupado ou sem cota agora. Tente de novo em instantes ou escolha outro modelo nas configurações.</string>

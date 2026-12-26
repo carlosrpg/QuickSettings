@@ -178,6 +178,16 @@ class AgentTest {
     }
 
     @Test
+    fun `a refused live model is skipped for the conversation, leaving the list and its preferred voice intact`() {
+        val models = listOf("native-audio", "live-1", "4-live")
+        assertThat(Assistant.nextModel(models, emptySet())).isEqualTo("native-audio")
+        assertThat(Assistant.nextModel(models, setOf("native-audio"))).isEqualTo("live-1")
+        assertThat(Assistant.nextModel(models, setOf("native-audio", "live-1"))).isEqualTo("4-live")
+        assertThat(Assistant.nextModel(models, models.toSet())).isNull()
+        assertThat(Assistant.nextModel(null, emptySet())).isNull()
+    }
+
+    @Test
     fun `a request tries the chosen model, then the ones that last answered, then the default`() {
         val config = AgentConfig(model = "gemini-3.6-flash", answering = listOf("gemini-3.5-flash", "gemini-3.6-flash", "a", "b", "c"))
         assertThat(modelsToTry(config)).containsExactly("gemini-3.6-flash", "gemini-3.5-flash", "a", "b").inOrder()

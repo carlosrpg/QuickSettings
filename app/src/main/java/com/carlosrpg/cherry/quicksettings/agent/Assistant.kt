@@ -264,6 +264,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         _state.value = AgentState()
         tts?.shutdown()
         carVoice.release()
+        LiveVoice.release()
     }
 
     /** Drops what is under way, runs [first], then goes back to waiting for the wake phrase while that is on. */
@@ -367,9 +368,12 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val config = store.config.value
         val usage = voiceUsage()
         val focus = lowerOthers()
+        // Models that would not start a session this conversation. Kept local, not removed from the shared list, so the
+        // chosen model (and its voice) returns next conversation instead of drifting away for the rest of the app's run.
+        val failed = mutableSetOf<String>()
         try {
             repeat(MAX_LIVE_MODELS) {
-                val model = liveModel(key) ?: run {
+                val model = nextLiveModel(key, failed) ?: run {
                     // The list could not even be asked for: the step-by-step way would only wait as long to fail the same way.
                     val why = liveListError?.takeIf { it !is GeminiException } ?: return false
                     liveListError = null
@@ -400,8 +404,9 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                         say(problem(e))
                         return true
                     }
-                    // This model would not take the session (retired, not for this key): the next one, from now on.
-                    liveModels = liveModels?.minus(model)
+                    // This model would not start the session (retired, not for this key): the next one this conversation.
+                    // It stays in the list, so the preferred model and its voice come back on the next conversation.
+                    failed += model
                 }
             }
             return false
@@ -428,11 +433,14 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     )
 
     /** The best live model for [key]; the list is read once per run of the app. Null when the key has none. */
-    private suspend fun liveModel(key: String): String? {
+    private suspend fun liveModel(key: String): String? = nextLiveModel(key, emptySet())
+
+    /** The best live model for [key] that is not in [failed] (tried and refused this conversation). The list is read once per app run. */
+    private suspend fun nextLiveModel(key: String, failed: Set<String>): String? {
         if (liveModels == null) liveModels = withContext(Dispatchers.IO) {
             runCatching { Gemini.liveModels(key) }.onFailure { Log.w(TAG, "cannot list live models: $it"); liveListError = it }.getOrNull()?.also { Log.i(TAG, "live models: $it") }
         }
-        return liveModels?.firstOrNull()
+        return nextModel(liveModels, failed)
     }
 
     /** The old way, one model request per step, for keys and moments without a live model. */
@@ -726,12 +734,45 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         speak(text)
     }
 
-    /** Reads [text] aloud, in the voice of the conversations whenever it can be had; returns when it has been said. */
+    /**
+     * Reads [text] aloud, in the voice of the conversations whenever it can be had; returns when it has been said.
+     *
+     * The engines are tried in order and the first that speaks wins. Each is guarded: any failure — a socket or transport
+     * fault, a refused or slow model, a quota, a vendor LinkageError — falls through to the next, so a reply is never lost
+     * and the voice never hangs. One engine is used per message (not live spliced with the speech model), so the voice
+     * does not change mid-use. The live model is primary, to match the conversation voice; unless the driver prefers the
+     * car's own voice ([AgentConfig.carVoiceForMessages]), which is local and quicker to start but not the conversation voice.
+     */
     private suspend fun speak(text: String) {
-        if (speakLive(text) || speakAsGemini(text)) return
         val usage = voiceUsage()
-        // Then the car's own voice: this head unit has no Android text-to-speech engine. It takes audio focus itself.
-        if (carVoice.say(text, usage)) return
+        val carFirst = store.config.value.carVoiceForMessages
+        val engines = buildList<Pair<String, suspend () -> Boolean>> {
+            if (carFirst) add("car" to { carVoice.say(text, usage) })
+            add("live" to { speakLive(text) })
+            if (!carFirst) add("car" to { carVoice.say(text, usage) })
+            // The speech model only as a last network resort: a free key may use it ten times a day, and its voice is not the live one.
+            add("speech" to { speakAsGemini(text) })
+        }
+        for ((name, engine) in engines) {
+            try {
+                if (engine()) return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Throwable, not Exception: the vendor voice can throw a LinkageError on a device whose native library is missing.
+                Log.w(TAG, "voice engine $name failed; trying the next", e)
+            }
+        }
+        // Nothing spoke: the device text-to-speech engine, or a silent wait so the caller's flow goes on.
+        runCatching { speakWithTts(text, usage) }.onFailure {
+            if (it is CancellationException) throw it
+            Log.w(TAG, "text-to-speech failed", it)
+            delay((text.length * READ_MS_PER_CHAR).coerceAtLeast(MIN_READ_MS))
+        }
+    }
+
+    /** The device's own text-to-speech engine (none on this head unit), or a silent wait the length of the words. */
+    private suspend fun speakWithTts(text: String, usage: Int) {
         val engine = voice(usage) ?: return delay((text.length * READ_MS_PER_CHAR).coerceAtLeast(MIN_READ_MS))
         // Asked for as a navigation app asks before a turn instruction: the car lowers the music and lets the voice's channel through.
         val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -820,8 +861,11 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         /** After an answer, how long the microphone stays open for the driver to go on without starting again. */
         private const val KEEP_LISTENING_MS = 6_000L
         private const val MAX_LIVE_MODELS = 3
-        /** The live models the key may use, best first; read once, and a model that refused a session is dropped. */
+        /** The live models the key may use, best first; read once per app run. A model that refuses is skipped for the current conversation only ([nextModel]). */
         @Volatile private var liveModels: List<String>? = null
+
+        /** The first of [models] not in [failed]; null when the list is null, empty, or every model has failed. Pure, for testing. */
+        internal fun nextModel(models: List<String>?, failed: Set<String>): String? = models?.firstOrNull { it !in failed }
         private const val BAD_REQUEST = 400
         /**
          * The least sure word of a request must reach this for the car's own transcript to be sent instead of the recording.

@@ -158,7 +158,11 @@ class LiveSession(
             if (playing) lastActivity = SystemClock.elapsedRealtime()
             if (playing || event is Event.Said || event is Event.Calls) lastModel = SystemClock.elapsedRealtime()
             when (event) {
-                null -> if (!modelBusy && !playing && !speaker.busy()) onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
+                null -> when {
+                    // The voice has started: show the words now (the transcript may have arrived before the first audio chunk).
+                    speaker.busy() && said.isNotBlank() -> onState(AgentState(AgentPhase.SPEAKING, said.toString().trim().takeLast(MAX_SHOWN)))
+                    !modelBusy && !speaker.busy() -> onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
+                }
                 is Event.Heard -> {
                     if (event.text.isNotBlank()) heardWords = true
                     if (userTurn) {
@@ -176,7 +180,10 @@ class LiveSession(
                     answered = true
                     modelBusy = true
                     said.append(event.text)
-                    onState(AgentState(AgentPhase.SPEAKING, said.toString().trim().takeLast(MAX_SHOWN)))
+                    // Show the words only once the voice is actually playing: the transcript can arrive before the first audio
+                    // chunk (Google gives no ordering between them), which is what showed the text ahead of the sound. Until then
+                    // the tick branch above flushes it as soon as the speaker is busy.
+                    if (speaker.busy()) onState(AgentState(AgentPhase.SPEAKING, said.toString().trim().takeLast(MAX_SHOWN)))
                 }
                 is Event.Calls -> {
                     answered = true
