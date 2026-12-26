@@ -32,6 +32,7 @@
     <string name="announce_send">Votre message : %1$s. Je l\'envoie ?</string>
     <string name="announce_yes">oui,ouais,d\'accord,vas-y,lis,lis-le,joue,répondre,réponds,envoie,ok,yes</string>
     <string name="announce_no">non,pas maintenant,plus tard,no</string>
+    <string name="announce_send_to">Message pour %1$s : %2$s. Je l\'envoie ?</string>
     <string name="call_confirm">J\'appelle %1$s sur WhatsApp ?</string>
     <string name="call_end">Raccrocher</string>
 </resources>

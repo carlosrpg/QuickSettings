@@ -31,8 +31,9 @@ object WhatsApp {
         if (ok && method !in TRACED) return null
         fun names(key: String) = answer.optJSONArray(key)?.let { list -> " $key ${list.length()}${(0 until list.length()).map { hideNumber(list.getJSONObject(it).optString("name")) }}" }.orEmpty()
         val said = args.optString("to").let { if (it.isEmpty()) "" else " \"${hideNumber(it)}\"" }
+        val offered = answer.optJSONArray("names")?.let { " offered ${it.length()} names" }.orEmpty()
         val rest = listOf("error", "blocked", "looked", "pages").filter(answer::has).joinToString("") { " $it: ${answer.get(it)}" }
-        return "$method$said -> ${if (ok) "ok" else "failed"}${names("found")}${names("near")}$rest"
+        return "$method$said -> ${if (ok) "ok" else "failed"}${names("found")}$offered$rest"
     }
 
     /** All but the last four digits of a phone number. */
@@ -61,7 +62,7 @@ object WhatsApp {
             .onFailure { Log.w(TAG, "not opened", it) }
     }
 
-    /** One of its methods (status, chats, messages, find, send, read, voice, call; see its AssistantProvider). {ok, error} at the least. */
+    /** One of its methods (status, chats, contacts, messages, find, send, read, voice, call; see its AssistantProvider). {ok, error} at the least. */
     suspend fun call(context: Context, method: String, args: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         val answer = try {
             val answer = context.contentResolver.call(Uri.parse("content://$AUTHORITY"), method, args.toString(), null)?.getString("json")
