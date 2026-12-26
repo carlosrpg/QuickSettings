@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,35 +41,73 @@ object LiveVoice {
 
         @Synchronized fun busy() = speaker?.busy() == true
 
+        /** Takes the socket out, so that [end] leaves it open; null when it is over already. */
+        @Synchronized fun detach(): WebSocket? = socket.also { socket = null }
+
         @Synchronized fun end() {
             over = true
             socket?.close()
+            socket = null
             speaker?.release()
             speaker = null
         }
     }
+
+    /** What a session was set up for: only a reading that wants the same may use it again. */
+    private data class Setup(val key: String, val model: String, val voice: String, val language: String)
+
+    /** The last reading's session, still open: the next one starts without connecting. It has no microphone and plays nothing. */
+    private class Kept(val setup: Setup, val socket: WebSocket) { val since = SystemClock.elapsedRealtime() }
+
+    private var kept: Kept? = null
+
+    @Synchronized private fun keep(next: Kept?) {
+        kept?.socket?.close()
+        kept = next
+    }
+
+    @Synchronized private fun takeKept(setup: Setup): WebSocket? {
+        val last = kept?.takeIf { it.setup == setup && SystemClock.elapsedRealtime() - it.since < KEEP_MS }
+        if (last == null) keep(null) else kept = null
+        return last?.socket
+    }
+
+    /** Closes the session kept for the next reading. Off the main thread: closing writes to the net. */
+    fun release() = Thread { keep(null) }.start()
 
     /**
      * Says [text] in [voice] and [locale]'s language on the sound channel [usage], from the first sound that arrives; [onSound] just before
      * it. False when nothing was said, and another voice may. [scope]: where connecting goes on when this is cancelled.
      */
     suspend fun say(scope: CoroutineScope, key: String, model: String, text: String, voice: String, locale: Locale, usage: Int, onSound: () -> Unit): Boolean {
+        val setup = Setup(key, model, voice, locale.toLanguageTag())
+        // The net may have changed since: a kept session that says nothing soon is given up for a new one.
+        val last = withContext(Dispatchers.IO) { takeKept(setup) }
+        if (last != null && read(scope, setup, text, usage, KEPT_FIRST_SOUND_MS, onSound) { reading -> last.takeIf(reading::opened) }) return true
+        return read(scope, setup, text, usage, FIRST_SOUND_MS, onSound) { reading ->
+            Gemini.withLanguage(model, setup.language) { language -> open(key, model, voice, locale, language, reading) }
+        }
+    }
+
+    /** One reading over the session [connect] gives. True once any of it was heard: cut off half way it is not said again, least of all in another voice. */
+    private suspend fun read(scope: CoroutineScope, setup: Setup, text: String, usage: Int, firstSoundMs: Long, onSound: () -> Unit, connect: (Reading) -> WebSocket?): Boolean {
         val started = SystemClock.elapsedRealtime()
         val reading = Reading()
         val sounded = CompletableDeferred<Boolean>()
         // Beside the caller, not in it: a blocking read ends only with its socket, which the caller's end closes.
         val reader = scope.launch(Dispatchers.IO) {
             try {
-                val socket = Gemini.withLanguage(model, locale.toLanguageTag()) { language -> open(key, model, voice, locale, language, reading) } ?: return@launch
+                val socket = connect(reading) ?: return@launch
                 socket.send(request(text).toString())
                 while (true) {
                     val content = JSONObject(socket.receive() ?: throw IOException("session closed: ${socket.closeReason ?: "no reason given"}")).optJSONObject("serverContent") ?: continue
                     for (pcm in sounds(content)) {
                         if (!reading.play(pcm, usage, onSound)) return@launch
-                        if (sounded.complete(true)) Log.i(TAG, "voice ready in ${SystemClock.elapsedRealtime() - started} ms for ${text.length} characters, $voice by $model")
+                        if (sounded.complete(true)) Log.i(TAG, "voice ready in ${SystemClock.elapsedRealtime() - started} ms for ${text.length} characters, ${setup.voice} by ${setup.model}")
                     }
                     if (content.optBoolean("turnComplete")) break
                 }
+                reading.detach()?.let { keep(Kept(setup, it)) }
             } catch (e: Exception) {
                 Log.w(TAG, "the live model did not say all of it: $e")
             } finally {
@@ -76,8 +115,7 @@ object LiveVoice {
             }
         }
         try {
-            if (withTimeoutOrNull(FIRST_SOUND_MS) { sounded.await() } != true) return false
-            // Cut off half way it is not said again: the driver has heard most of it.
+            if (withTimeoutOrNull(firstSoundMs) { sounded.await() } != true) return false
             withTimeoutOrNull(MAX_MS_PER_CHAR * text.length + FIRST_SOUND_MS) {
                 reader.join()
                 while (reading.busy()) delay(POLL_MS)
@@ -144,4 +182,8 @@ object LiveVoice {
     /** Past this another voice says it: the driver is waiting. */
     private const val FIRST_SOUND_MS = 8_000L
     private const val MAX_MS_PER_CHAR = 150L
+    /** The same for a session kept open, which has no connecting to do. */
+    private const val KEPT_FIRST_SOUND_MS = 4_000L
+    /** Google closes a session nothing was sent on for 120 s. */
+    private const val KEEP_MS = 90_000L
 }

@@ -9,6 +9,7 @@ junitJupiter = "5.13.4"
 truth = "1.4.4"
 orgJson = "20250517"
 vosk = "0.3.47"
+webrtc = "125.6422.07"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -27,6 +28,9 @@ junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform
 truth = { group = "com.google.truth", name = "truth", version.ref = "truth" }
 # Offline speech recognition, for the assistant's wake phrase.
 vosk = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }
+# WebRTC (raw org.webrtc API) for the full-duplex voice transport: its software audio processing (AEC/NS/AGC) does not
+# rely on the car's trimmed platform effects. The car is arm64; x86_64 ships too for the emulator.
+webrtc = { group = "io.github.webrtc-sdk", name = "android", version.ref = "webrtc" }
 # The platform org.json is a stub in JVM unit tests.
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 

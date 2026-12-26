@@ -125,6 +125,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.vosk)
+    implementation(libs.webrtc)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

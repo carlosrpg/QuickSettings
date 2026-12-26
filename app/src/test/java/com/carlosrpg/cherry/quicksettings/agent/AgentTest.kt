@@ -161,20 +161,75 @@ class AgentTest {
     }
 
     @Test
-    fun `live sessions go to native audio models first, stable before preview`() {
-        val response = JSONObject(
-            """{"models":[
-                {"name":"models/gemini-3.5-flash","supportedGenerationMethods":["generateContent"]},
-                {"name":"models/gemini-live-3.0-flash","supportedGenerationMethods":["bidiGenerateContent"]},
-                {"name":"models/gemini-3.0-flash-native-audio-preview-11","supportedGenerationMethods":["bidiGenerateContent"]},
-                {"name":"models/gemini-3.0-flash-native-audio","supportedGenerationMethods":["countTokens","bidiGenerateContent"]},
-                {"name":"models/gemini-transcribe-live-1","supportedGenerationMethods":["bidiGenerateContent"]},
-                {"name":"models/gemini-4-live-translate","supportedGenerationMethods":["bidiGenerateContent"]},
-                {"name":"models/veo-live","supportedGenerationMethods":["bidiGenerateContent"]}]}"""
-        )
-        assertThat(LiveSession.liveModels(response))
-            .containsExactly("gemini-3.0-flash-native-audio", "gemini-3.0-flash-native-audio-preview-11", "gemini-live-3.0-flash").inOrder()
+    fun `live sessions always go to the same model first, Google's old generation last`() {
+        fun list(vararg names: String) = JSONObject().put("models", JSONArray(names.map { JSONObject().put("name", "models/$it").put("supportedGenerationMethods", JSONArray(listOf("countTokens", "bidiGenerateContent"))) }))
+        val known = arrayOf("gemini-2.5-flash-native-audio-latest", "gemini-2.5-flash-native-audio-preview-12-2025", "gemini-3.8-live", "gemini-3.8-live-extended-thinking", "gemini-live-1", "gemini-4-live")
+        val order = listOf("gemini-4-live", "gemini-live-1", "gemini-3.8-live", "gemini-3.8-live-extended-thinking", "gemini-2.5-flash-native-audio-latest", "gemini-2.5-flash-native-audio-preview-12-2025")
+        assertThat(LiveSession.liveModels(list(*known))).isEqualTo(order)
+        assertThat(LiveSession.liveModels(list(*known.reversedArray()))).isEqualTo(order)
+        // Ones not known yet, and ones that do other jobs.
+        assertThat(LiveSession.liveModels(list("gemini-6-live-preview", "gemini-5-live", "gemini-transcribe-live-1", "gemini-4-live-translate", "veo-live"))).containsExactly("gemini-5-live", "gemini-6-live-preview").inOrder()
+        val other = list("gemini-9").apply { getJSONArray("models").getJSONObject(0).put("supportedGenerationMethods", JSONArray(listOf("generateContent"))) }
+        assertThat(LiveSession.liveModels(other)).isEmpty()
         assertThat(LiveSession.liveModels(JSONObject())).isEmpty()
+    }
+
+    @Test
+    fun `a WebRTC conversation is set up as the other live ones are`() {
+        val declarations = JSONArray().put(JSONObject().put("name", "car_command").put("description", "d").put("parameters", JSONObject().put("type", "OBJECT")).put("behavior", "BLOCKING"))
+        val body = Interactions.body("You are a car.", "Charon", "pt-BR", 800, declarations)
+        assertThat(body.getBoolean("store")).isFalse()
+        assertThat(body.getString("system_instruction")).isEqualTo("You are a car.")
+        val config = body.getJSONObject("generation_config")
+        assertThat(config.getJSONArray("speech_config").getJSONObject(0).toString()).isEqualTo(JSONObject().put("voice", "Charon").put("language", "pt-BR").toString())
+        assertThat(config.getJSONObject("audio_config").getInt("silence_duration_ms")).isEqualTo(800)
+        val tool = body.getJSONArray("tools").getJSONObject(0)
+        assertThat(tool.getString("type")).isEqualTo("function")
+        assertThat(tool.getString("name")).isEqualTo("car_command")
+        // Refused by this API; the declarations given stay as they are, for the other models.
+        assertThat(tool.has("behavior")).isFalse()
+        assertThat(declarations.getJSONObject(0).getString("behavior")).isEqualTo("BLOCKING")
+    }
+
+    @Test
+    fun `WebRTC's messages become the conversation's events, and what is heard over the answer is marked`() {
+        var answering = false
+        val reader = Interactions.Reader { answering }
+        fun read(json: String) = reader.read(JSONObject(json))
+        // Idle before anything was asked ends no turn.
+        assertThat(read("""{"event_type":"interaction.status_update","status":"idle"}""")).isNull()
+        assertThat(read("""{"event_type":"output.transcript.start","transcript_id":"u1","source":"user"}""")).isEqualTo(LiveSession.Event.Heard("", overAnswer = false))
+        assertThat(read("""{"event_type":"output.transcript.delta","transcript_id":"u1","transcription_type":"interim","text":"li"}""")).isNull()
+        assertThat(read("""{"event_type":"output.transcript.delta","transcript_id":"u1","transcription_type":"final","text":"liga"}""")).isEqualTo(LiveSession.Event.Heard("liga", overAnswer = false))
+        assertThat(read("""{"event_type":"interaction.status_update","status":"in_progress"}""")).isNull()
+        val calls = read("""{"event_type":"function_call","call_id":"c1","name":"car_command","arguments":{"action":"media.next"}}""") as LiveSession.Event.Calls
+        assertThat(calls.calls.single().args.getString("action")).isEqualTo("media.next")
+        val result = Interactions.result(calls.calls.single(), JSONObject().put("ok", true))
+        assertThat(result.getString("call_id")).isEqualTo("c1")
+        assertThat(result.getJSONObject("result").getBoolean("ok")).isTrue()
+        read("""{"event_type":"output.transcript.start","transcript_id":"m1","source":"model"}""")
+        assertThat(read("""{"event_type":"output.transcript.delta","transcript_id":"m1","text":"Pronto."}""")).isEqualTo(LiveSession.Event.Said("Pronto."))
+        // Begun while the car speaks: marked to its end, though the car has fallen quiet by then.
+        answering = true
+        read("""{"event_type":"output.transcript.start","transcript_id":"u2","source":"user"}""")
+        answering = false
+        assertThat(read("""{"event_type":"output.transcript.delta","transcript_id":"u2","text":"sim"}""")).isEqualTo(LiveSession.Event.Heard("sim", overAnswer = true))
+        assertThat(read("""{"event_type":"output.interrupted"}""")).isEqualTo(LiveSession.Event.Interrupted)
+        // The answer is over, but the driver is still speaking: so is the turn.
+        assertThat(read("""{"event_type":"interaction.status_update","status":"idle"}""")).isNull()
+        read("""{"event_type":"output.transcript.stop","transcript_id":"u2"}""")
+        read("""{"event_type":"output.transcript.stop","transcript_id":"u1"}""")
+        read("""{"event_type":"interaction.status_update","status":"in_progress"}""")
+        assertThat(read("""{"event_type":"interaction.status_update","status":"idle"}""")).isEqualTo(LiveSession.Event.TurnComplete)
+        assertThat(read("""{"event_type":"error","error":{"message":"no"}}""")).isEqualTo(LiveSession.Event.Closed("no"))
+        assertThat(read("""{"event_type":"step.start"}""")).isNull()
+    }
+
+    @Test
+    fun `the loudest sample is found in 16-bit sound`() {
+        assertThat(Duplex.peak(byteArrayOf(0, 0, 0x2C, 0x01, 0x00, 0x80.toByte()))).isEqualTo(32768)
+        assertThat(Duplex.peak(byteArrayOf(0x2C, 0x01, 5))).isEqualTo(300)
+        assertThat(Duplex.peak(ByteArray(0))).isEqualTo(0)
     }
 
     @Test

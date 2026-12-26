@@ -416,6 +416,10 @@
     <string name="agent_voice_navigation">Navigation</string>
     <string name="agent_voice_assistant">Assistant</string>
     <string name="agent_voice_media">Media</string>
+    <string name="agent_car_voice">Use the car\'s own voice for messages</string>
+    <string name="agent_car_voice_hint">Reads messages and announcements in the car\'s built-in voice, which starts quickly. It is not the conversation voice, speaks the car\'s language, and works only on the head unit.</string>
+    <string name="agent_duplex">Speak over the assistant (experimental)</string>
+    <string name="agent_duplex_hint">The microphone stays open while it answers, so you can interrupt it. Uses another Gemini model: it takes a few seconds longer to start, and a free key may use it only about 20 times a day. Past that, or when it cannot connect, conversations go on as before. If it hears its own voice in your car, turn this off.</string>
     <string name="agent_no_key">Set the Gemini API key in the QuickSettings settings first.</string>
     <string name="agent_error_key">Gemini refused the request. Check the API key and the model in the settings.</string>
     <string name="agent_error_busy">Gemini says this model is busy or over its quota right now. Try again in a moment, or choose another model in the settings.</string>
