@@ -773,7 +773,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private val messageActions = MessageActions(
         read = { card { message ->
             cardStep = CardStep.Reading
-            readOut(message)
+            readAll(message)
             cardStep = CardStep.Shown
         } },
         stopReading = { endCardJob() },
@@ -856,20 +856,21 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     /**
      * The assistant tells who wrote and asks to read it (a voice message is played), then offers to answer: all by
      * voice, a yes heard each time. Runs as the card's job, so the card stays meanwhile and its Stop ends it. Not while
-     * the driver is talking to the assistant.
+     * the driver is talking to the assistant, nor while this card is being read or answered: what was just agreed to would be cut off.
      */
     private fun announce() {
+        if (cardStep == CardStep.Reading || cardStep == CardStep.Listening || cardStep == CardStep.Sending) return
         if (Assistant.state.value.phase != AgentPhase.IDLE || !assistant.canListen()) return
-        card { message ->
+        card { asked ->
             val yes = getString(R.string.announce_yes).split(',')
             val no = getString(R.string.announce_no).split(',')
-            val voiceOnly = message.lines.all { it.voice != null }
+            val voiceOnly = asked.lines.all { it.voice != null }
             cardStep = CardStep.Reading
-            if (!assistant.confirm(getString(if (voiceOnly) R.string.announce_ask_voice else R.string.announce_ask, message.title), yes, no)) {
+            if (!assistant.confirm(getString(if (voiceOnly) R.string.announce_ask_voice else R.string.announce_ask, asked.title), yes, no)) {
                 cardStep = CardStep.Shown
                 return@card
             }
-            readOut(message)
+            val message = readAll(asked)
             if (message.chat == null || !assistant.confirm(getString(R.string.announce_reply), yes, no)) {
                 cardStep = CardStep.Shown
                 return@card
@@ -888,6 +889,22 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             cardStep = CardStep.Sending
             cardStep = if (sendWhatsApp(message.chat, words)) CardStep.Sent else CardStep.Failed
         }
+    }
+
+    /**
+     * [readOut] of a card's conversation, with what was written since [message], or while it was being read; returns it as it then stands.
+     * shortcut: the notification holds the last 8 messages, so past that new ones are only on the card.
+     */
+    private suspend fun readAll(message: CarMessage): CarMessage {
+        fun latest() = MessageStore.state.value?.takeIf { it.key == message.key } ?: message
+        var now = latest()
+        var read = 0
+        while (now.lines.size > read) {
+            readOut(now.copy(lines = now.lines.drop(read)))
+            read = now.lines.size
+            now = latest()
+        }
+        return now
     }
 
     /** [message] out loud, in order: written lines read together, each voice message played where it came (named only if it can't be had). */
