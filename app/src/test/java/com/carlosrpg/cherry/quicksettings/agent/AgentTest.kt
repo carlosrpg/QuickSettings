@@ -282,6 +282,25 @@ class AgentTest {
     }
 
     @Test
+    fun `the chime or a bump does not end the listening, the answer behind it does`() {
+        // The chime's two loud chunks and a pause: no words in it, so the wait for the answer goes on.
+        val ear = WakeWord.Ear(pauseChunks = 8).apply { begin() }
+        assertThat(hear(ear, List(2) { 20 } + List(2) { 3_000 } + List(20) { 20 })).isEqualTo(true to 11)
+        assertThat(ear.goOn()).isTrue()
+        assertThat(hear(ear, List(15) { 20 } + List(3) { 3_000 } + List(20) { 20 })).isEqualTo(true to 15 + 3 + 8 - 1)
+        // Never for longer than nobody speaking at all.
+        val noise = WakeWord.Ear(pauseChunks = 8).apply { begin() }
+        assertThat(hear(noise, List(2) { 20 } + List(55) { 3_000 } + List(20) { 20 }).first).isTrue()
+        assertThat(noise.goOn()).isFalse()
+        // With no recognizer to tell the chime from words, the first moments do not count.
+        val chimed = WakeWord.Ear(pauseChunks = 8).apply { begin(chimed = true) }
+        assertThat(hear(chimed, List(2) { 20 } + List(2) { 3_000 } + List(100) { 20 })).isEqualTo(false to 59)
+        // But they are not forgotten: they may have been a quick answer.
+        assertThat(chimed.loud).isTrue()
+        assertThat(WakeWord.Ear(pauseChunks = 8).apply { begin(); hear(this, List(100) { 20 }) }.loud).isFalse()
+    }
+
+    @Test
     fun `a request said in one breath with the wake phrase is already heard when the phrase is noticed`() {
         // The whole sentence is over: it is sent as soon as the quiet goes on, and kept open if the driver speaks on.
         val over = WakeWord.Ear(pauseChunks = 8).apply { repeat(40) { feed(chunk(if (it in 10..30) 3_000 else 300)) }; begin(keep = 35, spoken = true, complete = true) }

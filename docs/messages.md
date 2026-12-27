@@ -17,11 +17,11 @@ car by Bluetooth. When the phone leaves, the notification goes and the card with
 A message from a group the person has muted still shows, for half as long and with no buttons; it is never announced. Settings → Messages → Show muted groups switches these off altogether, in the notifications panel too.
 
 **Settings › Messages › Assistant announces messages** (off by default) has the assistant speak up for each new
-message: "You have a message from Ana. Do you want me to read it?", then it listens a few seconds. On a yes it reads
+message: "You have a message from Ana. Do you want me to read it?", then it chimes and listens for six seconds (once more, with another chime, when the answer was unclear). On a yes it reads
 the message, or plays a voice message (fetched from WhatsApp Automotive and played on the car, music paused), then
 asks "Do you want to reply?". On a yes the answer is taken by voice as with **Reply**; without a Gemini key it is
 dictated, read back as "Your message: … Shall I send it?" and sent only on another yes. Silence or anything but a clear yes ends it; the card's
-Stop does too. It stays quiet while the driver is already talking to the assistant.
+Stop does too. It stays quiet while the driver is already talking to the assistant. What the same person writes meanwhile is read along, not asked about again.
 
 The card goes after 15 seconds. It does not show over CarPlay or Android Auto, where the phone announces the same
 message. **Settings › Messages** turns the cards, or the text on them, off. The debug log never holds message text.

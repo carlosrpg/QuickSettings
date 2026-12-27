@@ -139,16 +139,27 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     /**
      * Asks [question] aloud and listens a few seconds for the answer: true only for a yes ([yes] heard and none of
-     * [no]); silence, anything unclear, or something else starting is a no. Nothing acts on what was said.
+     * [no]); silence, anything unclear, or something else starting is a no. Something unclear early on (the cabin, a
+     * word misheard) has it listen once more, with another chime. Nothing acts on what was said.
      */
     suspend fun confirm(question: String, yes: List<String>, no: List<String>): Boolean = alone {
         try {
             OverlayService.start(context)
             say(question, message = true)
-            Chime.play(voiceUsage())
-            val words = listen()?.let { transcribe(it) }
-            // Never the words: the question may quote a message, the answer a reply.
-            (words != null && heardYes(words, yes, no)).also { Log.i(TAG, "asked a question: ${if (words == null) "no answer" else if (it) "yes" else "not a yes"}") }
+            val until = android.os.SystemClock.elapsedRealtime() + ANSWER_MS
+            var answer: Boolean?
+            var again = false
+            do {
+                val first = !again
+                again = false
+                val heard = listen(chime = true)
+                val words = heard?.let { transcribe(it) { own -> heardAnswer(own, yes, no) != null } }
+                answer = words?.let { heardAnswer(it, yes, no) }
+                // Never the words: the question may quote a message, the answer a reply.
+                Log.i(TAG, "asked a question: ${if (heard == null) "silence" else if (words == null) "no words" else if (answer == null) "unclear" else if (answer) "yes" else "no"}, the car's own confidence ${"%.2f".format(heard?.confidence ?: 0.0)}")
+                again = first && heard != null && answer == null && android.os.SystemClock.elapsedRealtime() < until
+            } while (again)
+            answer == true
         } finally {
             _state.value = AgentState()
         }
@@ -209,8 +220,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         try {
             // Android 11 gives a service the microphone only if it was (re)started with a window of the app showing.
             OverlayService.start(context)
-            Chime.play(voiceUsage())
-            listen()?.let { transcribe(it) }
+            listen(chime = true)?.let { transcribe(it) }
         } finally {
             _state.value = AgentState()
         }
@@ -231,10 +241,10 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         return result.await()
     }
 
-    /** The words of [heard]: the car's own when it was sure of them, else Gemini's, which knows names and unusual words better. */
-    private suspend fun transcribe(heard: Heard): String? {
+    /** The words of [heard]: the car's own when it was sure of them and they [fit], else Gemini's, which knows names and unusual words better. */
+    private suspend fun transcribe(heard: Heard, fit: (String) -> Boolean = { true }): String? {
         val own = heard.text?.takeIf { it.isNotBlank() }
-        if (own != null && heard.confidence >= MIN_TEXT_CONFIDENCE) return own
+        if (own != null && heard.confidence >= MIN_TEXT_CONFIDENCE && fit(own)) return own
         val key = withContext(Dispatchers.IO) { store.apiKey }
         if (key.isEmpty()) return own
         _state.value = AgentState(AgentPhase.THINKING)
@@ -569,13 +579,15 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     /** One spoken request from the open microphone, music turned down meanwhile; null when nobody spoke or it cannot listen. */
     private suspend fun hear(): JSONObject? = listen()?.let(::spoken)
 
-    private suspend fun listen(): Heard? {
+    /** What is said next, music turned down meanwhile; the [chime] plays once the microphone is open, so an answer right behind it is heard. */
+    private suspend fun listen(chime: Boolean = false): Heard? {
         if (!micGranted()) return null
         _state.value = AgentState(AgentPhase.LISTENING)
         scope.launch(Dispatchers.IO) { Gemini.warm() }
         val focus = lowerOthers()
+        music.lower()
         return try {
-            WakeWord.hear(context, WakeWord.readyModel(context), null, store.config.value.pauseMs)
+            WakeWord.hear(context, WakeWord.readyModel(context), null, store.config.value.pauseMs) { if (chime) Chime.play(voiceUsage()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -583,6 +595,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             null
         } finally {
             audio.abandonAudioFocusRequest(focus)
+            music.restore()
         }
     }
 
@@ -881,6 +894,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private const val READ_MS_PER_CHAR = 60L
         private const val MIN_READ_MS = 2_500L
         private const val PANEL_WAIT_MS = 30_000L
+        /** An unclear answer to a yes-or-no question within this time is listened for once more. */
+        private const val ANSWER_MS = 6_000L
         /** The words of a text read aloud wait this long for its sound. */
         private const val CAPTION_MS = 4_000L
         private const val SAMPLES_PER_MS = 16
@@ -931,11 +946,11 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     }
 }
 
-/** [heard] is a yes: one of the [yes] words or phrases in it, and none of the [no] ones (a no wins, as nothing is sent on a doubt). */
-internal fun heardYes(heard: String, yes: List<String>, no: List<String>): Boolean {
+/** [heard] as an answer: true with one of the [yes] words or phrases in it, false with one of the [no] ones (a no wins, as nothing is sent on a doubt), null with neither. */
+internal fun heardAnswer(heard: String, yes: List<String>, no: List<String>): Boolean? {
     fun words(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
         .lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
     val said = words(heard)
     fun has(phrase: String) = words(phrase).let { p -> p.isNotEmpty() && said.windowed(p.size).any { it == p } }
-    return no.none(::has) && yes.any(::has)
+    return if (no.any(::has)) false else if (yes.any(::has)) true else null
 }

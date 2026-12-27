@@ -169,7 +169,7 @@ object WakeWord {
      * it first waits, for as long as it takes, until a phrase is said, calls [onWake], and goes on recording in the
      * same breath: the request may follow the phrase with no pause. The recognizer often notices the phrase only once
      * the whole sentence is over, so what is returned reaches back to where that sentence began, phrase included. The request ends at a pause of [pauseMs]. Holds the microphone
-     * until then; cancel to let go of it. Throws when the microphone or the recognizer cannot be used.
+     * until then; cancel to let go of it. Without [wake], [onWake] is called once the microphone is open. Throws when the microphone or the recognizer cannot be used.
      *
      * The sound comes from the car's own recorder where it gives any ([CarMic]), so the microphone is not opened at
      * all. Otherwise the microphone is opened here. A single request just takes it, for its few seconds. Waiting for
@@ -290,7 +290,9 @@ object WakeWord {
             }
             var waiting = detector != null
             if (!waiting) {
-                ear.begin()
+                onWake()
+                // Without a recognizer nothing else tells the chime that may just have played from speech.
+                ear.begin(chimed = model == null)
                 begin()
             }
             val buffer = ShortArray(CHUNK)
@@ -314,11 +316,13 @@ object WakeWord {
                     continue
                 }
                 writer?.feed(chunk)
-                if (done == false) return null
-                if (done == true) {
-                    val words = writer?.words()
-                    return Heard(ear.audio(), words?.first, words?.second ?: 0.0)
-                }
+                if (done == null) continue
+                val words = writer?.words()
+                // The chime, a bump in the road: no request yet, so the pause behind it does not end the listening.
+                if (done && words?.first?.isBlank() == true && ear.goOn()) continue
+                // Nobody spoke. Behind a wake phrase its own words are no request; without one, whatever was heard is left to whoever gets the sound.
+                if (!done && (detector != null || !ear.loud && words?.first.isNullOrBlank())) return null
+                return Heard(ear.audio(), words?.first, words?.second ?: 0.0)
             }
         } finally {
             writer?.close()
@@ -393,20 +397,30 @@ object WakeWord {
         private var quiet = 0
         private var fresh = 0
         private var grace = 0
+        /** Something was as loud as speech, counted as speech or not. */
+        var loud = false
+            private set
 
         /**
          * Starts keeping the sound, with the last [keep] chunks already heard. [spoken]: the request has begun in
          * those (words followed the wake phrase); [complete]: and its sentence is over, so only more speech right
          * now keeps the microphone open. After a wake phrase with nothing behind it, music was playing until now and
-         * takes a moment to stop, so the first chunks do not count as speech.
+         * takes a moment to stop, so the first chunks do not count as speech; nor do they when [chimed].
          */
-        fun begin(keep: Int = 0, spoken: Boolean = false, complete: Boolean = false) {
+        fun begin(keep: Int = 0, spoken: Boolean = false, complete: Boolean = false, chimed: Boolean = false) {
             capturing = true
             taken += recent.takeLast(keep)
             recent.clear()
             this.spoken = spoken
             if (complete) quiet = pauseChunks
-            grace = if (keep > 0 && !spoken) GRACE_CHUNKS else 0
+            grace = if (chimed || keep > 0 && !spoken) GRACE_CHUNKS else 0
+        }
+
+        /** What sounded like speech was none: waits on for it. False once the time to begin speaking is over. */
+        fun goOn(): Boolean {
+            spoken = false
+            quiet = 0
+            return fresh < NO_SPEECH_CHUNKS
         }
 
         fun feed(chunk: ShortArray): Boolean? {
@@ -421,7 +435,9 @@ object WakeWord {
             }
             taken += chunk
             fresh++
-            if (fresh > grace && rms > maxOf(floor * SPEECH_RATIO, MIN_SPEECH)) {
+            val speech = rms > maxOf(floor * SPEECH_RATIO, MIN_SPEECH)
+            if (speech) loud = true
+            if (speech && fresh > grace) {
                 spoken = true
                 quiet = 0
             } else quiet++
