@@ -451,7 +451,6 @@
     <string name="widget_experimental">Experimental</string>
     <string name="desc_trips">Viajes, %1$s</string>
     <string name="trips_title">Viajes</string>
-    <string name="trips_settings">Ajustes de viajes</string>
     <string name="trips_empty">Aún no hay viajes. Se graban mientras conduces.</string>
     <string name="trips_recording">Grabando</string>
     <string name="trips_parked">Estacionado</string>

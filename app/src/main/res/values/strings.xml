@@ -454,7 +454,6 @@
     <string name="widget_experimental">Experimental</string>
     <string name="desc_trips">Trips, %1$s</string>
     <string name="trips_title">Trips</string>
-    <string name="trips_settings">Trip settings</string>
     <string name="trips_empty">No trips yet. They are recorded while you drive.</string>
     <string name="trips_recording">Recording</string>
     <string name="trips_parked">Parked</string>

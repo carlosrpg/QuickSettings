@@ -108,44 +108,31 @@ import kotlin.math.sign
  * on the map beside its numbers, older trips stacked behind it to the left and newer ones to the right.
  * The deck scrolls under the finger and flings like a list; a tap on a peeking card or on the date scale
  * underneath brings that trip forward. The trip being
- * recorded is only a mark in the header. Read-only, apart from deleting a trip (second tap) and the
- * trip settings.
+ * recorded is only a mark in the header. Read-only, apart from pinning and deleting a trip (second tap);
+ * the trip settings are a section of the settings screen ([TripSettingsRows]).
  */
 @Composable
 fun TripsCard(recorder: TripRecorder, shown: Int, onOpen: (Trip) -> Unit, modifier: Modifier = Modifier) {
-    // Each opening of the drawer starts on the trips, not on the settings.
-    var settingsOpen by remember(shown) { mutableStateOf(false) }
     val live by recorder.live.collectAsState()
     BoxWithConstraints(modifier) {
         // A short card (a small landscape screen): the deck takes the header's and the date scale's room, the header
-        // shrinks to a strip of buttons down the side.
+        // shrinks to the recording dot down the side.
         val compact = maxHeight < COMPACT_CARD
-        val settingsButton = @Composable {
-            GlassButton(
-                if (settingsOpen) Icons.Close else Icons.Tune, stringResource(R.string.trips_settings), { settingsOpen = !settingsOpen },
-                size = 30.dp, iconSize = 14.dp,
-            )
-        }
         QsCard(Modifier.fillMaxSize(), padding = if (compact) 8.dp else 18.dp) {
             if (compact) {
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        if (settingsOpen) TripSettingsPanel(recorder) else TripPages(recorder, shown.toLong(), onOpen, compact = true) { t, settings -> TripPage(recorder, t, settings) }
+                        TripPages(recorder, shown.toLong(), onOpen, compact = true) { t, settings -> TripPage(recorder, t, settings) }
                     }
-                    Column(Modifier.fillMaxHeight(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-                        settingsButton()
-                        live?.let { RecordingMark(it, dotOnly = true) }
-                    }
+                    live?.let { RecordingMark(it, dotOnly = true) }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CardLabel(stringResource(R.string.trips_title))
                     ExperimentalTag()
                     live?.let { RecordingMark(it) }
-                    Spacer(Modifier.weight(1f))
-                    settingsButton()
                 }
-                if (settingsOpen) TripSettingsPanel(recorder) else TripPages(recorder, shown.toLong(), onOpen, compact = false) { t, settings -> TripPage(recorder, t, settings) }
+                TripPages(recorder, shown.toLong(), onOpen, compact = false) { t, settings -> TripPage(recorder, t, settings) }
             }
         }
     }
@@ -966,71 +953,70 @@ private fun DeleteButton(size: Dp = 36.dp, onDelete: () -> Unit) {
     )
 }
 
+/** The trip settings, as rows of the settings screen's trips section. */
 @Composable
-private fun ColumnScope.TripSettingsPanel(recorder: TripRecorder) {
+fun TripSettingsRows(recorder: TripRecorder) {
     val settings by recorder.store.settings.collectAsState()
     val locale = locale()
-    Column(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QsText(stringResource(R.string.trips_end_after), 15.sp, modifier = Modifier.weight(1f))
-            TripSettings.END_AFTER_CHOICES.forEach { minutes ->
-                val selected = settings.endAfterMinutes == minutes
-                GlassButton(
-                    null, "$minutes",
-                    { recorder.store.updateSettings { it.copy(endAfterMinutes = minutes) } },
-                    label = if (minutes == 0) stringResource(R.string.trips_end_at_once) else stringResource(R.string.trips_minutes, minutes),
-                    tint = if (selected) Qs.Route else Qs.Text,
-                    background = if (selected) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
-                    size = 44.dp,
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QsText(stringResource(R.string.trips_keep_for), 15.sp, modifier = Modifier.weight(1f))
-            TripSettings.KEEP_MONTHS_CHOICES.forEach { months ->
-                val selected = settings.keepMonths == months
-                val label = if (months == 0) stringResource(R.string.trips_keep_forever) else pluralStringResource(R.plurals.trips_months, months, months)
-                GlassButton(
-                    null, label,
-                    { recorder.store.updateSettings { it.copy(keepMonths = months) }; recorder.prune() },
-                    label = label,
-                    tint = if (selected) Qs.Route else Qs.Text,
-                    background = if (selected) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
-                    size = 44.dp,
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QsText(stringResource(R.string.trips_use_trip_b), 15.sp, modifier = Modifier.weight(1f))
-            Segmented(
-                options = listOf(false, true),
-                selected = settings.useTripB,
-                label = { stringResource(if (it) R.string.pill_on else R.string.pill_off) },
-                accent = Qs.Route,
-                onSelect = { on -> recorder.store.updateSettings { it.copy(useTripB = on) } },
-                modifier = Modifier.width(160.dp),
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QsText(stringResource(R.string.trips_end_after), 15.sp, modifier = Modifier.weight(1f))
+        TripSettings.END_AFTER_CHOICES.forEach { minutes ->
+            val selected = settings.endAfterMinutes == minutes
+            GlassButton(
+                null, "$minutes",
+                { recorder.store.updateSettings { it.copy(endAfterMinutes = minutes) } },
+                label = if (minutes == 0) stringResource(R.string.trips_end_at_once) else stringResource(R.string.trips_minutes, minutes),
+                tint = if (selected) Qs.Route else Qs.Text,
+                background = if (selected) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
+                size = 44.dp,
             )
         }
-        Text(stringResource(R.string.trips_use_trip_b_note), color = Qs.Muted, fontSize = 12.sp)
-        PriceStepper(stringResource(R.string.trips_fuel_price), settings.fuelPrice, FUEL_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(fuelPrice = p) } }
-        PriceStepper(stringResource(R.string.trips_energy_price), settings.energyPrice, ENERGY_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(energyPrice = p) } }
-        PriceStepper(stringResource(R.string.trips_tank), settings.tankL, 1.0, locale, { litres(it, locale) }) { v -> v?.let { recorder.store.updateSettings { s -> s.copy(tankL = v) } } }
-        PriceStepper(stringResource(R.string.trips_battery), settings.batteryKwh, 0.1, locale, { kwh(it, false, locale) }) { v -> v?.let(recorder::setCapacity) }
-        val hasSamples = recorder.store.trips.collectAsState().value.any { it.sample }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            recorder.live.collectAsState().value?.let {
-                GlassButton(Icons.Stop, stringResource(R.string.trips_end_now), recorder::endNow, label = stringResource(R.string.trips_end_now), size = 44.dp, tint = Qs.EnergyCritical)
-            }
-            GlassButton(Icons.Trip, stringResource(R.string.trips_add_samples), recorder::addSamples, label = stringResource(R.string.trips_add_samples), size = 44.dp)
-            if (hasSamples) GlassButton(Icons.Close, stringResource(R.string.trips_remove_samples), recorder::removeSamples, label = stringResource(R.string.trips_remove_samples), size = 44.dp, tint = Qs.EnergyCritical)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QsText(stringResource(R.string.trips_keep_for), 15.sp, modifier = Modifier.weight(1f))
+        TripSettings.KEEP_MONTHS_CHOICES.forEach { months ->
+            val selected = settings.keepMonths == months
+            val label = if (months == 0) stringResource(R.string.trips_keep_forever) else pluralStringResource(R.plurals.trips_months, months, months)
+            GlassButton(
+                null, label,
+                { recorder.store.updateSettings { it.copy(keepMonths = months) }; recorder.prune() },
+                label = label,
+                tint = if (selected) Qs.Route else Qs.Text,
+                background = if (selected) Qs.Route.copy(alpha = 0.18f) else Qs.Button,
+                size = 44.dp,
+            )
         }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QsText(stringResource(R.string.trips_use_trip_b), 15.sp, modifier = Modifier.weight(1f))
+        Segmented(
+            options = listOf(false, true),
+            selected = settings.useTripB,
+            label = { stringResource(if (it) R.string.pill_on else R.string.pill_off) },
+            accent = Qs.Route,
+            onSelect = { on -> recorder.store.updateSettings { it.copy(useTripB = on) } },
+            modifier = Modifier.width(160.dp),
+        )
+    }
+    Text(stringResource(R.string.trips_use_trip_b_note), color = Qs.Muted, fontSize = 12.sp)
+    PriceStepper(stringResource(R.string.trips_fuel_price), settings.fuelPrice, FUEL_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(fuelPrice = p) } }
+    PriceStepper(stringResource(R.string.trips_energy_price), settings.energyPrice, ENERGY_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(energyPrice = p) } }
+    PriceStepper(stringResource(R.string.trips_tank), settings.tankL, 1.0, locale, { litres(it, locale) }) { v -> v?.let { recorder.store.updateSettings { s -> s.copy(tankL = v) } } }
+    PriceStepper(stringResource(R.string.trips_battery), settings.batteryKwh, 0.1, locale, { kwh(it, false, locale) }) { v -> v?.let(recorder::setCapacity) }
+    recorder.live.collectAsState().value?.let {
+        GlassButton(Icons.Stop, stringResource(R.string.trips_end_now), recorder::endNow, label = stringResource(R.string.trips_end_now), size = 44.dp, tint = Qs.EnergyCritical)
+    }
+    val hasSamples = recorder.store.trips.collectAsState().value.any { it.sample }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassButton(Icons.Trip, stringResource(R.string.trips_add_samples), recorder::addSamples, label = stringResource(R.string.trips_add_samples), size = 44.dp)
+        if (hasSamples) GlassButton(Icons.Close, stringResource(R.string.trips_remove_samples), recorder::removeSamples, label = stringResource(R.string.trips_remove_samples), size = 44.dp, tint = Qs.EnergyCritical)
     }
 }
 
 private const val FUEL_PRICE_STEP = 0.05
 private const val ENERGY_PRICE_STEP = 0.01
 
-/** − and + by [step], and by ten steps; below the first step it is "not set". No keyboard: the drawer floats over other apps. */
+/** − and + by [step], and by ten steps; below the first step it is "not set". */
 @Composable
 private fun PriceStepper(label: String, value: Double?, step: Double, locale: Locale, format: (Double) -> String = { money(it, locale) }, onChange: (Double?) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

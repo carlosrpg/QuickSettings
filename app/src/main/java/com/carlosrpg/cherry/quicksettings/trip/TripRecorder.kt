@@ -387,7 +387,7 @@ class TripRecorder(
         scope.launch { store.delete(id) }
     }
 
-    /** Ends the trip being recorded now, as if its parking time were up (the card's stop button). */
+    /** Ends the trip being recorded now, as if its parking time were up (the stop button in the settings). */
     fun endNow() {
         scope.launch(Dispatchers.IO) {
             val trip = lock.withLock {

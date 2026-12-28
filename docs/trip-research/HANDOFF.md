@@ -41,7 +41,7 @@ Strings: `widget_trips*`, `trips_*`, `trip_*` in all four languages.
 - Driving time counts only while moving; average speed = distance / driving time (matches jconfig).
 - Energy is **estimated** (shown with ≈): each ignition cycle's average (`powerAfterRunning`) × its
   distance. Fuel: increases of `ReadOnlyCounters.fuelL`. Engine km: distance while item 74 reads 1.
-- Cost: fuel price per L + electricity price per kWh, set in the card's settings, system currency.
+- Cost: fuel price per L + electricity price per kWh, set in the app's settings, system currency.
 
 ## State on the car
 
