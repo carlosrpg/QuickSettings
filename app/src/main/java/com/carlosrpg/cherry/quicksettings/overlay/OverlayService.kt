@@ -1436,14 +1436,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         /** Opens the full drawer, as a pull down from the top does. Call from a foreground activity. */
         fun openTop(context: Context) {
             if (!canDraw(context)) return event("gesture: overlay permission missing, nothing can be drawn")
-            val intent = Intent(context, OverlayService::class.java).setAction(ACTION_OPEN_TOP)
-            try {
-                context.startService(intent)
-            } catch (e: IllegalStateException) {
-                // Not allowed to start a plain service from here: the foreground start always is.
-                event("gesture: plain start refused ($e), starting in the foreground")
-                context.startForegroundService(intent)
-            }
+            // Never a plain start: on a cold start it lands between the app's own foreground start and the service's
+            // startForeground, Android then no longer counts that as the answer, and kills the app when the time is up.
+            context.startForegroundService(Intent(context, OverlayService::class.java).setAction(ACTION_OPEN_TOP))
         }
     }
 }
