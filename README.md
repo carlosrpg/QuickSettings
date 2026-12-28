@@ -35,6 +35,20 @@ and shows its own volume bar. The level itself can't be read by an app on the ca
 drawer shows only + and − (the number appears on a phone-style system and, simulated, in debug
 builds).
 
+### Widgets on the instrument cluster
+
+Settings > **Widgets on the cluster** draws small widgets over whatever the cluster's navigation view shows
+(Waze, Maps or nothing): the current trip (distance, time, kWh/100 km
+and km/L), the car's own averages over the last 50 km, battery mode (with its target when forced) and regeneration as icons, the four driver assists, tyre pressures and
+temperatures, the air conditioning's temperature (both zones when they are apart) and fan level, the weather with the
+outside temperature, battery, fuel, total range and the track playing. **Customize** opens a miniature of the cluster to drag them
+onto; the cluster follows the finger. Tap one and pull a corner to resize it; with none picked, the slider sizes all of them. The widgets have no background, only an outline and shadow. They are only seen while the cluster is in its navigation view, which **Show on the
+cluster** turns on while placing them. The oval drawn there is approximate.
+
+The car's tyre item (read-only 140) has no known format, so the app never guesses: the editor lists every
+reading that makes sense and the driver picks the one matching the car's own tyre screen. The car's per-wheel warning (read-only
+95) needs no choice and turns the wheel red. None of this is confirmed on the car yet.
+
 ## How it gets its data
 
 - **Car**: CarInfo items through [jconfig-carbus](https://github.com/carlosrpg/jconfig-carbus), bundled as two
@@ -43,7 +57,7 @@ builds).
   an app can load. CarInfo has no subscribe, and values also change from the stock settings, voice
   and buttons, so the app **polls**, on one heartbeat shared by car, media, the cluster sync and
   the Wi-Fi monitor ("Keep watching": the chosen phone connected and Wi-Fi off opens Wi-Fi):
-  every 2 s while the drawer is out or a paired phone shows it, every 5 s while only the top bar
+  every 2 s while the drawer is out, a paired phone shows it or the cluster shows widgets (with the ignition on), every 5 s while only the top bar
   or the cluster sync or the monitor needs it, not at all while nothing does, and again right
   after each write.
 - **Media**, from two feeds that never overlap:

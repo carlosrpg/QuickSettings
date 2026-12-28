@@ -28,6 +28,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import com.carlosrpg.cherry.quicksettings.cluster.ClusterOverlay
 import com.carlosrpg.cherry.quicksettings.cluster.DualNavTrigger
 import com.carlosrpg.cherry.quicksettings.cluster.RouteStarts
 import android.provider.Settings
@@ -121,6 +122,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private lateinit var actions: DrawerActions
     private lateinit var phones: PhoneLink
     private lateinit var assistant: Assistant
+    private val clusterOverlay by lazy { ClusterOverlay(this) { kick.trySend(Unit) } }
     private val handler = Handler(Looper.getMainLooper())
     /** The edge and top touch zones' windows live on this thread: they take touches even while the main thread is busy. */
     private val gestureThread = HandlerThread("qs-gestures", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
@@ -222,6 +224,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         addEdge()
         addOpenDrawer()
         updateTopBar()
+        clusterOverlay.start()
         lifecycleScope.launch {
             for (check in fullScreenChecks) {
                 if (topBarView == null) continue
@@ -440,6 +443,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         phones.setEnabled(false)
         assistant.destroy()
         voice.cancel()
+        clusterOverlay.stop()
         removeSemi()
         dropOpen()
         edgeView?.let { view -> gestures.post { wm.removeView(view) } }
@@ -943,7 +947,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     /**
      * The app's one timer. Each beat reads the car and media side by side (both off the main
      * thread), feeds the cluster's media card, checks the Wi-Fi monitor, and backs up the
-     * full-screen check, then sleeps: [OPEN_POLL_MS] while the drawer is out or a phone watches,
+     * full-screen check, then sleeps: [OPEN_POLL_MS] while the drawer is out, a phone watches or the cluster shows widgets,
      * else [IDLE_POLL_MS]. It never stops: the full drawer is always built, hidden, and shows
      * current data the moment it opens. [kick] cuts a sleep short.
      */
@@ -952,9 +956,12 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             // A phone showing the drawer needs fresh data as much as the drawer itself.
             val watched = phones.api.watching()
             val clusterSync = config.clusterMediaSync
+            // Nobody reads the cluster with the ignition off.
+            val clusterLive = clusterOverlay.shown && app.trips.ignition.value != false
             val wifiWatch = AutomationStore(this).let { it.autoWifi && it.wifiMonitor }
             coroutineScope {
-                launch { beat("car") { app.car.refresh(full = beats % FULL_READ_EVERY == 0) } }
+                // The cluster's widgets are mostly items of the full read (modes, ranges, tyres).
+                launch { beat("car") { app.car.refresh(full = clusterLive || beats % FULL_READ_EVERY == 0) } }
                 launch {
                     beat("media") { app.media.refreshNow() }
                     if (clusterSync) beat("cluster") {
@@ -969,7 +976,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             }
             ticks.value++
             beats++
-            val interval = if (mode != null || watched) OPEN_POLL_MS else IDLE_POLL_MS
+            val interval = if (mode != null || watched || clusterLive) OPEN_POLL_MS else IDLE_POLL_MS
             // Woken early (drawer opened, top bar added): the next read is a full one, nothing stale shows.
             if (withTimeoutOrNull(interval) { kick.receive() } != null) beats = 0
         }
@@ -1393,7 +1400,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val IDLE_POLL_MS = 5_000L
         private const val TAG_CLUSTER = "QsClusterSync"
         private const val DUAL_SETTLE_MS = 2_500L
-        private const val CLUSTER_GONE_MS = 2_000L
+        private const val CLUSTER_GONE_MS = 1_500L // under a beat, which restarts the wait
         // Two beats (about ten seconds) between checks that the top bar still redraws.
         private const val WATCHDOG_EVERY = 2
         /**

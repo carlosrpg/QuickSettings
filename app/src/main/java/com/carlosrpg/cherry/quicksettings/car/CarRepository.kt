@@ -67,6 +67,13 @@ data class CarState(
     val autoClimate: Boolean? = null,
     val recirculation: Boolean? = null,
     val sync: Boolean? = null,
+    /** The car's own averages over the last 50 km, as its energy page shows them: kWh/100 km, and L/100 km. */
+    val last50Kwh: Double? = null,
+    val last50Fuel: Double? = null,
+    /** The tyre pressure item as the car sends it; its format is not known ([com.carlosrpg.cherry.quicksettings.cluster.TyreFormat]). */
+    val tyreRaw: List<Int>? = null,
+    /** The car's pressure warning per wheel: front left, front right, rear left, rear right. */
+    val tyreAlerts: List<Boolean>? = null,
 )
 
 /**
@@ -88,6 +95,12 @@ private const val READONLY = VDEventCarInfo.MODULE_READONLY_INFO
 private const val HVAC = VDEventCarInfo.MODULE_HVAC
 /** `ID_TripB_KmCmdClr`: the stock energy page's trip reset, written with 1. */
 private const val ITEM_TRIPB_CLEAR = 86
+/** `ReadOnlyID.ID_AVERAGE_OIL_CONSUMPTION_RECENTLY_50KM`: tenths of L/100 km, two bytes, all ones when there is none. */
+private const val ITEM_FUEL_LAST_50 = 36
+/** `ReadOnlyID.ID_TIRE_PRESSURE`: named by the car, read by none of its apps. */
+private const val ITEM_TYRE_PRESSURE = 140
+/** `ReadOnlyID.ID_TIRE_PRESSURE_WARNING`: one bit per wheel, as the stock settings and launcher read it. */
+private const val ITEM_TYRE_WARNING = 95
 
 /**
  * Reads the car by polling: CarInfo has no subscribe, and values change from other places
@@ -115,11 +128,15 @@ class CarRepository(
     @Volatile var lastReadAt = 0L
         private set
 
-    /** Raw payloads of the range and fuel items, for the debug screen. */
+    /** Raw payloads of the range, fuel, last-50-km and tyre items, for the debug screen. */
     fun debugRanges(): String = listOf(
         "fuel%" to bus.getItemValues(READONLY, TelemetryIds.ITEM_FUEL_PERCENT),
         "fuelKm" to bus.getItemValues(READONLY, TelemetryIds.ITEM_RANGE_KM),
         "evKm" to bus.getItemValues(ENERGY, NewEnergyIds.ITEM_ELECTRIC_RANGE),
+        "50kWh" to bus.getItemValues(READONLY, ReadOnlyCounters.ITEM_POWER_AFTER_RUNNING),
+        "50fuel" to bus.getItemValues(READONLY, ITEM_FUEL_LAST_50),
+        "tyres" to bus.getItemValues(READONLY, ITEM_TYRE_PRESSURE),
+        "tyreWarning" to bus.getItemValues(READONLY, ITEM_TYRE_WARNING),
     ).joinToString("  ") { (name, raw) -> "$name=${raw.toList()}" }
 
     /**
@@ -186,6 +203,12 @@ class CarRepository(
             autoHold = assist(AssistIds.ITEM_AUTO_HOLD),
             laneKeep = assist(AssistIds.ITEM_LANE_DEPARTURE_PREVENTION),
             collisionWarning = FcwLevel.of(bus.getItemValues(AssistIds.MODULE, FcwLevel.ITEM)),
+            // Named for the ignition cycle, but it is what the car shows as its last 50 km.
+            last50Kwh = ReadOnlyCounters.powerAfterRunning(bus),
+            last50Fuel = bus.getItemValues(READONLY, ITEM_FUEL_LAST_50).takeIf { it.size >= 2 }
+                ?.let { (it[0] and 0xFF shl 8) or (it[1] and 0xFF) }?.takeIf { it != 0xFFFF }?.let { it / 10.0 },
+            tyreRaw = bus.getItemValues(READONLY, ITEM_TYRE_PRESSURE).toList().takeIf { raw -> raw.any { it != 0 } },
+            tyreAlerts = int(READONLY, ITEM_TYRE_WARNING)?.takeIf { it in 0..15 }?.let { bits -> List(4) { bits shr it and 1 == 1 } },
         )
     }
 
