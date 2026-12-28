@@ -2,8 +2,10 @@ package com.carlosrpg.cherry.quicksettings.trip
 
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Learns the battery's capacity from the car itself, so a trip's kWh agree with the car's own figure.
@@ -15,8 +17,9 @@ import kotlin.math.roundToInt
  * capacity is the one divided by the other. A block's figure is used once the next block agrees with it.
  *
  * A block runs from one step of the odometer to the step [BLOCK_KM] later, across as many drives and
- * charges as that takes. Only what driving does to the charge counts: a single percent between two
- * polls in a row, ignition on, no plug showing. A change across a silence (the head unit was off) or
+ * charges as that takes. Only what driving does to the charge counts, in hundredths of a percent when the car
+ * gives them: up to one percent between two polls in a row, on the move. The car's average leaves out what
+ * standing still takes, and a change across a silence (the head unit was off) or
  * with the ignition off is a plug's or the battery settling. The block starts over when the engine runs
  * (the car's average then holds more than the battery's own use), when the odometer moved without
  * being read, and on a jump in charge that driving can't make.
@@ -29,10 +32,10 @@ import kotlin.math.roundToInt
 class BatteryCalibration(
     var startOdoKm: Double? = null,
     var lastOdoKm: Double? = null,
-    var lastSoc: Int? = null,
+    var lastSoc: Double? = null,
     var lastMs: Long? = null,
     /** Charge the block has taken so far, in %. */
-    var pct: Int = 0,
+    var pct: Double = 0.0,
     /** The last block's figure, for the next one to agree with. */
     var pending: Double? = null,
     /** Figures used so far: the first is taken as it is, later ones are averaged in. */
@@ -46,18 +49,21 @@ class BatteryCalibration(
      * ([measured], null with no average, too little charge used, or a figure out of range) and the
      * capacity to use from now on ([kwh], null until two blocks in a row agree).
      */
-    data class Block(val pct: Int, val average: Double?, val measured: Double?, val kwh: Double?)
+    data class Block(val pct: Double, val average: Double?, val measured: Double?, val kwh: Double?)
+
+    /** How far off the capacity in use may be, as a share: the label's until a figure is learnt, then less with each one. */
+    val error: Double get() = if (samples == 0) UNLEARNT_ERROR else max(LEARNT_ERROR_MIN, LEARNT_ERROR / sqrt(samples.toDouble()))
 
     /** Feeds one poll; returns the block it finished, if any. [currentKwh] is the capacity in use. */
-    fun onReading(r: TripReading, ignitionOn: Boolean, engineRan: Boolean, currentKwh: Double): Block? {
+    fun onReading(r: TripReading, ignitionOn: Boolean, engineRan: Boolean, currentKwh: Double, moving: Boolean = true): Block? {
         val inARow = lastMs?.let { r.timeMs - it in 0..IN_A_ROW_MS } == true
         lastMs = r.timeMs
         var startOver = engineRan
-        r.soc?.let { soc ->
-            val change = lastSoc?.let { soc - it } ?: 0
+        (r.fineSoc ?: r.soc?.toDouble())?.let { soc ->
+            val change = lastSoc?.let { soc - it } ?: 0.0
             lastSoc = soc
-            if (inARow && ignitionOn && r.flow?.external != true) {
-                if (abs(change) == 1) pct -= change else if (change != 0) startOver = true
+            if (inARow && ignitionOn && moving && r.flow?.external != true) {
+                if (abs(change) <= 1) pct -= change else startOver = true
             }
         }
         if (startOver) startOdoKm = null
@@ -74,7 +80,7 @@ class BatteryCalibration(
             start == null -> {
                 if (odo > last && !startOver) {
                     startOdoKm = odo
-                    pct = 0
+                    pct = 0.0
                 }
                 return null
             }
@@ -82,7 +88,7 @@ class BatteryCalibration(
         }
         val used = pct
         startOdoKm = odo // the next block starts on this step
-        pct = 0
+        pct = 0.0
         val average = r.runKwhPer100
         val measured = average?.takeIf { used >= MIN_PCT }?.let { it * BLOCK_KM / used }
             ?.takeIf { it in currentKwh * (1 - MAX_CHANGE)..currentKwh * (1 + MAX_CHANGE) }
@@ -96,7 +102,7 @@ class BatteryCalibration(
     }
 
     /**
-     * Adds a trip driven on the battery alone: Trip B's [kwh] and the charge it took, [pct]. A trip's whole percents say
+     * Adds a trip driven on the battery alone: Trip B's [kwh] and the charge the driving took, [pct]. One trip says
      * little, so the capacity is worked out over [TRIPB_PCT] of charge. Returns the one to use from now on, or null.
      */
     fun onTripB(kwh: Double, pct: Double, currentKwh: Double): Double? {
@@ -114,7 +120,7 @@ class BatteryCalibration(
     fun toJson(): JSONObject = JSONObject().apply {
         putOpt("startOdo", startOdoKm); putOpt("lastOdo", lastOdoKm); putOpt("lastSoc", lastSoc); putOpt("lastMs", lastMs)
         put("pct", pct); putOpt("pending", pending); put("samples", samples)
-        put("tripBKwh", tripBKwh); put("tripBPct", tripBPct)
+        put("tripBKwh", tripBKwh); put("tripBPct", tripBPct); put("movingOnly", true)
     }
 
     companion object {
@@ -129,15 +135,20 @@ class BatteryCalibration(
         /** Two blocks agree when their figures are this close. */
         const val AGREE = 0.05
         const val MAX_AVERAGED = 4
-        /** The charge, in %, Trip B's trips must add up to: a trip can be a percent off at each end. */
+        /** [error] before anything is learnt (the label against what a J7's gauge delivers), and after. */
+        const val UNLEARNT_ERROR = 0.12
+        private const val LEARNT_ERROR = 0.06
+        private const val LEARNT_ERROR_MIN = 0.03
+        /** The charge, in %, Trip B's trips must add up to. */
         const val TRIPB_PCT = 30.0
 
-        fun fromJson(o: JSONObject) = BatteryCalibration(
+        /** What an older version learnt had some of the standing use in it: it starts over from the capacity in use. */
+        fun fromJson(o: JSONObject) = if (!o.optBoolean("movingOnly")) BatteryCalibration() else BatteryCalibration(
             startOdoKm = o.doubleOrNull("startOdo"),
             lastOdoKm = o.doubleOrNull("lastOdo"),
-            lastSoc = o.intOrNull("lastSoc"),
+            lastSoc = o.doubleOrNull("lastSoc"),
             lastMs = if (o.has("lastMs")) o.optLong("lastMs") else null,
-            pct = o.optInt("pct"),
+            pct = o.optDouble("pct", 0.0),
             pending = o.doubleOrNull("pending"),
             samples = o.optInt("samples"),
             tripBKwh = o.optDouble("tripBKwh", 0.0),

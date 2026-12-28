@@ -22,7 +22,7 @@ class TripUsageTest {
 
     @Test fun `the fuel answers for the engine's km and for the charge the engine left in the battery`() {
         // 100 km on the engine, which also put 3.3 kWh into the battery: 20 km more at 16.5 kWh/100 km.
-        val t = Trip(1, 1, 2, 150.0, 1, null, 8.0, 4.95, engineKm = 100.0, engineNetKwh = 3.3)
+        val t = Trip(1, 1, 2, 150.0, 1, null, 8.0, 4.95, energyEstimated = false, engineKm = 100.0, engineNetKwh = 3.3)
         assertThat(t.energyPer100!!).isWithin(1e-9).of(16.5) // 4.95 net and the engine's 3.3, over the 50 km with the engine off
         assertThat(t.fuelKm).isWithin(1e-9).of(120.0)
         assertThat(t.kmPerL!!).isWithin(1e-9).of(15.0)

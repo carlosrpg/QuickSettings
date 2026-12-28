@@ -158,6 +158,8 @@ class PhoneApiTest {
         assertThat(row["tripBKm"]).isEqualTo("9.90")
         assertThat(row["energyBy"]).isEqualTo("tripB")
         assertThat(row["tripBNote"]).isEqualTo("used")
+        assertThat(row["energyErrorKwh"]!!.toDouble()).isGreaterThan(0.0)
+        assertThat(row["plugged"]).isEqualTo("false")
     }
 
     @Test

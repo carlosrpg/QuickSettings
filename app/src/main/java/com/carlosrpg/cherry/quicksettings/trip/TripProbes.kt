@@ -7,31 +7,31 @@ import kotlin.math.abs
 import kotlin.math.round
 
 /**
- * Items the car sends that none of its screens show, read raw on every poll of a trip to find out on
- * the car what they hold. The names are the firmware's; what is in them is a guess until drives say:
- * [DISPLAY_SOC] or [SOC] may be the charge in finer steps than the gauge's whole percent, and
- * [RECOVERY] what braking puts back (the stock settings reads it as two bytes × 0.1 and shows it
- * nowhere). The others are only written down, to be looked at.
+ * Items read raw on every poll of a trip. On the owner's J7 [DISPLAY_SOC] is the charge in hundredths of a percent
+ * (on every one of some 25,000 polls) and [RECOVERY] the power going into the battery, in tenths of a kW, from braking,
+ * the engine or a plug. The others are only written down once a minute, to check the trip's figures by afterwards: the
+ * flow mode undecoded, the car's fuel and plug counters, its averages and distance since Trip B was cleared, the
+ * speed on its display and the average over its last 50 km.
  */
 enum class Probe(val module: Int, val id: Int) {
     DISPLAY_SOC(VDEventCarInfo.MODULE_NEW_ENERGY, 44),
-    SOC(VDEventCarInfo.MODULE_NEW_ENERGY, 0),
     RECOVERY(VDEventCarInfo.MODULE_NEW_ENERGY, 108),
-    AVERAGE(VDEventCarInfo.MODULE_NEW_ENERGY, 105),
-    OUT_POWER(VDEventCarInfo.MODULE_NEW_ENERGY, 136),
-    RUN_AVERAGE(VDEventCarInfo.MODULE_READONLY_INFO, 52),
-    INSTANT(VDEventCarInfo.MODULE_READONLY_INFO, 70),
+    FLOW(VDEventCarInfo.MODULE_NEW_ENERGY, 8),
+    FUEL_USED(VDEventCarInfo.MODULE_READONLY_INFO, 24),
+    PLUG_ENERGY(VDEventCarInfo.MODULE_READONLY_INFO, 25),
+    FUEL_AVERAGE(VDEventCarInfo.MODULE_READONLY_INFO, 37),
+    TRIP_B_KM(VDEventCarInfo.MODULE_READONLY_INFO, 40),
+    TRIP_B_AVERAGE(VDEventCarInfo.MODULE_READONLY_INFO, 81),
+    SPEED(VDEventCarInfo.MODULE_READONLY_INFO, 119),
+    LAST_50_AVERAGE(VDEventCarInfo.MODULE_READONLY_INFO, 82),
 }
 
-/** One way of reading a finer charge out of a probe (its first two values over a divisor), and how it held up against the gauge. */
+/** How the finer charge held up against the gauge's whole percent. */
 class FineGauge(
     var seen: Int = 0,
     var missed: Int = 0,
     /** Of [seen], those that were not a whole percent: what makes it finer than the gauge. */
     var fractional: Int = 0,
-    /** Its reading less the charge the trip's ledger stood at, when it first agreed and when it last did. */
-    var startOffset: Double? = null,
-    var endOffset: Double? = null,
 )
 
 /**
@@ -41,6 +41,7 @@ class FineGauge(
  *
  * @property energyBy "fine" when [Trip.energyKwh] is [fineKwh], "whole" when it is [wholeKwh].
  * @property regenBy "car" when [Trip.regenKwh] is [carRegenKwh], "speed" when it is [speedRegenKwh].
+ * @property carEngineKwh what went into the battery with the engine running, by the same item as [carRegenKwh].
  * @property fine and [recovery] say in a few words how each probe behaved.
  * @property rows the probes as read about once a minute: seconds into the trip, charge, speed, flow
  *   mode, then each [Probe]'s values in order.
@@ -58,10 +59,11 @@ data class TripChecks(
     val recovery: String,
     val rows: List<String> = emptyList(),
     val changed: String? = null,
+    val carEngineKwh: Double? = null,
 ) {
     fun toJson(withRows: Boolean = true): JSONObject = JSONObject().apply {
         put("energyBy", energyBy); put("wholeKwh", wholeKwh); putOpt("fineKwh", fineKwh); put("fine", fine)
-        put("regenBy", regenBy); put("speedRegenKwh", speedRegenKwh); putOpt("carRegenKwh", carRegenKwh); put("recovery", recovery)
+        put("regenBy", regenBy); put("speedRegenKwh", speedRegenKwh); putOpt("carRegenKwh", carRegenKwh); putOpt("carEngineKwh", carEngineKwh); put("recovery", recovery)
         if (withRows) {
             put("rows", JSONArray(rows))
             putOpt("changed", changed)
@@ -85,13 +87,14 @@ data class TripChecks(
             recovery = o.optString("recovery"),
             rows = o.optJSONArray("rows")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
             changed = o.optString("changed").ifEmpty { null },
+            carEngineKwh = o.doubleOrNull("carEngineKwh"),
         )
     }
 }
 
 /** What the [Probe]s have shown so far in a trip; part of the open trip, so it survives a restart. */
 class ProbeLedger(
-    val fine: List<FineGauge> = FINE_READINGS.map { FineGauge() },
+    val fine: FineGauge = FineGauge(),
     /** [Probe.RECOVERY] as two bytes × 0.1: its last value, how much it went up and in how many steps, how often it fell (and fell to 0). */
     var recLast: Double? = null,
     var recSeen: Int = 0,
@@ -99,7 +102,8 @@ class ProbeLedger(
     var recRises: Int = 0,
     var recFalls: Int = 0,
     var recResets: Int = 0,
-    /** The same value taken as kW and summed over time, the time it was above 0, and how much of that the car said the battery was charging. */
+    /** The same value taken as kW and summed over time: with the engine running, and otherwise, with the time it was then above 0 and how much of that the car said the battery was charging. */
+    var recEngineKwh: Double = 0.0,
     var recKwh: Double = 0.0,
     var recOnMs: Long = 0,
     var recChargingMs: Long = 0,
@@ -116,22 +120,16 @@ class ProbeLedger(
         if (sweepFirst.isEmpty()) sweepFirst = all else changed = sweepDiff(sweepFirst, all).ifEmpty { null }
     }
 
-    /** Feeds one driving poll. [level] is the charge the trip's ledger stands at, [dtMs] the time since the last poll. */
-    fun onReading(r: TripReading, level: Int?, speedKmh: Int?, dtMs: Long, sinceStartMs: Long) {
+    /** Feeds one driving poll. [dtMs] is the time since the last one. */
+    fun onReading(r: TripReading, speedKmh: Int?, dtMs: Long, sinceStartMs: Long) {
         if (r.probes.isEmpty()) return
         val soc = r.soc
-        if (soc != null && level != null) FINE_READINGS.forEachIndexed { i, (probe, divisor) ->
-            val gauge = fine[i]
-            val value = r.probes[probe]?.takeIf { it.size >= 2 }?.let { it.u16() / divisor.toDouble() }
-            if (value == null || abs(value - soc) > FINE_TOLERANCE) {
-                // An item that was never there is just not there; one that stops coming, or strays, is a miss.
-                if (value != null || gauge.seen > 0) gauge.missed++
-                return@forEachIndexed
-            }
-            gauge.seen++
-            if (abs(value - round(value)) > 0.005) gauge.fractional++
-            if (gauge.startOffset == null) gauge.startOffset = value - level
-            gauge.endOffset = value - level
+        if (soc != null) {
+            val value = r.fineSoc
+            if (value != null) {
+                fine.seen++
+                if (abs(value - round(value)) > 0.005) fine.fractional++
+            } else if (fine.seen > 0 || r.probes[Probe.DISPLAY_SOC] != null) fine.missed++ // never there is just not there
         }
         r.probes[Probe.RECOVERY]?.takeIf { it.size >= 2 }?.let { raw ->
             val value = raw.u16() * 0.1
@@ -147,8 +145,11 @@ class ProbeLedger(
                 }
             }
             recLast = value
-            if (value > 0) {
-                recKwh += value * dtMs / MS_PER_HOUR
+            val kwh = value * dtMs / MS_PER_HOUR
+            if (r.flow?.engineRunning == true) recEngineKwh += kwh
+            // Not at a stop, where a charge is a plug's: the flow then reads "plug connected", plug or not.
+            else if (value > 0 && r.flow?.external != true) {
+                recKwh += kwh
                 recOnMs += dtMs
                 if (r.flow?.let { it.batteryCharging && !it.external } == true) recChargingMs += dtMs
             }
@@ -168,19 +169,13 @@ class ProbeLedger(
     }
 
     /**
-     * The trip's figures by the probes beside the usual ones: [wholeKwh] used by whole percents,
-     * [speedRegenKwh] braking by the speed. Null when no probe was read.
+     * The trip's figures by the probes beside the usual ones: [wholeKwh] used by whole percents, [ledgerKwh] by the
+     * finer charge ([ChargeLedger]), [speedRegenKwh] braking by the speed. Null when no probe was read.
      */
-    fun checks(wholeKwh: Double, kwhPerPct: Double, speedRegenKwh: Double, drivingMs: Long): TripChecks? {
+    fun checks(wholeKwh: Double, ledgerKwh: Double?, speedRegenKwh: Double, drivingMs: Long): TripChecks? {
         if (rows.isEmpty()) return null
         // A finer gauge: near the whole percent on almost every poll, and mostly not a whole percent itself.
-        val gauge = fine.filter { it.seen >= MIN_SEEN && it.missed * 20 <= it.seen + it.missed && it.fractional * 2 >= it.seen }.maxByOrNull { it.seen }
-        // The whole percents are right but for the fraction at each end: how far the finer reading stood from
-        // them when it first agreed and when it last did (what the charge did after that, parked, is in the whole ones).
-        val start = gauge?.startOffset
-        val end = gauge?.endOffset
-        val fineKwh = if (start != null && end != null) wholeKwh + (start - end) * kwhPerPct else null
-        val fineUsable = fineKwh != null && abs(fineKwh - wholeKwh) <= MAX_FINE_SHIFT_PCT * kwhPerPct
+        val fineKwh = ledgerKwh?.takeIf { fine.seen >= MIN_SEEN && fine.missed * 20 <= fine.seen + fine.missed && fine.fractional * 2 >= fine.seen }
         // What braking put back: a counter only goes up (it may start again from 0 with the ignition); a power is above 0 while the battery charges and 0 otherwise.
         // The power test goes first: short flat pulses would otherwise pass for a counter that keeps starting again.
         val power = recOnMs > 0 && recChargingMs * 10 >= recOnMs * 7 && recOnMs * 10 <= drivingMs * 6
@@ -188,13 +183,10 @@ class ProbeLedger(
         val carRegen = if (counter) recUp else if (power) recKwh else null
         val carUsable = carRegen != null && speedRegenKwh >= MIN_REGEN_TO_COMPARE && carRegen in speedRegenKwh / REGEN_BAND..speedRegenKwh * REGEN_BAND
         return TripChecks(
-            energyBy = if (fineUsable) TripChecks.FINE else TripChecks.WHOLE,
+            energyBy = if (fineKwh != null) TripChecks.FINE else TripChecks.WHOLE,
             wholeKwh = wholeKwh,
             fineKwh = fineKwh,
-            fine = FINE_READINGS.indices.filter { fine[it].seen + fine[it].missed > 0 }.joinToString("; ") { i ->
-                val (probe, divisor) = FINE_READINGS[i]
-                "${probe.name}/$divisor: ${fine[i].seen} near, ${fine[i].missed} off, ${fine[i].fractional} finer"
-            }.ifEmpty { "no two-value reading" },
+            fine = if (fine.seen + fine.missed > 0) "${fine.seen} near, ${fine.missed} off, ${fine.fractional} finer" else "no two-value reading",
             regenBy = if (carUsable) TripChecks.CAR else TripChecks.SPEED,
             speedRegenKwh = speedRegenKwh,
             carRegenKwh = carRegen,
@@ -207,27 +199,24 @@ class ProbeLedger(
             },
             rows = rows.toList(),
             changed = changed,
+            carEngineKwh = recEngineKwh.takeIf { power },
         )
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
-        put("fine", JSONArray(fine.map { g -> JSONObject().put("seen", g.seen).put("missed", g.missed).put("fractional", g.fractional).putOpt("start", g.startOffset).putOpt("end", g.endOffset) }))
+        put("gauge", JSONObject().put("seen", fine.seen).put("missed", fine.missed).put("fractional", fine.fractional))
         putOpt("recLast", recLast); put("recSeen", recSeen); put("recUp", recUp); put("recRises", recRises); put("recFalls", recFalls); put("recResets", recResets)
-        put("recKwh", recKwh); put("recOnMs", recOnMs); put("recChargingMs", recChargingMs)
+        put("recKwh", recKwh); put("recEngineKwh", recEngineKwh); put("recOnMs", recOnMs); put("recChargingMs", recChargingMs)
         put("rows", JSONArray(rows)); put("rowEveryMs", rowEveryMs); putOpt("lastRowMs", lastRowMs)
         put("sweepFirst", JSONObject().apply { sweepFirst.forEach { (item, values) -> put(item, values.joinToString(".")) } })
         putOpt("changed", changed)
     }
 
     companion object {
-        /** The ways tried of reading a finer charge: the probe, and what its first two values (big-endian) are divided by. */
-        val FINE_READINGS = listOf(Probe.DISPLAY_SOC to 100, Probe.DISPLAY_SOC to 10, Probe.SOC to 100, Probe.SOC to 10)
         /** A finer charge may sit this far from the gauge (its rounding, and the two arriving at different moments). */
         const val FINE_TOLERANCE = 1.5
         /** Polls a reading must have agreed on before a trip uses it. */
         const val MIN_SEEN = 30
-        /** A finer charge can move a trip's energy by the two ends' rounding, not more. */
-        const val MAX_FINE_SHIFT_PCT = 2.5
         const val MAX_RESETS = 3
         /** A counter must have stepped this often: one step of a tenth says nothing about a trip. */
         const val MIN_TICKS = 3
@@ -239,12 +228,8 @@ class ProbeLedger(
         private const val MS_PER_HOUR = 3_600_000.0
 
         fun fromJson(o: JSONObject): ProbeLedger {
-            val gauges = o.optJSONArray("fine")
             return ProbeLedger(
-                fine = FINE_READINGS.indices.map { i ->
-                    val g = gauges?.optJSONObject(i) ?: return@map FineGauge()
-                    FineGauge(g.optInt("seen"), g.optInt("missed"), g.optInt("fractional"), g.doubleOrNull("start"), g.doubleOrNull("end"))
-                },
+                fine = o.optJSONObject("gauge")?.let { FineGauge(it.optInt("seen"), it.optInt("missed"), it.optInt("fractional")) } ?: FineGauge(),
                 recLast = o.doubleOrNull("recLast"),
                 recSeen = o.optInt("recSeen"),
                 recUp = o.optDouble("recUp", 0.0),
@@ -252,6 +237,7 @@ class ProbeLedger(
                 recFalls = o.optInt("recFalls"),
                 recResets = o.optInt("recResets"),
                 recKwh = o.optDouble("recKwh", 0.0),
+                recEngineKwh = o.optDouble("recEngineKwh", 0.0),
                 recOnMs = o.optLong("recOnMs"),
                 recChargingMs = o.optLong("recChargingMs"),
                 rows = o.optJSONArray("rows")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().toMutableList(),
@@ -267,7 +253,7 @@ class ProbeLedger(
 }
 
 /** The first two values of an item as one big-endian number. */
-private fun IntArray.u16() = ((this[0] and 0xff) shl 8) or (this[1] and 0xff)
+internal fun IntArray.u16() = ((this[0] and 0xff) shl 8) or (this[1] and 0xff)
 
 /**
  * The items that differ between two readings of every item ([first] at a trip's start, [last] in its

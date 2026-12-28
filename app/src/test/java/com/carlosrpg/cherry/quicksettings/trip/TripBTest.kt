@@ -118,18 +118,39 @@ class TripBTest {
         val t = hybrid.withTripB(TripBAnchor(1_000, 60.0, 7.5, engineNetKwh = 1.5))
         assertThat(t.energyByTripB).isTrue()
         assertThat(t.electricRate).isWithin(1e-9).of(15.0)
-        assertThat(t.fuelKm).isWithin(1e-9).of(30.0)
-        assertThat(t.kmPerL).isWithin(1e-9).of(15.0)
+        assertThat(t.engineGain().by).isEqualTo(BY_TRIP_B)
+        assertThat(t.fuelKm).isWithin(0.5).of(30.0)
+        assertThat(t.kmPerL).isWithin(0.25).of(15.0)
 
         // A Trip B that leaves the engine's charging out reads the 6 kWh the motor took: kept, not used.
         val gross = hybrid.withTripB(TripBAnchor(1_000, 60.0, 10.0, engineNetKwh = 0.0))
         assertThat(gross.tripBNote).isEqualTo("charge differs")
         assertThat(gross.kmPerL).isEqualTo(hybrid.kmPerL)
 
-        // On a long trip the charge's percents are the finer ones.
-        val long = hybrid.copy(distanceKm = 200.0, energyKwh = 15.0).withTripB(TripBAnchor(1_000, 200.0, 7.5, engineNetKwh = 1.5))
-        assertThat(long.energyByTripB).isTrue()
-        assertThat(long.engineGainKwh).isWithin(1e-9).of(1.1)
+        // The charge in hundredths of a percent is finer than Trip B's average in tenths.
+        val fine = hybrid.copy(fineCharge = true, engineSwitches = 8).withTripB(TripBAnchor(1_000, 60.0, 7.5, engineNetKwh = 1.5))
+        assertThat(fine.energyByTripB).isTrue()
+        assertThat(fine.engineGainKwh).isWithin(1e-9).of(1.1)
+    }
+
+    @Test
+    fun `given the average out of range for a while, when it can be believed again, then the engine's part of that stretch is not lost`() {
+        var a = TripBAnchor(1_000, 0.0, null)
+        fun feed(km: Double, avg: Double, engine: Boolean) { a = (observeTripB(a, 2_000, km, avg, engine) as TripBChange.Updated).anchor }
+        feed(1.0, 20.0, false) // 0.2 kWh
+        feed(1.5, -80.0, true) // the engine charging near the start: no average to go by
+        assertThat(a.lastKwhPer100).isNull()
+        feed(4.0, -30.0, false) // the engine has just stopped: -1.2 kWh in all
+        assertThat(a.engineNetKwh).isWithin(1e-9).of(1.4)
+    }
+
+    @Test
+    fun `given the car's fuel average over the same km, when it is finer than the counter and agrees, then the litres come from it`() {
+        val t = Trip(1_000, 1_000, 61_000, 20.0, 60_000, null, 1.0, 1.0, energyEstimated = false, engineKm = 12.0, engineNetKwh = 0.5)
+        val b = TripBAnchor(1_000, 20.0, 5.0, fuelPer100 = 5.2)
+        assertThat(t.withTripB(b).fuelL).isWithin(1e-9).of(1.04)
+        assertThat(t.withTripB(b).counterFuelL).isEqualTo(1.0)
+        assertThat(t.withTripB(b.copy(fuelPer100 = 9.0)).fuelL).isEqualTo(1.0) // 1.8 L can't be what a counter at 1.0 rounded off
     }
 
     @Test

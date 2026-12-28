@@ -175,9 +175,8 @@ changes. Shares of the battery and tank are the trip's kWh and litres over the c
 the car (18.3 kWh and 60 L by default), else the drop in the car's gauges; negative battery means it
 ended with more charge than it started with. Electric energy comes from the battery's charge times
 its capacity: `energyKwh` is the drops less the rises that are the trip's (a plug's rise is not
-counted). `regenKwh` is what braking put back, worked out from the speed the car lost while its
-energy-flow mode showed braking charging the battery, `engineChargeKwh` the rises put down to the
-engine, and `batteryOutKwh` the three added up. With no charge readings `energyKwh` is the car's
+counted). `regenKwh` is what braking put back and `engineChargeKwh` what the engine did, by the power going into
+the battery (or, without it, by the speed lost and the rises in charge), and `batteryOutKwh` the three added up. With no charge readings `energyKwh` is the car's
 average consumption times the distance, and `energyEstimated` is true. `checks` (experimental, null when nothing was read) holds the same
 figures worked out from items the car sends but shows nowhere, beside the usual ones: `wholeKwh`
 and `fineKwh` for the energy with `energyBy` saying which `energyKwh` is, `speedRegenKwh` and
@@ -187,21 +186,25 @@ mode, then each item's values) and `changed` (every item that differed between t
 them all in the trip and the latest).
 
 With the trip setting "Use car Trip B" on, each trip also keeps what the car's Trip B read over it:
-`tripBKm` and `tripBKwhPer100`, with `tripBNote` saying `used`, or why not (`distance differs`: Trip B
-did not count this trip alone; `charge differs`: on a trip with the engine, not the net use the charge shows; `no average`; `too short`; `not cleared for this trip`; `waiting for the
-clear`; `reset during the trip`). When used, `energyByTripB` is true and `energyKwh` is Trip B's average
-over the trip's distance; `appKwh` is always the app's own figure from the battery's charge. Trips on the
-battery alone also correct the capacity that figure uses, each time they add up to 30 % of charge.
-`engineNetKwh` is what the battery gained while the engine ran, by its charge, and `tripBEngineNetKwh`
-the same by Trip B, in much finer steps. When the trip uses Trip B (up to 180 km) the second one values the
-engine's charging in `kmPerL`: the fuel answers for `engineKm` plus the km that charge is good for.
+`tripBKm` and `tripBKwhPer100`, with `tripBNote` saying `used`, or why not (`charge is surer`: it agrees, but the
+charge is off by less, as on a short trip or one with long stops, which the car's average leaves out; `distance differs`: Trip B
+did not count this trip alone; `charge differs`: further from the charge than both may be off; `no average`; `too short`;
+`not cleared for this trip`; `waiting for the clear`; `reset during the trip`). When used, `energyByTripB` is true and `energyKwh`
+is Trip B's average over the trip's distance plus what standing still took; `appKwh` is always the app's own figure from the battery's
+charge. Trips on the battery alone also correct the capacity that figure uses, each time they add up to 30 % of charge.
+
+`energyErrorKwh` is how far off `energyKwh` may be (about one standard deviation) and `energyBy` where it comes from (`tripB`, `battery`,
+`estimate`). `kmPerL` is `fuelKm`, the km the fuel answers for, over the litres; `fuelKmBy` says how those km were had: `engine` (the
+engine's km and those its charge is good for) or `net` (the whole distance less what the battery gave), whichever is off by less.
+`kmPerLError` is its error, `kmPerLErrorPct` the same in % when it is 10 or more; `kmPerL` is null when it is over 50 %.
+`engineNetKwh` is what the battery gained while the engine ran, by its charge, and `tripBEngineNetKwh` the same by Trip B.
+`standingKwh` was used standing still with the engine off, and `plugged` says a plug charged the battery during the trip (left out).
 
 `GET /api/trips.csv` (same access) is the whole history for a spreadsheet or a script: up to 1000
 trips, newest first, one line each, times in UTC, no route or address, made-up trips left out.
 `appKwh`/`appKwhPer100` and `tripBKwh`/`tripBKwhPer100` stand side by side, both per 100 km of the whole
-distance; `energyBy` says which one the trip shows (`tripB`, `battery`, or `estimate`). On a trip with
-`engineKm` 0 the two should agree, but the battery's charge comes in whole percents, about 0.18 kWh each: over
-10 km a step is worth some 1.8 kWh/100 km, so compare longer trips, or sums over many. The relay keeps a copy, so it
+distance; `energyBy` says which one the trip shows (`tripB`, `battery`, or `estimate`). The two differ by
+what standing still took (`standingKwh`, not in Trip B) and by the battery capacity not being exact, which is what the app corrects. The relay keeps a copy, so it
 also answers with the car off. A script pairs like a phone, once, with the six-digit code from
 **Add phone** and a tap on Allow in the car, and keeps the token:
 
@@ -219,7 +222,9 @@ The token is a phone's: it can also send commands, so keep it private; **Remove*
   "trips": [{
     "id": 1732100000000, "startMs": 1732100000000, "endMs": 1732103600000,
     "distanceKm": 42.1, "drivingMs": 3000000, "avgSpeedKmh": 50, "maxSpeedKmh": 110,
-    "energyKwh": 5.9, "energyEstimated": false, "kwhPer100": 14.0, "fuelL": 1.2, "kmPerL": 35.1,
+    "energyKwh": 5.9, "energyEstimated": false, "kwhPer100": 14.0, "fuelL": 1.2, "kmPerL": 11.6,
+    "energyBy": "tripB", "energyErrorKwh": 0.16, "standingKwh": 0.1, "plugged": false,
+    "kmPerLError": 0.6, "kmPerLErrorPct": null, "fuelKm": 13.9, "fuelKmBy": "engine",
     "energyByTripB": true, "appKwh": 6.1, "tripBKm": 42.0, "tripBKwhPer100": 14.0, "tripBNote": "used",
     "batteryOutKwh": 7.3, "regenKwh": 1.1, "engineChargeKwh": 0.3,  // null on estimated trips
     "batteryUsedPct": 32, "tankUsedPct": 2, "socStart": 80, "socEnd": 48, "electricKm": 30.0, "engineKm": 12.1,

@@ -163,6 +163,13 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space
 @media (max-width: 900px) { .phone-section .wrap { grid-template-columns: 1fr; } }
 .phone-section ol.steps { grid-template-columns: 1fr 1fr; margin-bottom: 24px; }
 @media (max-width: 560px) { .phone-section ol.steps { grid-template-columns: 1fr; } }
+.mycar { margin-top: 24px; }
+.mycar label { display: block; font-weight: 600; margin-bottom: 8px; }
+.mycar div { display: flex; gap: 10px; flex-wrap: wrap; }
+.mycar input { flex: 1 1 220px; max-width: 24em; min-width: 0; font: inherit; color: inherit; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: 10px 14px; }
+.mycar input:focus-visible { outline: 2px solid var(--route); outline-offset: 2px; }
+.mycar .err { color: var(--warm); font-size: 14px; margin: 8px 0 0; }
+.mycar .err[hidden] { display: none; }
 .phone-section .note { color: var(--muted); font-size: 14px; margin-top: 16px; max-width: 40em; }
 .phone {
   justify-self: center; width: min(100%, 300px); padding: 10px; border-radius: 40px;

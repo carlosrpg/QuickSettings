@@ -169,7 +169,13 @@
           <a class="btn primary" href="latest/QSCompanion.apk" download>Download QS Companion for Android</a>
           <a class="btn" href="https://github.com/carlosrpg/QuickSettings/releases/latest">All releases</a>
         </div>
-        <p class="note">Android 8 or newer. When Android asks, allow your browser to install apps. The app finds the car on the Wi-Fi by itself and shows whether it is connected. Reaching the car over the internet needs a relay of your own, built into your own APKs (see the <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); with one, Add phone offers an Internet QR code so a browser or an iPhone pairs on the address that works away from the car, and Settings → Phones shows that address. There, driver assist stays read-only unless the car allows it. The page shows the same cards as the open drawer.</p>
+        <form id="mycar" class="mycar">
+          <label for="car">Open my car from anywhere</label>
+          <div><input id="car" name="car" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Car code or link"><button class="btn">Open my car</button></div>
+          <p class="err" role="alert" hidden>That is not a car code or link.</p>
+          <p class="note">The code is the part after /c/ in the address under Settings → Phones on the car. This browser remembers it; it is not sent to this site. A new phone or computer pairs once, on the car's Wi-Fi.</p>
+        </form>
+        <p class="note">Android 8 or newer. When Android asks, allow your browser to install apps. The app finds the car on the Wi-Fi by itself and shows whether it is connected. Away from its Wi-Fi the car is reached through a relay (see the <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>): Add phone offers an Internet QR code so a browser or an iPhone pairs on the address that works away from the car, and Settings → Phones shows that address. There, driver assist stays read-only unless the car allows it. The page shows the same cards as the open drawer.</p>
       </div>
       <div class="phone">
         <img src="img/phone-en.webp" width="750" height="1624" loading="lazy" alt="QS Companion on a phone: the media card with transport and volume sliders, and the navigation card">
@@ -239,5 +245,6 @@
 <script src="topbar.js" defer></script>
 <script src="carousel.js" defer></script>
 <script type="module" src="setup.js"></script>
+<script type="module" src="mycar.js"></script>
 </body>
 </html>

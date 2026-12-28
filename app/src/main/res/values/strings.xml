@@ -489,6 +489,8 @@
     <string name="trip_regen_back">braking +%1$s</string>
     <string name="trip_check_energy">Used: %1$s by whole percents, %2$s by the fine gauge</string>
     <string name="trip_check_braking">Braking: %1$s by speed, %2$s by the car</string>
+    <string name="trip_check_ways">Energy: %1$s by the charge, %2$s by Trip B</string>
+    <string name="trip_check_fuel">km/L: %1$s, the fuel answering for %2$s</string>
     <string name="trip_engine_back">engine +%1$s</string>
     <string name="trip_legend_engine">Engine</string>
     <string name="trip_engine_charged">Charged the battery +%1$s</string>
@@ -511,6 +513,7 @@
     </plurals>
     <string name="trips_keep_forever">Forever</string>
     <string name="trips_use_trip_b">Use car Trip B (clears each trip)</string>
+    <string name="trips_use_trip_b_note">The trip shows whichever is surer, Trip B or the battery\'s charge. Clearing Trip B may also reset the car\'s fuel and charging totals.</string>
     <string name="trip_pin">Pin</string>
     <string name="trip_unpin">Unpin</string>
     <string name="trips_fuel_price">Fuel price per litre</string>

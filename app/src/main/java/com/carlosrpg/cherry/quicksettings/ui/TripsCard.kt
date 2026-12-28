@@ -80,11 +80,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.R
+import com.carlosrpg.cherry.quicksettings.trip.Estimate
 import com.carlosrpg.cherry.quicksettings.trip.LiveTrip
 import com.carlosrpg.cherry.quicksettings.trip.Trip
 import com.carlosrpg.cherry.quicksettings.trip.TripChecks
 import com.carlosrpg.cherry.quicksettings.trip.TripRecorder
 import com.carlosrpg.cherry.quicksettings.trip.TripSettings
+import com.carlosrpg.cherry.quicksettings.trip.energyByCharge
+import com.carlosrpg.cherry.quicksettings.trip.energyByTripBAverage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -667,7 +670,7 @@ private fun KeyFigures(trip: Trip, settings: TripSettings, locale: Locale, modif
     }
     val fuel: @Composable (Modifier) -> Unit = { m ->
         SourceRow(
-            m, Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: none, "km/L", trip.fuelL?.let { litres(it, locale) }, valueSize,
+            m, Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: none, kmPerLUnit(trip), trip.fuelL?.let { litres(it, locale) }, valueSize,
             bar = { ShareBar(fuelUsed, Qs.Fuel) },
         ) { if (!compact) Caption(listOfNotNull(tank, engineKm).joinToString(" · ")) }
     }
@@ -753,7 +756,7 @@ private fun ColumnScope.TripDetail(recorder: TripRecorder, listed: Trip, setting
             DistanceSplit(trip, locale)
             FuelLedger(trip, settings, locale)
             ElectricLedger(trip, settings, locale)
-            trip.checks?.let { ChecksNote(it, trip.energyByTripB, locale) }
+            trip.checks?.let { ChecksNote(trip, it, locale) }
         }
     }
 }
@@ -798,13 +801,16 @@ private fun StatTile(label: String, value: String, modifier: Modifier, sub: Stri
     }
 }
 
+/** "km/L", and how far off the figure may be when that is worth a word. */
+private fun kmPerLUnit(trip: Trip) = "km/L" + (trip.kmPerLErrorPct?.let { " ±$it%" } ?: "")
+
 /** Combustion: km/L large, then the litres and the km on the engine, the fuel cost; the tank before and after, and what the engine charged. */
 @Composable
 private fun FuelLedger(trip: Trip, settings: TripSettings, locale: Locale) {
     val kmPerL = trip.kmPerL
     Ledger(
         Qs.Fuel, kmPerL?.let { number(it, 1, locale) } ?: "—",
-        listOfNotNull("km/L", trip.fuelL?.let { litres(it, locale) }, trip.engineKm?.let { km(it, locale) }).joinToString(" · "),
+        listOfNotNull(kmPerLUnit(trip), trip.fuelL?.let { litres(it, locale) }, trip.engineKm?.let { km(it, locale) }).joinToString(" · "),
         settings.fuelPrice?.let { p -> trip.fuelL?.let { money(it * p, locale) } },
         left = if (trip.fuelPctStart != null && trip.fuelPctEnd != null) "${stringResource(R.string.trip_fuel_level)} ${trip.fuelPctStart}% → ${trip.fuelPctEnd}%" else null,
         right = trip.engineChargeKwh?.takeIf { it > 0 }?.let { stringResource(R.string.trip_engine_charged, kwh(it, false, locale)) },
@@ -828,14 +834,25 @@ private fun ElectricLedger(trip: Trip, settings: TripSettings, locale: Locale) {
 
 /** Both ways of working out the energy and the braking, and how the car's unshown items behaved: for judging them over a few days of trips. */
 @Composable
-private fun ChecksNote(checks: TripChecks, byTripB: Boolean, locale: Locale) {
+private fun ChecksNote(trip: Trip, checks: TripChecks, locale: Locale) {
     // The figure the trip shows carries the mark; how each item behaved goes underneath, as recorded (not translated).
     fun n(v: Double?, shown: Boolean) = (v?.let { kwh(it, false, locale) } ?: "—") + if (shown) " ✓" else ""
     val fine = checks.energyBy == TripChecks.FINE
     val car = checks.regenBy == TripChecks.CAR
+    val byTripB = trip.energyByTripB
+    fun off(e: Estimate) = "${kwh(e.value, false, locale)} ±${number(e.error, 2, locale)}"
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(R.string.trip_check_energy, n(checks.wholeKwh, !fine && !byTripB), n(checks.fineKwh, fine && !byTripB)), color = Qs.TextSoft, fontSize = 11.sp)
         Text(checks.fine, color = Qs.Muted, fontSize = 10.sp)
+        // The ways the trip's figures could be worked out, each with how far off it may be: the least one is shown.
+        val charge = trip.energyByCharge()
+        val tripB = trip.energyByTripBAverage()
+        if (charge != null && tripB != null) {
+            Text(stringResource(R.string.trip_check_ways, off(charge) + if (byTripB) "" else " ✓", off(tripB) + if (byTripB) " ✓" else ""), color = Qs.TextSoft, fontSize = 11.sp)
+        }
+        trip.kmPerLEstimate?.let {
+            Text(stringResource(R.string.trip_check_fuel, "${number(it.value, 1, locale)} ±${number(it.error, 1, locale)}", km(trip.fuelKm, locale)), color = Qs.TextSoft, fontSize = 11.sp)
+        }
         Text(stringResource(R.string.trip_check_braking, n(checks.speedRegenKwh, !car), n(checks.carRegenKwh, car)), color = Qs.TextSoft, fontSize = 11.sp)
         Text(checks.recovery, color = Qs.Muted, fontSize = 10.sp)
     }
@@ -994,6 +1011,7 @@ private fun ColumnScope.TripSettingsPanel(recorder: TripRecorder) {
                 modifier = Modifier.width(160.dp),
             )
         }
+        Text(stringResource(R.string.trips_use_trip_b_note), color = Qs.Muted, fontSize = 12.sp)
         PriceStepper(stringResource(R.string.trips_fuel_price), settings.fuelPrice, FUEL_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(fuelPrice = p) } }
         PriceStepper(stringResource(R.string.trips_energy_price), settings.energyPrice, ENERGY_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(energyPrice = p) } }
         PriceStepper(stringResource(R.string.trips_tank), settings.tankL, 1.0, locale, { litres(it, locale) }) { v -> v?.let { recorder.store.updateSettings { s -> s.copy(tankL = v) } } }

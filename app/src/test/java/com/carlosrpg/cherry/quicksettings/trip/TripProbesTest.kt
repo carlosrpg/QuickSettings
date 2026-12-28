@@ -29,7 +29,7 @@ class TripProbesTest {
         assertThat(checks.energyBy).isEqualTo(TripChecks.FINE)
         assertThat(checks.wholeKwh).isWithin(1e-9).of(0.4) // two whole percents of 20 kWh
         assertThat(trip.energyKwh).isWithin(1e-9).of(0.34) // 80.40 % to 78.70 %
-        assertThat(checks.fine).contains("DISPLAY_SOC/100: 171 near, 0 off")
+        assertThat(checks.fine).isEqualTo("171 near, 0 off, 169 finer")
         assertThat(checks.rows).isNotEmpty()
     }
 
@@ -92,6 +92,25 @@ class TripProbesTest {
     }
 
     @Test
+    fun `given that power while the engine runs, when the trip ends, then it is the engine's and not braking's`() {
+        val t = TripTracker(settings())
+        var at = 0L
+        fun poll(speed: Int, flow: EnergyFlow, tenths: Int) {
+            t.onReading(TripReading(at, ignitionOn = true, speedKmh = speed, runKm = at / 100_000.0, soc = 80, flow = flow, probes = mapOf(Probe.RECOVERY to twoBytes(tenths))))
+            at += 2_000
+        }
+        repeat(3) {
+            repeat(20) { poll(50, EnergyFlow.ELECTRIC, 0) }
+            listOf(40, 30, 20, 10, 0).forEach { poll(it, EnergyFlow.REGEN_BRAKE, 200) } // 20 kW
+            repeat(5) { poll(0, EnergyFlow.PLUG_CONNECTED, 45) } // what the J7 says at a stop: neither
+            repeat(20) { poll(50, EnergyFlow.RUNNING_GENERATE, 80) } // 8 kW
+        }
+        val trip = t.endNow()!!
+        assertThat(trip.regenKwh).isWithin(1e-9).of(3 * 20.0 * 10 / 3600)
+        assertThat(trip.engineChargeKwh).isWithin(1e-9).of(3 * 8.0 * 40 / 3600)
+    }
+
+    @Test
     fun `given the recovery item holding one value all the way, when the trip ends, then braking stays the one from the speed`() {
         val trip = threeStops { _, _ -> 450 } // a limit, not what was recovered
         assertThat(trip.checks!!.regenBy).isEqualTo(TripChecks.SPEED)
@@ -120,9 +139,11 @@ class TripProbesTest {
 
         val t = TripTracker(settings())
         for (i in 0..40) t.onReading(TripReading(i * 2_000L, ignitionOn = true, speedKmh = 50, soc = 80, probes = mapOf(Probe.DISPLAY_SOC to twoBytes(8040 - i), Probe.RECOVERY to twoBytes(i))))
-        val back = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString())).probes
-        assertThat(back.fine[0].seen).isEqualTo(41)
-        assertThat(back.fine[0].startOffset).isWithin(1e-9).of(0.4)
+        val saved = OpenTrip.fromJson(JSONObject(t.open!!.toJson().toString()))
+        assertThat(saved.charge.toJson().toString()).isEqualTo(t.open!!.charge.toJson().toString())
+        assertThat(saved.charge.usedPct).isWithin(1e-9).of(0.4)
+        val back = saved.probes
+        assertThat(back.fine.seen).isEqualTo(41)
         assertThat(back.recUp).isWithin(1e-9).of(4.0)
         assertThat(back.rows).isEqualTo(t.open!!.probes.rows)
     }
