@@ -22,11 +22,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -69,10 +67,7 @@ import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterLayout
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterWidget
-import com.carlosrpg.cherry.quicksettings.cluster.TyreFormat
-import com.carlosrpg.cherry.quicksettings.cluster.TyreTemp
 import com.carlosrpg.cherry.quicksettings.ui.CLUSTER_UNITS
-import com.carlosrpg.cherry.quicksettings.ui.CardLabel
 import com.carlosrpg.cherry.quicksettings.ui.ClusterData
 import com.carlosrpg.cherry.quicksettings.ui.ClusterWidgetView
 import com.carlosrpg.cherry.quicksettings.ui.ClusterWidgetsLayer
@@ -80,12 +75,9 @@ import com.carlosrpg.cherry.quicksettings.ui.GlassButton
 import com.carlosrpg.cherry.quicksettings.ui.Icons
 import com.carlosrpg.cherry.quicksettings.ui.Ltr
 import com.carlosrpg.cherry.quicksettings.ui.Qs
-import com.carlosrpg.cherry.quicksettings.ui.QsIcon
 import com.carlosrpg.cherry.quicksettings.ui.QsSlider
 import com.carlosrpg.cherry.quicksettings.ui.QsText
-import com.carlosrpg.cherry.quicksettings.ui.pressuresText
 import com.carlosrpg.cherry.quicksettings.ui.rememberClusterData
-import com.carlosrpg.cherry.quicksettings.ui.temperaturesText
 import com.carlosrpg.cherry.quicksettings.ui.titleRes
 import com.carlosrpg.cherry.quicksettings.ui.wholeBounds
 import kotlinx.coroutines.delay
@@ -264,9 +256,6 @@ class ClusterEditorActivity : ComponentActivity() {
                         QsText("${(scale * 100).roundToInt()}%", 18.sp, Qs.Muted)
                     }
                 }
-                val readings = @Composable {
-                    if (layout.placed.any { it.widget == ClusterWidget.TYRES }) TyreReadings(layout, data.car.tyreRaw)
-                }
                 val tray = @Composable {
                     ClusterWidget.entries.chunked(TILES_PER_ROW).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -280,11 +269,11 @@ class ClusterEditorActivity : ComponentActivity() {
                 // Side by side on a wide screen: a widget is dragged from the tray to the panel, so both must be in view.
                 if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) { panel(); readings() }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) { panel() }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { tray() }
                     }
                 } else {
-                    panel(); tray(); readings()
+                    panel(); tray()
                 }
             }
             dragging?.takeIf { corner == null && !canvas.contains(centre) }?.let { Lifted(it, centre, liftedScale, layout, data, canvas.height) }
@@ -342,52 +331,6 @@ class ClusterEditorActivity : ComponentActivity() {
         }.alpha(0.6f),
     ) {
         CompositionLocalProvider(LocalDensity provides Density(canvasHeight / CLUSTER_UNITS * layout.scale * scale, 1f)) { ClusterWidgetView(widget, layout, data) }
-    }
-
-    /** The driver picks the reading that matches the car's own tyre screen (see [TyreFormat]). */
-    @Composable
-    private fun TyreReadings(layout: ClusterLayout, raw: List<Int>?) {
-        val locale = LocalConfiguration.current.locales[0]
-        val shape = RoundedCornerShape(20.dp)
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(Color(0x0AFFFFFF)).border(1.dp, Color(0x14FFFFFF), shape).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CardLabel(stringResource(R.string.cw_tyres))
-            // The one picked stays listed when today's pressures no longer pass for usual ones.
-            val picked = layout.tyreFormat
-            val found = remember(raw) { raw?.let(TyreFormat::candidates).orEmpty() }
-            val choices = if (picked == null || picked in found) found else listOf(picked) + found
-            Text(stringResource(if (choices.isEmpty()) R.string.cw_tyres_none else R.string.cw_tyres_hint), color = Qs.Muted, fontSize = 16.sp)
-            choices.forEach { format ->
-                Choice(raw?.let(format::kpa)?.let { pressuresText(it, locale) }, format == picked) {
-                    // Another place for the pressures leaves other numbers over for the temperatures.
-                    store.save(store.layout.value.copy(tyreFormat = format.takeIf { it != picked }, tyreTemp = null))
-                }
-            }
-            if (picked == null) return@Column
-            val temp = layout.tyreTemp
-            val temps = remember(raw, picked) { raw?.let { TyreTemp.candidates(it, picked) }.orEmpty() }
-            CardLabel(stringResource(R.string.cw_tyre_temp))
-            val tempChoices = if (temp == null || temp in temps) temps else listOf(temp) + temps
-            Text(stringResource(if (tempChoices.isEmpty()) R.string.cw_tyre_temp_none else R.string.cw_tyre_temp_hint), color = Qs.Muted, fontSize = 16.sp)
-            tempChoices.forEach { t ->
-                Choice(raw?.let(t::celsius)?.let(::temperaturesText), t == temp) { store.save(store.layout.value.copy(tyreTemp = t.takeIf { it != temp })) }
-            }
-        }
-    }
-
-    /** A line that can be picked, and picked again to clear it. */
-    @Composable
-    private fun Choice(text: String?, on: Boolean, onClick: () -> Unit) = Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (on) Qs.Mode.copy(alpha = 0.14f) else Qs.Button)
-            .selectable(on, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        QsText(text ?: "—", 17.sp, if (on) Qs.Mode else Qs.Text, FontWeight.SemiBold, Modifier.weight(1f))
-        if (on) QsIcon(Icons.Check, Qs.Mode, 22.dp)
     }
 
     /** A map in the part of the cluster the car leaves to it. The oval is the car's own, and its size here only approximate. */

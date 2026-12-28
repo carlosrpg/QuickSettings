@@ -43,37 +43,4 @@ class ClusterWidgetsTest {
         }
     }
 
-    @Test
-    fun `tyre readings offer the right one whatever the car's format`() {
-        fun offered(vararg raw: Int) = TyreFormat.candidates(raw.toList()).map { f -> f.kpa(raw.toList())!!.map { Math.round(it!! / 10).toInt() } }
-        assertThat(offered(240, 241, 229, 230)).contains(listOf(24, 24, 23, 23)) // kPa, a byte each
-        assertThat(offered(0, 240, 0, 241, 0, 229, 0, 230)).contains(listOf(24, 24, 23, 23)) // kPa, two bytes each
-        assertThat(offered(35, 35, 33, 33)).contains(listOf(24, 24, 23, 23)) // psi
-        assertThat(offered(70, 24, 71, 24, 70, 23, 71, 23)).contains(listOf(24, 24, 23, 23)) // temperature first, tenths of a bar
-        assertThat(offered(0, 0, 0, 0)).isEmpty()
-        assertThat(offered(240, 241)).isEmpty()
-    }
-
-    @Test
-    fun `temperatures come from the numbers the pressures leave over`() {
-        val raw = listOf(240, 241, 229, 230, 71, 72, 70, 71)
-        val pressure = TyreFormat(TyreFormat.Layout.FIRST_FOUR, 1.0)
-        val offered = TyreTemp.candidates(raw, pressure)
-        assertThat(offered.map { it.celsius(raw) }).containsExactly(listOf(71, 72, 70, 71), listOf(31, 32, 30, 31), listOf(21, 22, 20, 21))
-        assertThat(offered.map { TyreTemp.decode(it.encode()) }).isEqualTo(offered)
-        assertThat(TyreTemp.candidates(raw.take(4), pressure)).isEmpty()
-        assertThat(TyreTemp.candidates(raw.take(4) + listOf(0, 0, 0, 0), pressure)).isEmpty()
-    }
-
-    @Test
-    fun `a picked reading survives saving, shows a flat tyre and leaves a sleeping sensor empty`() {
-        val format = TyreFormat(TyreFormat.Layout.FIRST_FOUR, 2.0)
-        assertThat(TyreFormat.decode(format.encode())).isEqualTo(format)
-        assertThat(TyreFormat.decode("NOPE:1.0")).isNull()
-        assertThat(format.kpa(listOf(120, 45, 0, 255))).containsExactly(240.0, 90.0, null, null).inOrder()
-        // 255 kPa would pass for a healthy tyre.
-        assertThat(TyreFormat(TyreFormat.Layout.FIRST_FOUR, 1.0).kpa(listOf(240, 255, 0, 230))).containsExactly(240.0, null, null, 230.0).inOrder()
-        assertThat(TyreFormat.candidates(List(8) { 255 })).isEmpty()
-        assertThat(TyreTemp(TyreFormat.Layout.LAST_FOUR, 40).celsius(listOf(0, 0, 0, 0, 70, 0, 255, 71))).containsExactly(30, null, null, 31).inOrder()
-    }
 }

@@ -70,8 +70,8 @@ data class CarState(
     /** The car's own averages over the last 50 km, as its energy page shows them: kWh/100 km, and L/100 km. */
     val last50Kwh: Double? = null,
     val last50Fuel: Double? = null,
-    /** The tyre pressure item as the car sends it; its format is not known ([com.carlosrpg.cherry.quicksettings.cluster.TyreFormat]). */
-    val tyreRaw: List<Int>? = null,
+    /** Tyre pressures in kPa: front left, front right, rear left, rear right; null for a wheel with no reading. */
+    val tyreKpa: List<Double?>? = null,
     /** The car's pressure warning per wheel: front left, front right, rear left, rear right. */
     val tyreAlerts: List<Boolean>? = null,
 )
@@ -103,10 +103,17 @@ private const val ITEM_FUEL_AFTER_CLEAR = 37
 private const val ITEM_DISPLAY_SPEED = 119
 /** From here on the fuel counter is its "not available" mark, which the stock energy page draws as dashes. */
 private const val MAX_FUEL_COUNTER_L = 10_000.0
-/** `ReadOnlyID.ID_TIRE_PRESSURE`: named by the car, read by none of its apps. */
+/** `ReadOnlyID.ID_TIRE_PRESSURE`: a byte per wheel, see [tyreKpa]. */
 private const val ITEM_TYRE_PRESSURE = 140
 /** `ReadOnlyID.ID_TIRE_PRESSURE_WARNING`: one bit per wheel, as the stock settings and launcher read it. */
 private const val ITEM_TYRE_WARNING = 95
+
+/** The step of the car's tyre sensors, as its own instrument cluster converts them. */
+private const val KPA_PER_TYRE_STEP = 1.373
+
+/** kPa per wheel from the car's four bytes. All ones means no reading, and zero is taken as none too; null while the car has sent nothing. */
+internal fun tyreKpa(raw: IntArray): List<Double?>? = raw.takeIf { it.size >= 4 }?.take(4)
+    ?.map { b -> (b and 0xFF).takeIf { it in 1..254 }?.let { it * KPA_PER_TYRE_STEP } }
 
 /**
  * Reads the car by polling: CarInfo has no subscribe, and values change from other places
@@ -213,7 +220,7 @@ class CarRepository(
             last50Kwh = ReadOnlyCounters.powerAfterRunning(bus),
             last50Fuel = bus.getItemValues(READONLY, ITEM_FUEL_LAST_50).takeIf { it.size >= 2 }
                 ?.let { (it[0] and 0xFF shl 8) or (it[1] and 0xFF) }?.takeIf { it != 0xFFFF }?.let { it / 10.0 },
-            tyreRaw = bus.getItemValues(READONLY, ITEM_TYRE_PRESSURE).toList().takeIf { raw -> raw.any { it != 0 } },
+            tyreKpa = tyreKpa(bus.getItemValues(READONLY, ITEM_TYRE_PRESSURE)),
             tyreAlerts = int(READONLY, ITEM_TYRE_WARNING)?.takeIf { it in 0..15 }?.let { bits -> List(4) { bits shr it and 1 == 1 } },
         )
     }
