@@ -155,7 +155,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.redeploy.outputs.page_url }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -184,8 +184,25 @@ jobs:
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
+          # One name per attempt: a re-run keeps the earlier upload, and the deploy refuses two of the same name.
+          name: github-pages-${{ github.run_attempt }}
           path: _site
 
+      # GitHub may not list the upload yet, and the deploy gives up at once: wait, then try once more.
       - name: Deploy to GitHub Pages
         id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: Wait before the second try
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - name: Deploy to GitHub Pages, second try
+        id: redeploy
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
