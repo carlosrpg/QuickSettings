@@ -19,7 +19,9 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import com.carlosrpg.cherry.quicksettings.trip.GeoPoint
 import com.carlosrpg.cherry.quicksettings.trip.Trip
+import com.carlosrpg.cherry.quicksettings.trip.TripBAnchor
 import com.carlosrpg.cherry.quicksettings.trip.TripSettings
+import com.carlosrpg.cherry.quicksettings.trip.withTripB
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -58,6 +60,12 @@ class PhoneApiTest {
         override fun trips() = phoneTripsJson(
             listOf(Trip(1, 1, 2, 60.0, 3_600_000, 110, 6.0, 9.15, socStart = 80, socEnd = 60, path = listOf(GeoPoint(1.0, 2.0), GeoPoint(1.1, 2.1)))),
             TripSettings(), "BRL",
+        )
+        override fun tripsCsv() = phoneTripsCsv(
+            listOf(
+                Trip(1_000, 1_000, 61_000, 10.0, 60_000, null, null, 1.6, energyEstimated = false).withTripB(TripBAnchor(1_000, 9.9, 15.0)),
+                Trip(500, 500, 600, 10.0, 60_000, null, null, 1.6, sample = true),
+            ),
         )
     }
     private var remoteAssist = false
@@ -135,6 +143,23 @@ class PhoneApiTest {
         assertThat(trip.getInt("batteryUsedPct")).isEqualTo(50) // 9.15 of 18.3 kWh
         assertThat(trip.getJSONArray("path").length()).isEqualTo(2)
         assertThat(doc.getString("currency")).isEqualTo("BRL")
+    }
+
+    @Test
+    fun `a paired phone reads every trip as a table, the app's figure beside Trip B's`() {
+        assertThat(call("/api/trips.csv").status).isEqualTo(401)
+        val lines = call("/api/trips.csv", token = pairedToken()).body.trim().lines().map { it.split(',') }
+        assertThat(lines).hasSize(2) // the made-up trip is left out
+        val row = lines[0].zip(lines[1]).toMap()
+        assertThat(lines[1]).hasSize(lines[0].size)
+        assertThat(row["start"]).isEqualTo("1970-01-01T00:00:01Z")
+        assertThat(row["appKwhPer100"]).isEqualTo("16.00")
+        assertThat(row["tripBKwhPer100"]).isEqualTo("15.00")
+        assertThat(row["tripBKm"]).isEqualTo("9.90")
+        assertThat(row["energyBy"]).isEqualTo("tripB")
+        assertThat(row["tripBNote"]).isEqualTo("used")
+        assertThat(row["energyErrorKwh"]!!.toDouble()).isGreaterThan(0.0)
+        assertThat(row["plugged"]).isEqualTo("false")
     }
 
     @Test

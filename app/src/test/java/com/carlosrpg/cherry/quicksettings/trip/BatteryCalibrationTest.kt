@@ -27,7 +27,7 @@ class BatteryCalibrationTest {
         val c = BatteryCalibration()
         assertThat(c.drive(0, 50)).isNull() // the block starts on the first step of the odometer, km 1
         val first = c.drive(51, 51)!!
-        assertThat(first.pct).isEqualTo(43)
+        assertThat(first.pct).isWithin(1e-9).of(43.0)
         assertThat(first.measured).isWithin(0.01).of(16.86) // 14.5 kWh/100 km × 50 km = 7.25 kWh for 43 %
         assertThat(first.kwh).isNull() // one block alone changes nothing
 
@@ -58,7 +58,7 @@ class BatteryCalibrationTest {
     fun `given the engine running or km that went unread, when the block would end, then it started over instead`() {
         val engine = BatteryCalibration()
         assertThat(engine.drive(0, 70, engineAt = 20)).isNull()
-        assertThat(engine.drive(71, 71)!!.pct).isEqualTo(43) // from km 21
+        assertThat(engine.drive(71, 71)!!.pct).isWithin(1e-9).of(43.0) // from km 21
 
         val gap = BatteryCalibration()
         assertThat(gap.drive(0, 75, skip = 21..24)).isNull() // the odometer jumped 5 km at km 25
@@ -74,7 +74,7 @@ class BatteryCalibrationTest {
         c.onReading(at(30, 80, t = later), ignitionOn = true, engineRan = false, currentKwh = 18.3)
         var block: BatteryCalibration.Block? = null
         for (km in 31..51) c.onReading(at(km, 80 - (km - 30), t = later + (km - 30) * minute), ignitionOn = true, engineRan = false, currentKwh = 18.3)?.let { block = it }
-        assertThat(block!!.pct).isEqualTo(50) // 29 % before the charge and 21 % after
+        assertThat(block!!.pct).isWithin(1e-9).of(50.0) // 29 % before the charge and 21 % after
     }
 
     @Test
@@ -87,7 +87,45 @@ class BatteryCalibrationTest {
         for (soc in listOf(62, 63)) c.onReading(at(30, soc, t = t + 15_000.also { t += it }), ignitionOn = false, engineRan = false, currentKwh = 18.3)
         var block: BatteryCalibration.Block? = null
         for (km in 31..51) c.onReading(at(km, 63 - (km - 30), t = t + (km - 30) * minute), ignitionOn = true, engineRan = false, currentKwh = 18.3)?.let { block = it }
-        assertThat(block!!.pct).isEqualTo(50) // 29 % before and 21 % after, the plug's 3 % and the flicker left out
+        assertThat(block!!.pct).isWithin(1e-9).of(50.0) // 29 % before and 21 % after, the plug's 3 % and the flicker left out
+    }
+
+    @Test
+    fun `given the air conditioning running the charge down at a stop, when the block ends, then only the driving counts, in hundredths`() {
+        val c = BatteryCalibration()
+        fun poll(km: Int, hundredths: Int, t: Long, moving: Boolean) = c.onReading(
+            at(km, hundredths / 100, t = t).copy(probes = mapOf(Probe.DISPLAY_SOC to intArrayOf(hundredths shr 8, hundredths and 255))),
+            ignitionOn = true, engineRan = false, currentKwh = 18.3, moving = moving,
+        )
+        for (km in 0..30) poll(km, 9_000 - km * 86, km * minute, moving = true)
+        for (i in 1..20) poll(30, 9_000 - 30 * 86 - i * 30, (30 + i) * minute, moving = false) // 6 % standing
+        var block: BatteryCalibration.Block? = null
+        for (km in 31..51) poll(km, 8_400 - km * 86, (20 + km) * minute, moving = true)?.let { block = it }
+        assertThat(block!!.pct).isWithin(1e-9).of(43.0)
+    }
+
+    @Test
+    fun `given braking's last bit showing just after a stop, when the block ends, then it is the driving's though the flow says plugged`() {
+        val c = BatteryCalibration()
+        fun poll(km: Int, hundredths: Int, t: Long, moving: Boolean) = c.onReading(
+            at(km, hundredths / 100, flow = if (moving) EnergyFlow.ELECTRIC else EnergyFlow.PLUG_CONNECTED, t = t).copy(probes = mapOf(Probe.DISPLAY_SOC to intArrayOf(hundredths shr 8, hundredths and 255))),
+            ignitionOn = true, engineRan = false, currentKwh = 18.3, moving = moving,
+        )
+        for (km in 0..30) poll(km, 9_000 - km * 86, km * minute, moving = true)
+        poll(30, 9_000 - 30 * 86 + 20, 30 * minute + 4_000, moving = false)
+        var block: BatteryCalibration.Block? = null
+        for (km in 31..51) poll(km, 9_020 - km * 86, km * minute, moving = true)?.let { block = it }
+        assertThat(block!!.pct).isWithin(1e-9).of(42.8)
+    }
+
+    @Test
+    fun `given what an older version learnt, when read back, then it starts over and says so by its error`() {
+        val old = JSONObject("""{"startOdo":1000,"pct":20,"pending":14.1,"samples":3}""")
+        val c = BatteryCalibration.fromJson(old)
+        assertThat(c.samples).isEqualTo(0)
+        assertThat(c.startOdoKm).isNull()
+        assertThat(c.error).isEqualTo(BatteryCalibration.UNLEARNT_ERROR)
+        assertThat(BatteryCalibration(samples = 1).error).isLessThan(c.error)
     }
 
     @Test
@@ -103,5 +141,18 @@ class BatteryCalibrationTest {
         val far = BatteryCalibration().apply { drive(0, 50, avg = 30.0) }.drive(51, 51, avg = 30.0)!!
         assertThat(far.measured).isNull() // 30 × 50 / 43 = 34.9 kWh
         assertThat(BatteryCalibration().apply { drive(0, 50, avg = null) }.drive(51, 51, avg = null)!!.measured).isNull()
+    }
+
+    @Test
+    fun `Trip B's electric trips add up to a capacity, a wild one is dropped, and later ones are averaged in`() {
+        val c = BatteryCalibration()
+        assertThat(c.onTripB(1.7, 10.0, 18.3)).isNull()
+        assertThat(BatteryCalibration.fromJson(JSONObject(c.toJson().toString())).tripBPct).isWithin(1e-9).of(10.0)
+        // A trip that moved no whole percent still counts: leaving it out would lean the capacity one way.
+        assertThat(c.onTripB(0.1, 0.0, 18.3)).isNull()
+        assertThat(c.onTripB(3.3, 20.0, 18.3)).isWithin(1e-9).of(17.0) // 5.1 kWh over 30 %
+        assertThat(c.onTripB(5.7, 30.0, 17.0)).isWithin(1e-9).of(18.0) // 19.0, half way
+        assertThat(c.onTripB(12.0, 30.0, 18.0)).isNull()
+        assertThat(c.tripBPct).isEqualTo(0.0)
     }
 }

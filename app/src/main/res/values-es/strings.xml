@@ -486,6 +486,8 @@
     <string name="trip_regen_back">frenado +%1$s</string>
     <string name="trip_check_energy">Usado: %1$s por porcentajes enteros, %2$s por el medidor fino</string>
     <string name="trip_check_braking">Frenado: %1$s por la velocidad, %2$s por el auto</string>
+    <string name="trip_check_ways">Energía: %1$s por la carga, %2$s por el Trip B</string>
+    <string name="trip_check_fuel">km/L: %1$s, con el combustible a cargo de %2$s</string>
     <string name="trip_engine_back">motor +%1$s</string>
     <string name="trip_legend_engine">Motor</string>
     <string name="trip_engine_charged">Cargó la batería +%1$s</string>
@@ -508,6 +510,7 @@
     </plurals>
     <string name="trips_keep_forever">Siempre</string>
     <string name="trips_use_trip_b">Usar Trip B del coche (se borra en cada viaje)</string>
+    <string name="trips_use_trip_b_note">El viaje muestra lo más fiable, el Trip B o la carga de la batería. Borrar el Trip B puede borrar también los totales de combustible y de recarga del coche.</string>
     <string name="trip_pin">Fijar</string>
     <string name="trip_unpin">Desfijar</string>
     <string name="trips_fuel_price">Precio del combustible por litro</string>

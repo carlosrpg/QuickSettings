@@ -45,6 +45,8 @@ class RelayCopy(
             if (sent[STATE] != stamp && keep(STATE, JSON, state.put("asOfMs", clock()).toString().toByteArray())) sent[STATE] = stamp
             val trips = backend.trips().toString()
             if (sent[TRIPS] != trips && keep(TRIPS, JSON, trips.toByteArray())) sent[TRIPS] = trips
+            val csv = backend.tripsCsv()
+            if (sent[TRIPS_CSV] != csv && keep(TRIPS_CSV, PhoneApi.CSV, csv.toByteArray())) sent[TRIPS_CSV] = csv
         }
         // Last, so a relay that lets the phones in has the rest. An empty list makes it drop its copy.
         if (sent[PHONES] != phones && send(JSONObject().put("phones", JSONArray(phones)))) sent[PHONES] = phones
@@ -60,6 +62,7 @@ class RelayCopy(
         const val PHONES = "phones"
         const val STATE = "/api/state"
         const val TRIPS = "/api/trips"
+        const val TRIPS_CSV = "/api/trips.csv"
         const val JSON = "application/json; charset=utf-8"
     }
 }

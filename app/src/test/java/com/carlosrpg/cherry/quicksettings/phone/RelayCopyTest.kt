@@ -47,12 +47,12 @@ class RelayCopyTest {
         assertThat(sync()).isEmpty()
 
         val token = pair()
-        assertThat(sync()).containsExactly("/", "/api/state", "/api/trips", "phones").inOrder()
+        assertThat(sync()).containsExactly("/", "/api/state", "/api/trips", "/api/trips.csv", "phones").inOrder()
         assertThat(out[0].getBoolean("open")).isTrue()
         assertThat(out[1].getBoolean("open")).isFalse()
         assertThat(body(out[1]).getLong("asOfMs")).isEqualTo(1000)
         assertThat(body(out[1]).getJSONObject("permissions").getBoolean("assist")).isFalse()
-        assertThat(out[3].getJSONArray("phones").getString(0)).isEqualTo(PhoneRegistry.hash(token))
+        assertThat(out[4].getJSONArray("phones").getString(0)).isEqualTo(PhoneRegistry.hash(token))
 
         // Nothing changed (the position's clock time doesn't count), then only the state did.
         assertThat(sync()).isEmpty()
@@ -61,13 +61,13 @@ class RelayCopyTest {
         assertThat(sync()).containsExactly("/api/state")
         assertThat(body(out.single()).getJSONObject("trip").getInt("id")).isEqualTo(5)
 
-        assertThat(sync(session = 2)).containsExactly("/", "/api/state", "/api/trips", "phones").inOrder()
+        assertThat(sync(session = 2)).containsExactly("/", "/api/state", "/api/trips", "/api/trips.csv", "phones").inOrder()
 
         // The last phone removed: the copy goes, and comes back whole with the next phone.
         registry.remove(registry.phones.value.single().id)
         assertThat(sync(session = 2)).containsExactly("phones")
         pair()
-        assertThat(sync(session = 2)).containsExactly("/", "/api/state", "/api/trips", "phones").inOrder()
+        assertThat(sync(session = 2)).containsExactly("/", "/api/state", "/api/trips", "/api/trips.csv", "phones").inOrder()
     }
 
     @Test
@@ -79,7 +79,7 @@ class RelayCopyTest {
         copy.sync(1)
         up = true
         copy.sync(1)
-        assertThat(out).containsExactly("/", "/api/state", "/api/trips", "phones").inOrder()
+        assertThat(out).containsExactly("/", "/api/state", "/api/trips", "/api/trips.csv", "phones").inOrder()
     }
 
     /**

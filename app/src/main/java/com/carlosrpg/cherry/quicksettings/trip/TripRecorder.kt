@@ -73,6 +73,8 @@ class TripRecorder(
     private var tripBClearStartMs: Long? = null
     private var tripBClearFromKm: Double? = null
     private var tripBClearSentMs: Long = 0L
+    /** The trip Trip B is still to be cleared for: the car may not have its counters up yet when the trip opens. */
+    private var tripBToClear: Long? = null
     private val places = PlaceLookup(context)
     private var lastPersistMs = 0L
     /** When every item of the car's was last read for the trip being driven ([TripTracker.onSweep]). */
@@ -92,7 +94,8 @@ class TripRecorder(
                 tracker.calibration = store.loadCalibration()
                 val open = tracker.open
                 tripBAnchor = if (store.settings.value.useTripB && open != null) {
-                    store.loadTripBAnchor()?.takeIf { it.startMs == open.startMs }
+                    // Not one an older version kept: it doesn't say what the engine had charged by then.
+                    store.loadTripBAnchor()?.takeIf { it.startMs == open.startMs && open.charge.complete }
                 } else null
                 if (tripBAnchor == null) store.saveTripBAnchor(null)
             }
@@ -127,11 +130,12 @@ class TripRecorder(
         }
         val (finished, live) = lock.withLock {
             tracker.settings = settings
-            tracker.electricAverage = electricAverage(store.trips.value)
+            tracker.electricAverage = electricAverage(store.trips.value, settings.batteryKwh)
             val before = tracker.open
             val parkedBefore = before?.parkedSinceMs
             val nowMs = reading?.timeMs ?: System.currentTimeMillis()
             if (!settings.useTripB) {
+                tripBToClear = null
                 if (tripBAnchor != null || tripBClearStartMs != null) {
                     tripBAnchor = null
                     tripBClearStartMs = null
@@ -144,12 +148,12 @@ class TripRecorder(
                     val pending = tripBClearStartMs!!
                     val km = reading.tripBKm
                     if (confirmTripBClear(km, tripBClearFromKm)) {
-                        val anchor = TripBAnchor(pending, km!!, saneTripBAverage(reading.tripBKwhPer100))
+                        val anchor = TripBAnchor(pending, km!!, null) // the average may still be the one before the clear: the next readings bring it
                         tripBAnchor = anchor
                         tripBClearStartMs = null
                         tripBClearFromKm = null
                         store.saveTripBAnchor(anchor)
-                        store.log("tripB: cleared for trip $pending, km ${one(anchor.lastKm)} avg ${one(anchor.lastKwhPer100)}")
+                        store.log("tripB: cleared for trip $pending, now ${totals(reading)}")
                     } else if (nowMs - tripBClearSentMs > TRIPB_CLEAR_TIMEOUT_MS) {
                         tripBClearStartMs = null
                         tripBClearFromKm = null
@@ -158,7 +162,7 @@ class TripRecorder(
                 } else {
                     val anchor = tripBAnchor
                     if (anchor != null && before != null && anchor.startMs == before.startMs) {
-                        when (val change = observeTripB(anchor, nowMs, reading.tripBKm, reading.tripBKwhPer100)) {
+                        when (val change = observeTripB(anchor, nowMs, reading.tripBKm, reading.tripBKwhPer100, before.engineNow == true, reading.tripBFuelPer100)) {
                             is TripBChange.Updated -> tripBAnchor = change.anchor
                             is TripBChange.Reset -> {
                                 tripBAnchor = change.anchor
@@ -182,8 +186,10 @@ class TripRecorder(
                         "kWh used ${n(done.energyKwh)} (car's 50 km average × km ${n(before?.energyKwhSoFar)}), delivered ${n(done.batteryOutKwh)}, " +
                         "braking ${n(done.regenKwh)} (${n(before?.socRegenPct)} % seen as rises), engine ${n(done.engineChargeKwh)}",
                 )
+                val km = done.fuelKmEstimate()
+                store.log("  energy ${n(done.energyKwh)} ±${n(done.energyErrorKwh)} by ${if (done.energyByTripB) BY_TRIP_B else done.energyByCharge()?.by}, standing ${n(done.standingKwh)}, engine net ${n(done.engineNetKwh)}; fuel ${n(done.fuelL)} L for ${n(km.value)} ±${n(km.error)} km by ${km.by}")
                 done.checks?.let { c ->
-                    store.log("  used by ${c.energyBy}: whole ${n(c.wholeKwh)}, fine ${n(c.fineKwh)} (${c.fine}); braking by ${c.regenBy}: speed ${n(c.speedRegenKwh)}, car ${n(c.carRegenKwh)} (${c.recovery})")
+                    store.log("  used by ${c.energyBy}: whole ${n(c.wholeKwh)}, fine ${n(c.fineKwh)} (${c.fine}); braking by ${c.regenBy}: speed ${n(c.speedRegenKwh)}, car ${n(c.carRegenKwh)} (${c.recovery}); engine by car ${n(c.carEngineKwh)}")
                     c.changed?.let { store.log("  items that moved: $it") }
                 }
             }
@@ -192,18 +198,23 @@ class TripRecorder(
             if (settings.useTripB && now != null && now !== before) {
                 tripBAnchor = null
                 store.saveTripBAnchor(null)
-                val baseline = reading?.tripBKm?.takeIf { it.isFinite() }
+                tripBClearStartMs = null
+                tripBClearFromKm = null
+                tripBToClear = now.startMs
+            }
+            if (now != null && reading != null && tripBToClear == now.startMs) {
+                val baseline = reading.tripBKm?.takeIf { it.isFinite() }
                 if (baseline != null) {
+                    tripBToClear = null
                     tripBClearStartMs = now.startMs
                     tripBClearFromKm = baseline
                     tripBClearSentMs = reading.timeMs
                     store.saveOpen(now)
                     lastPersistMs = System.currentTimeMillis()
                     clearFor = now.startMs
-                    store.log("tripB: clearing for trip ${now.startMs} (was km ${one(baseline)})")
-                } else {
-                    tripBClearStartMs = null
-                    tripBClearFromKm = null
+                    store.log("tripB: clearing for trip ${now.startMs} (was ${totals(reading)})") // the car may clear its fuel and plug totals with it: what they were stays here
+                } else if (now.distanceKm > TRIPB_LATE_KM) {
+                    tripBToClear = null
                     store.log("tripB: not cleared for trip ${now.startMs} (Trip B unavailable)")
                 }
             } else if (settings.useTripB && now == null) {
@@ -225,7 +236,7 @@ class TripRecorder(
                     block.measured != null -> "%.1f kWh, waiting for the next block to agree".format(Locale.ROOT, block.measured)
                     else -> "not used"
                 }
-                store.log("capacity check: ${BatteryCalibration.BLOCK_KM} km on the battery took ${block.pct} %, car's average ${block.average ?: "-"} kWh/100km: $outcome")
+                store.log("capacity check: ${BatteryCalibration.BLOCK_KM} km on the battery took ${one(block.pct)} %, car's average ${block.average ?: "-"} kWh/100km: $outcome")
                 block.kwh?.let { kwh -> store.updateSettings { it.copy(batteryKwh = kwh) } }
                 // At once, with the setting: a restart before the next save must not count this block again.
                 store.saveCalibration(tracker.calibration)
@@ -400,24 +411,47 @@ class TripRecorder(
         }
     }
 
-    /** Uses this trip's cleared Trip B average when available; logs why not otherwise. */
+    /** Weighs this trip's cleared Trip B average against the charge ([withTripB]); logs why it was not the one used. */
     private fun calibrateTrip(done: Trip): Trip {
         val adjusted = done.withTripB(tripBAnchor)
-        if (adjusted === done) {
-            val why = when {
+        if (!adjusted.energyByTripB) {
+            val why = adjusted.tripBNote ?: when {
                 tripBClearStartMs == done.startMs -> "waiting for the clear"
-                tripBAnchor == null -> "no Trip B anchor"
-                tripBAnchor?.startMs != done.startMs -> "Trip B is not for this trip"
-                else -> "no Trip B average"
+                tripBAnchor == null -> "not cleared for this trip"
+                else -> "reset during the trip"
             }
-            store.log("tripB: not used ($why)")
-            return done
+            store.log("tripB: not used ($why); km ${one(adjusted.tripBKm)} of ${one(done.distanceKm)}, avg ${one(adjusted.tripBKwhPer100)}")
+            learnCapacity(adjusted)
+            return adjusted.copy(tripBNote = why)
         }
         store.log(
             "tripB: used ${one(tripBAnchor?.lastKwhPer100)} kWh/100km over ${one(done.distanceKm)} km; " +
                 "energy ${one(done.energyKwh)} -> ${one(adjusted.energyKwh)} kWh",
         )
+        learnCapacity(adjusted)
         return adjusted
+    }
+
+    /** A trip on the battery alone that Trip B counted corrects the capacity every other figure is worked out with ([capacityLesson]). */
+    private fun learnCapacity(trip: Trip) {
+        val (kwh, pct) = trip.capacityLesson() ?: return
+        val was = tracker.settings.batteryKwh
+        val learnt = tracker.calibration.onTripB(kwh, pct, was)
+        store.saveCalibration(tracker.calibration)
+        if (learnt == null || learnt == was) return
+        store.updateSettings { it.copy(batteryKwh = learnt) }
+        store.log("tripB: battery $was -> $learnt kWh")
+    }
+
+    /** The capacity set by hand: what had been learnt, and how sure it was, no longer stands. */
+    fun setCapacity(kwh: Double) {
+        store.updateSettings { it.copy(batteryKwh = kwh) }
+        scope.launch {
+            lock.withLock {
+                tracker.calibration = BatteryCalibration()
+                store.saveCalibration(tracker.calibration)
+            }
+        }
     }
 
     companion object {
@@ -430,7 +464,13 @@ class TripRecorder(
         private const val GEOCODE_RETRY_MS = 60_000L
         private const val SWEEP_MS = 5 * 60_000L
         private const val TRIPB_CLEAR_TIMEOUT_MS = 20_000L
+        /** Past this Trip B would miss too much of the trip to be worth clearing. */
+        private const val TRIPB_LATE_KM = 1.0
     }
 }
+
+/** The car's counters since its last clear, raw, as the energy page's "after the reset" shows them. */
+private fun totals(r: TripReading) =
+    "km ${one(r.tripBKm)} avg ${one(r.tripBKwhPer100)} " + listOf(Probe.FUEL_USED, Probe.PLUG_ENERGY, Probe.FUEL_AVERAGE).joinToString(" ") { "${it.name}=${r.probes[it]?.joinToString(".") ?: "-"}" }
 
 private fun one(v: Double?) = v?.let { "%.1f".format(Locale.ROOT, it) } ?: "-"

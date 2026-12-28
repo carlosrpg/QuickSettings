@@ -142,8 +142,13 @@ fun phoneTripJson(t: Trip, settings: TripSettings, withRows: Boolean = false): J
         .put("distanceKm", t.distanceKm).put("drivingMs", t.drivingMs)
         .opt("avgSpeedKmh", t.avgSpeedKmh).opt("maxSpeedKmh", t.maxSpeedKmh)
         .opt("energyKwh", t.energyKwh).put("energyEstimated", t.energyEstimated).opt("kwhPer100", t.energyPer100)
+        .put("energyByTripB", t.energyByTripB).opt("appKwh", t.appEnergyKwh)
+        .opt("tripBKm", t.tripBKm).opt("tripBKwhPer100", t.tripBKwhPer100).opt("tripBNote", t.tripBNote)
+        .opt("engineNetKwh", t.engineNetKwh).opt("tripBEngineNetKwh", t.tripBEngineNetKwh)
         .opt("batteryOutKwh", t.batteryOutKwh).opt("regenKwh", t.regenKwh).opt("engineChargeKwh", t.engineChargeKwh)
         .opt("fuelL", t.fuelL).opt("kmPerL", t.kmPerL)
+        .put("energyBy", energyBy(t)).opt("energyErrorKwh", t.energyErrorKwh).opt("standingKwh", t.standingKwh).put("plugged", t.plugged)
+        .opt("kmPerLError", t.kmPerLEstimate?.error).opt("kmPerLErrorPct", t.kmPerLErrorPct).opt("fuelKm", t.kmPerLEstimate?.let { t.fuelKm }).opt("fuelKmBy", t.kmPerLEstimate?.by)
         .opt("batteryUsedPct", t.batteryUsedPct(settings)).opt("tankUsedPct", t.tankUsedPct(settings))
         .opt("socStart", t.socStart).opt("socEnd", t.socEnd)
         .opt("electricKm", t.electricKm).opt("engineKm", t.engineKm)
@@ -154,6 +159,32 @@ fun phoneTripJson(t: Trip, settings: TripSettings, withRows: Boolean = false): J
         .put("path", JSONArray().apply { t.path.forEach { put(JSONArray().put(it.lat).put(it.lon)) } })
 }
 
+private fun energyBy(t: Trip) = if (t.energyByTripB) "tripB" else if (t.energyEstimated) "estimate" else "battery"
+
+/**
+ * The `/api/trips.csv` document: every recorded trip kept on the car, newest first, one line each, for a spreadsheet
+ * or a script. The app's own electric figure and Trip B's stand side by side, both over the whole distance. No places.
+ */
+fun phoneTripsCsv(trips: List<Trip>): String = buildString {
+    append("id,start,end,distanceKm,drivingMin,avgSpeedKmh,maxSpeedKmh,electricKm,engineKm,socStart,socEnd,energyKwh,energyBy,")
+    append("appKwh,appKwhPer100,tripBKm,tripBKwh,tripBKwhPer100,tripBNote,batteryOutKwh,regenKwh,engineChargeKwh,engineNetKwh,tripBEngineNetKwh,fuelL,kmPerL,")
+    append("energyErrorKwh,kmPerLError,fuelKm,fuelKmBy,standingKwh,plugged\n")
+    fun n(v: Double?) = v?.let { "%.2f".format(java.util.Locale.ROOT, it) }
+    trips.filter { !it.sample }.take(MAX_CSV_TRIPS).forEach { t ->
+        val appRate = t.appEnergyKwh?.takeIf { t.distanceKm >= Trip.MIN_RATE_KM }?.let { it / t.distanceKm * 100 }
+        listOf(
+            t.id, java.time.Instant.ofEpochMilli(t.startMs), java.time.Instant.ofEpochMilli(t.endMs),
+            n(t.distanceKm), n(t.drivingMs / 60_000.0), t.avgSpeedKmh, t.maxSpeedKmh, n(t.electricKm), n(t.engineKm), t.socStart, t.socEnd,
+            n(t.energyKwh), energyBy(t),
+            n(t.appEnergyKwh), n(appRate), n(t.tripBKm), n(t.tripBKwh), n(t.tripBKwhPer100), t.tripBNote,
+            n(t.batteryOutKwh), n(t.regenKwh), n(t.engineChargeKwh), n(t.engineNetKwh), n(t.tripBEngineNetKwh), n(t.fuelL), n(t.kmPerL),
+            n(t.energyErrorKwh), n(t.kmPerLEstimate?.error), n(t.kmPerLEstimate?.let { t.fuelKm }), t.kmPerLEstimate?.by, n(t.standingKwh), t.plugged,
+        ).joinTo(this, ",", postfix = "\n") { it?.toString().orEmpty() }
+    }
+}
+
+/** At some 200 bytes a line this stays under the 384 KB the relay keeps of one answer. */
+const val MAX_CSV_TRIPS = 1000
 const val MAX_PHONE_TRIPS = 50
 /** The newest trips carry the raw rows of their checks too; the rest only the figures. */
 const val PHONE_TRIPS_WITH_ROWS = 10

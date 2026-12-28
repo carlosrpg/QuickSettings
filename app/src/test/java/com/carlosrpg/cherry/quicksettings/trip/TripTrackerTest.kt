@@ -171,6 +171,47 @@ class TripTrackerTest {
     }
 
     @Test
+    fun `given a new cycle's first reading still showing the last one's km, when the trip goes on, then they are not counted again`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        t.drive(0, 10, 0.0, 10.0)
+        t.onReading(off(11 * min))
+        t.onReading(on(60 * min, runKm = 10.0))
+        t.drive(61, 65, 0.0, 3.0)
+        assertThat(t.endNow()!!.distanceKm).isWithin(1e-6).of(3.0)
+    }
+
+    @Test
+    fun `given the fuel counter misread once, when it is back, then no fuel is made up`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 0))
+        for ((i, fuel) in listOf(120.0, 120.1, 6_553.5, 120.2, 120.3).withIndex()) t.onReading(on(i * 2_000L, runKm = i * 1.0, fuel = fuel))
+        assertThat(t.open!!.fuelL).isWithin(1e-6).of(0.3)
+        // The same just after the counter was cleared, when the fall back is a small one too.
+        val low = TripTracker(TripSettings(endAfterMinutes = 0))
+        for ((i, fuel) in listOf(3.0, 3.1, 6_553.5, 3.2, 3.3).withIndex()) low.onReading(on(i * 2_000L, runKm = i * 1.0, fuel = fuel))
+        assertThat(low.open!!.fuelL).isWithin(1e-6).of(0.3)
+        // A counter that really starts again keeps counting.
+        for ((i, fuel) in listOf(0.0, 0.1, 0.2).withIndex()) low.onReading(on((5 + i) * 2_000L, runKm = 5.0 + i, fuel = fuel))
+        assertThat(low.open!!.fuelL).isWithin(1e-6).of(0.5)
+    }
+
+    @Test
+    fun `given a charge from a plug while the head unit was off, when the same trip goes on, then it is not braking's`() {
+        val t = TripTracker(TripSettings(endAfterMinutes = 60, batteryKwh = 20.0))
+        fun fine(at: Long, hundredths: Int, km: Double, on: Boolean = true) = t.onReading(
+            TripReading(at, ignitionOn = on, speedKmh = if (on) 50 else 0, runKm = km, soc = hundredths / 100, flow = EnergyFlow.ELECTRIC, probes = mapOf(Probe.DISPLAY_SOC to intArrayOf(hundredths shr 8, hundredths and 255))),
+        )
+        for (i in 0..100) fine(i * 2_000L, 9_050 - i, i * 0.03) // 1 % used
+        for (i in 0..100) fine(30 * min + i * 2_000L, 9_650 - i, 3.0 + i * 0.03) // nobody was reading meanwhile: 7 % more, then 1 % used
+        val trip = t.endNow()!!
+        assertThat(trip.plugged).isTrue()
+        assertThat(trip.fineCharge).isTrue()
+        assertThat(trip.energyKwh!!).isWithin(1e-9).of(0.4)
+        assertThat(trip.regenKwh!!).isWithin(1e-9).of(0.0)
+        assertThat(trip.checks!!.wholeKwh).isAtLeast(0.0) // by whole percents too
+        assertThat(Trip.fromJson(JSONObject(trip.toJson().toString()))).isEqualTo(trip)
+    }
+
+    @Test
     fun `given end at once, when the head unit was off for two minutes without seeing the ignition, then a new trip starts`() {
         val t = TripTracker(TripSettings(endAfterMinutes = 0))
         t.drive(0, 10, 0.0, 10.0)

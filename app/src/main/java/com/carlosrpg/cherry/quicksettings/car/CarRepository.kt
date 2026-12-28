@@ -97,6 +97,12 @@ private const val HVAC = VDEventCarInfo.MODULE_HVAC
 private const val ITEM_TRIPB_CLEAR = 86
 /** `ReadOnlyID.ID_AVERAGE_OIL_CONSUMPTION_RECENTLY_50KM`: tenths of L/100 km, two bytes, all ones when there is none. */
 private const val ITEM_FUEL_LAST_50 = 36
+/** `ReadOnlyID` 37: average fuel use since Trip B was cleared, tenths of L/100 km in two bytes, all ones when there is none. */
+private const val ITEM_FUEL_AFTER_CLEAR = 37
+/** `ReadOnlyID.ID_SPEED_GAUGE_DISPLAY`: the speed on the car's display, km/h in two bytes. */
+private const val ITEM_DISPLAY_SPEED = 119
+/** From here on the fuel counter is its "not available" mark, which the stock energy page draws as dashes. */
+private const val MAX_FUEL_COUNTER_L = 10_000.0
 /** `ReadOnlyID.ID_TIRE_PRESSURE`: named by the car, read by none of its apps. */
 private const val ITEM_TYRE_PRESSURE = 140
 /** `ReadOnlyID.ID_TIRE_PRESSURE_WARNING`: one bit per wheel, as the stock settings and launcher read it. */
@@ -496,19 +502,23 @@ class CarRepository(
         mutex.withLock {
             try {
                 fun int(module: Int, id: Int): Int? = bus.getItemValueOrNull(module, id)
+                fun twoBytes(id: Int): Int? = bus.getItemValues(READONLY, id).takeIf { it.size >= 2 }?.let { (it[0] and 0xFF shl 8) or (it[1] and 0xFF) }?.takeIf { it != 0xFFFF }
                 val power = int(READONLY, AssistIds.ITEM_POWER_MODE)
                 TripReading(
                     timeMs = timeMs,
                     ignitionOn = power?.let(AssistIds::ignitionOn),
                     powerModeRaw = power,
-                    speedKmh = int(READONLY, TelemetryIds.ITEM_CAR_SPEED),
+                    // The first reads 0 on the J7 while driving; the stock launcher goes by the other, which is not there at a stop.
+                    speedKmh = int(READONLY, TelemetryIds.ITEM_CAR_SPEED).let { if ((it ?: 0) > 0) it else twoBytes(ITEM_DISPLAY_SPEED) ?: it },
                     odometerKm = ReadOnlyCounters.odometerKm(bus),
                     runKm = ReadOnlyCounters.distanceAfterRunningKm(bus),
                     runKwhPer100 = ReadOnlyCounters.powerAfterRunning(bus),
                     tripBKm = if (tripB) ReadOnlyCounters.distanceAfterClearKm(bus) else null,
                     tripBKwhPer100 = if (tripB) ReadOnlyCounters.powerAfterClear(bus) else null,
-                    fuelUsedL = ReadOnlyCounters.fuelL(bus),
-                    soc = int(ENERGY, TelemetryIds.ITEM_BATTERY_SOC)?.takeIf { it in 0..100 },
+                    tripBFuelPer100 = if (tripB) twoBytes(ITEM_FUEL_AFTER_CLEAR)?.let { it / 10.0 } else null,
+                    fuelUsedL = ReadOnlyCounters.fuelL(bus)?.takeIf { it < MAX_FUEL_COUNTER_L },
+                    // 0 is what the service answers before the car has sent the item; the gauge itself stops well above it.
+                    soc = int(ENERGY, TelemetryIds.ITEM_BATTERY_SOC)?.takeIf { it in 1..100 },
                     fuelPct = RangeCodec.fuelPercent(
                         bus.getItemValues(READONLY, TelemetryIds.ITEM_FUEL_PERCENT),
                         int(READONLY, TelemetryIds.ITEM_FUEL_PERCENT),

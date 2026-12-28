@@ -153,7 +153,13 @@
           <a class="btn primary" href="../latest/QSCompanion.apk" download>Baixar o QS Companion para Android</a>
           <a class="btn" href="https://github.com/carlosrpg/QuickSettings/releases/latest">Todas as versões</a>
         </div>
-        <p class="note">Android 8 ou mais novo. Quando o Android pedir, permita que o navegador instale apps. O app encontra o carro no Wi-Fi sozinho e mostra se está conectado. Acessar o carro pela internet exige um relay seu, embutido nos seus próprios APKs (veja o <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>); com ele, Adicionar celular oferece um QR code de Internet para um navegador ou iPhone parear no endereço que funciona longe do carro, e Configurações → Celulares mostra esse endereço. Por ele, a assistência ao motorista fica só para leitura, a menos que o carro permita. A página mostra os mesmos cartões da gaveta aberta, incluindo o gráfico de consumo quando ele está ligado.</p>
+        <form id="mycar" class="mycar">
+          <label for="car">Abrir meu carro de qualquer lugar</label>
+          <div><input id="car" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Código ou link do carro"><button class="btn">Abrir meu carro</button></div>
+          <p class="err" role="alert" hidden>Isso não é um código ou link de carro.</p>
+          <p class="note">O código é a parte depois de /c/ no endereço em Configurações → Celulares, no carro. Este navegador lembra dele; nada é enviado a este site. Um celular ou computador novo é pareado uma vez naquela página, de qualquer lugar: toque em Adicionar celular no carro para ver o código de seis dígitos e depois em Permitir.</p>
+        </form>
+        <p class="note">Android 8 ou mais novo. Quando o Android pedir, permita que o navegador instale apps. O app encontra o carro no Wi-Fi sozinho e mostra se está conectado. Longe do Wi-Fi, o carro é acessado por um relay (veja o <a href="https://github.com/carlosrpg/QuickSettings#phone-control">README</a>): Adicionar celular oferece um QR code de Internet para um navegador ou iPhone parear no endereço que funciona longe do carro, e Configurações → Celulares mostra esse endereço. Por ele, a assistência ao motorista fica só para leitura, a menos que o carro permita. A página mostra os mesmos cartões da gaveta aberta, incluindo o gráfico de consumo quando ele está ligado.</p>
       </div>
       <div class="phone">
         <img src="../img/phone-pt.webp" width="750" height="1624" loading="lazy" alt="QS Companion num celular: o card de mídia com controles e volumes, e o card de navegação">
@@ -223,5 +229,6 @@
 <script src="../topbar.js" defer></script>
 <script src="../carousel.js" defer></script>
 <script type="module" src="../setup.js"></script>
+<script type="module" src="../mycar.js"></script>
 </body>
 </html>

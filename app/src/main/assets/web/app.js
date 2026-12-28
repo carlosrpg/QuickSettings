@@ -507,7 +507,7 @@ function tripSlide(t, currency) {
       <div class="muted ellipsis">${esc(t.from || T.unknownPlace)} → ${esc(t.to || T.unknownPlace)}</div></div>
       <div class="dist"><b>${esc(km(t.distanceKm))}</b>${cost}</div></div>
     ${elecRow(t, est, elec)}
-    ${sourceRow("#F2B84B", num(t.kmPerL, 1), "km/L", t.fuelL == null ? null : `${num(t.fuelL, 2)} L`, share(t.tankUsedPct, "#F2B84B"), esc(fuel))}
+    ${sourceRow("#F2B84B", num(t.kmPerL, 1), t.kmPerLErrorPct ? `km/L ±${t.kmPerLErrorPct}%` : "km/L", t.fuelL == null ? null : `${num(t.fuelL, 2)} L`, share(t.tankUsedPct, "#F2B84B"), esc(fuel))}
     <div class="figs">${fig(T.duration, hm(t.endMs - t.startMs))}${fig(T.driving, hm(t.drivingMs))}${fig(T.avgSpeed, t.avgSpeedKmh == null ? "—" : `${t.avgSpeedKmh} km/h`)}${fig(T.topSpeed, t.maxSpeedKmh == null ? "—" : `${t.maxSpeedKmh} km/h`)}${t.socStart == null || t.socEnd == null ? "" : fig(T.battery, `${t.socStart}% → ${t.socEnd}%`)}</div>
   </article>`;
 }
