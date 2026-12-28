@@ -191,7 +191,10 @@ charge is off by less, as on a short trip or one with long stops, which the car'
 did not count this trip alone; `charge differs`: further from the charge than both may be off; `no average`; `too short`;
 `not cleared for this trip`; `waiting for the clear`; `reset during the trip`). When used, `energyByTripB` is true and `energyKwh`
 is Trip B's average over the trip's distance plus what standing still took; `appKwh` is always the app's own figure from the battery's
-charge. Trips on the battery alone also correct the capacity that figure uses, each time they add up to 30 % of charge.
+charge. Trips on the battery alone that stood still little also correct the capacity that figure uses, each time they add up to 30 % of charge.
+`kwhPer100` is over the whole distance when the note is `used` or `charge is surer`; otherwise it is what 100 km on the battery took, with what
+the engine charged counted as used.
+What the car's items were shown to hold is in [the findings](trip-research/FINDINGS.md).
 
 `energyErrorKwh` is how far off `energyKwh` may be (about one standard deviation) and `energyBy` where it comes from (`tripB`, `battery`,
 `estimate`). `kmPerL` is `fuelKm`, the km the fuel answers for, over the litres; `fuelKmBy` says how those km were had: `engine` (the

@@ -101,6 +101,37 @@ class TripBTest {
     }
 
     @Test
+    fun `given either way surer by a hair, when the trip shows its rate, then both mean the same`() {
+        val hybrid = Trip(1_000, 1_000, 61_000, 80.0, 60_000, null, 3.0, 0.3, energyEstimated = false, engineKm = 40.0, engineNetKwh = 6.0, fineCharge = true, engineSwitches = 6)
+        val byTripB = hybrid.copy(energyKwh = 0.9, capacityErr = 0.5).withTripB(TripBAnchor(1_000, 80.0, 1.1))
+        val byCharge = hybrid.copy(capacityErr = 0.03).withTripB(TripBAnchor(1_000, 80.0, 0.4))
+        assertThat(byTripB.energyByTripB).isTrue()
+        assertThat(byCharge.tripBNote).isEqualTo(Trip.TRIPB_COARSER)
+        assertThat(byTripB.energyPer100!!).isWithin(0.05).of(1.1)
+        assertThat(byCharge.energyPer100!!).isWithin(0.05).of(0.4)
+    }
+
+    @Test
+    fun `given much in and out of the battery, when Trip B counts the charging a little differently, then they still agree`() {
+        val hybrid = Trip(1_000, 1_000, 61_000, 22.5, 60_000, null, 1.8, 0.11, energyEstimated = false, engineKm = 12.5, engineNetKwh = 3.8, regenKwh = 0.9, engineChargeKwh = 3.8, fineCharge = true, capacityErr = 0.03)
+        assertThat(hybrid.withTripB(TripBAnchor(1_000, 22.5, 1.3)).tripBAgrees).isTrue()
+        assertThat(hybrid.withTripB(TripBAnchor(1_000, 22.5, 4.0)).tripBNote).isEqualTo("charge differs")
+    }
+
+    @Test
+    fun `given a trip on the battery alone, when it stood little and had no engine or plug, then it teaches the capacity`() {
+        val t = Trip(1_000, 1_000, 61_000, 20.0, 60_000, null, 0.0, 3.6, energyEstimated = false, engineKm = 0.0, engineSwitches = 0, fineCharge = true, standingKwh = 0.1, capacityKwh = 17.5, capacityErr = 0.12)
+        fun lesson(trip: Trip) = trip.withTripB(TripBAnchor(1_000, 20.0, 16.8)).capacityLesson()
+        assertThat(lesson(t)!!.first).isWithin(1e-9).of(3.36)
+        assertThat(lesson(t)!!.second).isWithin(1e-9).of(20.0)
+        assertThat(lesson(t.copy(standingKwh = 0.4))).isNull()
+        assertThat(lesson(t.copy(engineSwitches = 2))).isNull()
+        assertThat(lesson(t.copy(plugged = true))).isNull()
+        assertThat(lesson(t.copy(fuelL = 0.1))).isNull()
+        assertThat(t.capacityLesson()).isNull()
+    }
+
+    @Test
     fun `given the engine runs part of the way, when observed, then only what Trip B counted then is the engine's`() {
         var a = TripBAnchor(1_000, 0.0, null)
         fun feed(km: Double, avg: Double, engine: Boolean) { a = (observeTripB(a, 2_000, km, avg, engine) as TripBChange.Updated).anchor }

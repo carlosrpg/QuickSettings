@@ -105,6 +105,20 @@ class BatteryCalibrationTest {
     }
 
     @Test
+    fun `given braking's last bit showing just after a stop, when the block ends, then it is the driving's though the flow says plugged`() {
+        val c = BatteryCalibration()
+        fun poll(km: Int, hundredths: Int, t: Long, moving: Boolean) = c.onReading(
+            at(km, hundredths / 100, flow = if (moving) EnergyFlow.ELECTRIC else EnergyFlow.PLUG_CONNECTED, t = t).copy(probes = mapOf(Probe.DISPLAY_SOC to intArrayOf(hundredths shr 8, hundredths and 255))),
+            ignitionOn = true, engineRan = false, currentKwh = 18.3, moving = moving,
+        )
+        for (km in 0..30) poll(km, 9_000 - km * 86, km * minute, moving = true)
+        poll(30, 9_000 - 30 * 86 + 20, 30 * minute + 4_000, moving = false)
+        var block: BatteryCalibration.Block? = null
+        for (km in 31..51) poll(km, 9_020 - km * 86, km * minute, moving = true)?.let { block = it }
+        assertThat(block!!.pct).isWithin(1e-9).of(42.8)
+    }
+
+    @Test
     fun `given what an older version learnt, when read back, then it starts over and says so by its error`() {
         val old = JSONObject("""{"startOdo":1000,"pct":20,"pending":14.1,"samples":3}""")
         val c = BatteryCalibration.fromJson(old)

@@ -184,7 +184,14 @@ class TripTrackerTest {
     fun `given the fuel counter misread once, when it is back, then no fuel is made up`() {
         val t = TripTracker(TripSettings(endAfterMinutes = 0))
         for ((i, fuel) in listOf(120.0, 120.1, 6_553.5, 120.2, 120.3).withIndex()) t.onReading(on(i * 2_000L, runKm = i * 1.0, fuel = fuel))
-        assertThat(t.open!!.fuelL).isLessThan(1.0)
+        assertThat(t.open!!.fuelL).isWithin(1e-6).of(0.3)
+        // The same just after the counter was cleared, when the fall back is a small one too.
+        val low = TripTracker(TripSettings(endAfterMinutes = 0))
+        for ((i, fuel) in listOf(3.0, 3.1, 6_553.5, 3.2, 3.3).withIndex()) low.onReading(on(i * 2_000L, runKm = i * 1.0, fuel = fuel))
+        assertThat(low.open!!.fuelL).isWithin(1e-6).of(0.3)
+        // A counter that really starts again keeps counting.
+        for ((i, fuel) in listOf(0.0, 0.1, 0.2).withIndex()) low.onReading(on((5 + i) * 2_000L, runKm = 5.0 + i, fuel = fuel))
+        assertThat(low.open!!.fuelL).isWithin(1e-6).of(0.5)
     }
 
     @Test

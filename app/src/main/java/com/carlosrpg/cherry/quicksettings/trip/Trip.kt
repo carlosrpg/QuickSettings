@@ -117,9 +117,12 @@ data class Trip(
     /** Trip B's energy over its own distance (kWh). */
     val tripBKwh: Double? get() = tripBKm?.let { km -> tripBKwhPer100?.let { it * km / 100 } }
 
-    /** The rate the trip shows: by Trip B the car's average over the whole distance, else [electricRate]. */
+    /**
+     * The rate the trip shows: as the car's Trip B counts it, over the whole distance, on a trip Trip B covered, whichever
+     * of the two gave the energy; else [electricRate]. It must not go by the one that won: that can change from poll to poll.
+     */
     val energyPer100: Double? get() =
-        if (energyByTripB) energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 } else electricRate
+        if (energyByTripB || tripBAgrees) energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 } else electricRate
 
     /**
      * kWh per 100 km over [batteryKm]. With the engine off the battery gave the trip's net use and, on top, what the
@@ -257,12 +260,19 @@ data class Trip(
 
 /**
  * What driving on the battery took over the recorded [trips] (kWh/100 km), from the stretches of [Trip.MIN_OWN_RATE_KM] or more at a
- * believable rate; null with none. A trip that didn't measure those counts whole when the engine never ran, or when Trip B told its share.
+ * believable rate; null with none. Their kWh are brought to [capacityKwh], the battery's capacity in use now. Until a trip has
+ * measured those stretches, the older ones count whole when the engine never ran, or when Trip B told its share.
  */
-fun electricAverage(trips: List<Trip>): Double? {
-    val good = trips.filter { !it.sample && !it.energyEstimated }.mapNotNull { t ->
+fun electricAverage(trips: List<Trip>, capacityKwh: Double? = null): Double? {
+    val (measured, whole) = trips.filter { !it.sample && !it.energyEstimated }.partition { it.evKm != null }
+    return average(measured, capacityKwh) ?: average(whole, null)
+}
+
+private fun average(trips: List<Trip>, capacityKwh: Double?): Double? {
+    val good = trips.mapNotNull { t ->
         val km = t.evKm ?: t.batteryKm.takeIf { (t.engineKm ?: 0.0) == 0.0 || t.energyByTripB } ?: return@mapNotNull null
-        val rate = if (t.evKm != null) t.evKwh?.let { it / km * 100 } else t.electricRate
+        val scale = if (capacityKwh != null && t.capacityKwh != null) capacityKwh / t.capacityKwh else 1.0
+        val rate = if (t.evKm != null) t.evKwh?.let { it / km * 100 * scale } else t.electricRate
         rate?.takeIf { km >= Trip.MIN_OWN_RATE_KM && it in Trip.SANE_KWH_PER_100 }?.let { km to it }
     }
     val km = good.sumOf { it.first }

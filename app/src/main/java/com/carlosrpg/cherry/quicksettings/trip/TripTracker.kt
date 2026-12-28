@@ -243,6 +243,9 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
     private var lastSureSpeed: Int? = null
     private var lastBraking = false
 
+    /** A fuel reading that didn't follow from the one before, until the next says whether it was a misread. */
+    private var oddFuel: Double? = null
+
     /** A GPS speed fix (from any provider, whether or not a trip is open). */
     fun onGpsSpeed(kmh: Int, timeMs: Long) {
         gpsSpeedKmh = kmh
@@ -402,21 +405,34 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         }
         r.runKwhPer100?.let { trip.segKwhPer100 = it }
         r.odometerKm?.let { if (trip.odoStart == null) trip.odoStart = it; trip.odoLast = it }
-        r.fuelUsedL?.let { l ->
-            val last = trip.lastFuel
-            val burnt = if (last == null) 0.0 else if (l >= last) l - last else l
-            if (burnt <= MAX_FUEL_STEP_L) trip.fuelL += burnt // more than that at once is a misread coming or going, not fuel
-            trip.lastFuel = l
-            trip.fuelSeen = true
-        }
+        r.fuelUsedL?.let { fuel(trip, it) }
         r.soc?.let { if (trip.socStart == null) trip.socStart = it; trip.socEnd = it }
         r.fuelPct?.let { if (trip.fuelPctStart == null) trip.fuelPctStart = it; trip.fuelPctEnd = it }
-        charge(trip, r, moving, dt, braked, watched = !resumed && gapMs <= SILENCE_AT_ONCE_MS)
-        trip.charge.onReading(r.fineSoc, trip.distanceKm, engineRunning(r), moving, watched = !resumed && gapMs <= SILENCE_AT_ONCE_MS, dtMs = dt)
+        val watched = !resumed && gapMs <= SILENCE_AT_ONCE_MS
+        charge(trip, r, moving, dt, braked, watched && !trip.charge.blind)
+        trip.charge.onReading(r.fineSoc, trip.distanceKm, engineRunning(r), moving, watched, dtMs = dt)
         trip.probes.onReading(r, speed, dt, r.timeMs - trip.startMs)
     }
 
-    /** The energy-flow mode when the car gives one, else the engine-state item. */
+    /** Adds what the fuel counter went up by. A jump or a fall is the counter starting again only if the next reading bears it out: a misread comes once. */
+    private fun fuel(trip: OpenTrip, l: Double) {
+        val last = trip.lastFuel
+        val step = if (last == null) 0.0 else l - last
+        val steady = step in 0.0..MAX_FUEL_STEP_L
+        if (!steady && oddFuel.let { it == null || l - it !in 0.0..MAX_FUEL_STEP_L }) {
+            oddFuel = l
+            return
+        }
+        if (steady) trip.fuelL += step else if (step < 0 && l <= MAX_FUEL_STEP_L) trip.fuelL += l
+        oddFuel = null
+        trip.lastFuel = l
+        trip.fuelSeen = true
+    }
+
+    /**
+     * The energy-flow mode when the car gives one, else the engine-state item. Never the item over the mode: on the
+     * owner's J7 it came to read 1 on a trip that burnt no fuel, with a plug in.
+     */
     private fun engineRunning(r: TripReading) = r.flow?.engineRunning ?: (r.engineOn == true)
 
     /**
@@ -566,7 +582,7 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
             evKm = if (fine) split.evKm else null,
             evKwh = if (fine) split.evPct * kwhPerPct else null,
             engineSwitches = if (split.complete && trip.engineSeen) split.switches else null,
-            plugged = split.plugPct >= PLUG_PCT,
+            plugged = split.plugPct > 0,
             capacityKwh = settings.batteryKwh,
             capacityErr = if (measured) calibration.error else AVERAGE_ERROR,
             refKwhPer100 = electricAverage,
@@ -602,8 +618,6 @@ class TripTracker(var settings: TripSettings = TripSettings(), var open: OpenTri
         /** A change of charge by one percent counts once it has held this long; [SOC_JUMP_PCT] or more at once counts at once. */
         const val SOC_SETTLE_MS = 20_000L
         const val SOC_JUMP_PCT = 2
-        /** Rises nobody drove for that add up to this, in %, are a plug; less is the gauge settling. */
-        const val PLUG_PCT = 1.0
         /** No engine burns this many litres between two polls, nor while the app was away for as long as a trip can stay open. */
         const val MAX_FUEL_STEP_L = 10.0
         /** With no charge to go by, a trip's energy is the car's 50 km average over its distance: off by about this share. */

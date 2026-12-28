@@ -1,5 +1,6 @@
 package com.carlosrpg.cherry.quicksettings.trip
 
+import app.jconfig.carbus.carinfo.EnergyFlow
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
@@ -18,7 +19,7 @@ import kotlin.math.sqrt
  *
  * A block runs from one step of the odometer to the step [BLOCK_KM] later, across as many drives and
  * charges as that takes. Only what driving does to the charge counts, in hundredths of a percent when the car
- * gives them: up to one percent between two polls in a row, on the move. The car's average leaves out what
+ * gives them: up to one percent between two polls in a row, on the move or just stopped (braking's last bit shows late). The car's average leaves out what
  * standing still takes, and a change across a silence (the head unit was off) or
  * with the ignition off is a plug's or the battery settling. The block starts over when the engine runs
  * (the car's average then holds more than the battery's own use), when the odometer moved without
@@ -44,6 +45,9 @@ class BatteryCalibration(
     var tripBKwh: Double = 0.0,
     var tripBPct: Double = 0.0,
 ) {
+    /** When the car last moved. */
+    private var movedMs: Long? = null
+
     /**
      * A finished block: the charge it took, the car's average over it, the capacity that makes
      * ([measured], null with no average, too little charge used, or a figure out of range) and the
@@ -58,11 +62,13 @@ class BatteryCalibration(
     fun onReading(r: TripReading, ignitionOn: Boolean, engineRan: Boolean, currentKwh: Double, moving: Boolean = true): Block? {
         val inARow = lastMs?.let { r.timeMs - it in 0..IN_A_ROW_MS } == true
         lastMs = r.timeMs
+        if (moving) movedMs = r.timeMs
+        val driving = movedMs?.let { r.timeMs - it in 0..ChargeLedger.SETTLE_MS } == true
         var startOver = engineRan
         (r.fineSoc ?: r.soc?.toDouble())?.let { soc ->
             val change = lastSoc?.let { soc - it } ?: 0.0
             lastSoc = soc
-            if (inARow && ignitionOn && moving && r.flow?.external != true) {
+            if (inARow && ignitionOn && driving && r.flow != EnergyFlow.CHARGE) {
                 if (abs(change) <= 1) pct -= change else startOver = true
             }
         }

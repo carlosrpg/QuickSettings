@@ -38,6 +38,9 @@ class TripUsageTest {
         assertThat(short.fuelKm).isWithin(1e-9).of(108.0)
         val earlier = listOf(Trip(1, 1, 2, 40.0, 1, null, null, 6.0, energyEstimated = false), Trip(2, 1, 2, 20.0, 1, null, null, 3.6, energyEstimated = false), Trip(3, 1, 2, 0.8, 1, null, null, 0.12, energyEstimated = false))
         assertThat(electricAverage(earlier)!!).isWithin(1e-9).of(16.0) // 9.6 kWh over 60 km; the 0.8 km trip is left out
+        // Once a trip measured its own stretches on the battery, those count, in kWh of the capacity in use now.
+        val measured = earlier + Trip(4, 1, 2, 12.0, 1, null, null, 2.0, energyEstimated = false, evKm = 10.0, evKwh = 1.5, capacityKwh = 18.0)
+        assertThat(electricAverage(measured, 16.8)!!).isWithin(1e-9).of(14.0)
         // The car never said whether the engine ran: the whole trip, for both.
         assertThat(Trip(1, 1, 2, 40.0, 1, null, 2.0, 6.0).kmPerL!!).isWithin(1e-9).of(20.0)
         assertThat(Trip(1, 1, 2, 40.0, 1, null, 2.0, 6.0).energyPer100!!).isWithin(1e-9).of(15.0)

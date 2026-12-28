@@ -30,9 +30,12 @@ private val Trip.unseenStandingKwh get() = if (standingKwh != null) 0.0 else min
 /** The gauge's step, twice (the trip's two ends), in kWh. */
 private val Trip.chargeStepKwh get() = (if (fineCharge || checks?.energyBy == TripChecks.FINE) 0.01 else 0.4) / 100 * (capacityKwh ?: TripSettings.DEFAULT_BATTERY_KWH)
 
+/** What may be off for what went into the battery on the way: a trip can end near where it began with several kWh in and out, which the net use doesn't show. */
+private val Trip.throughErrorKwh get() = THROUGH_SHARE * ((regenKwh ?: 0.0) + (engineChargeKwh ?: 0.0))
+
 /** The trip's energy by the battery's charge: everything the battery gave, off by the gauge's step and by the capacity not being exact. */
 fun Trip.energyByCharge(): Estimate? = appEnergyKwh?.let {
-    Estimate(if (energyEstimated) BY_AVERAGE else BY_CHARGE, it, together(chargeStepKwh, (capacityErr ?: BatteryCalibration.UNLEARNT_ERROR) * abs(it)))
+    Estimate(if (energyEstimated) BY_AVERAGE else BY_CHARGE, it, together(chargeStepKwh, (capacityErr ?: BatteryCalibration.UNLEARNT_ERROR) * abs(it), throughErrorKwh))
 }
 
 /** The trip's energy by Trip B: the car's average over the distance, and what standing still took on top, which that average leaves out. */
@@ -42,7 +45,20 @@ fun Trip.energyByTripBAverage(): Estimate? {
     val driving = average * distanceKm / 100
     val standing = (standingKwh ?: 0.0) - (standingEngineKwh ?: 0.0)
     val missed = abs(average) / 100 * together(ROUNDING, (covered - distanceKm) / 2)
-    return Estimate(BY_TRIP_B, driving + standing, together(ROUNDING * distanceKm / 100, missed, TRIPB_SHARE * driving, STANDING_SHARE * standing, unseenStandingKwh))
+    return Estimate(BY_TRIP_B, driving + standing, together(ROUNDING * distanceKm / 100, missed, TRIPB_SHARE * driving, STANDING_SHARE * standing, unseenStandingKwh, throughErrorKwh))
+}
+
+/**
+ * What this trip teaches about the battery's capacity: Trip B's energy (kWh) and the charge the driving took (%), or null.
+ * Only a trip on the battery alone, with no plug, that Trip B counted and agrees with; and with little standing still, as Trip B
+ * counting some of that after all would teach a larger battery, which would then agree with it.
+ */
+internal fun Trip.capacityLesson(): Pair<Double, Double>? {
+    val average = tripBKwhPer100?.takeIf { tripBAgrees } ?: return null
+    val standing = standingKwh ?: return null
+    val driving = (appEnergyKwh ?: return null) - standing
+    if (plugged || engineKm != 0.0 || (engineSwitches ?: 0) > 0 || (fuelL ?: 0.0) > 0 || standing > MAX_LESSON_STANDING * driving) return null
+    return average * distanceKm / 100 to driving / (capacityKwh ?: return null) * 100
 }
 
 /** Whether two ways can both be right: no further apart than twice what they may be off together. */
@@ -116,9 +132,13 @@ private const val ROUNDING = 0.029
 /** The fuel counter's tenths of a litre, at the trip's two ends. */
 private const val COUNTER_ERROR_L = 0.041
 private const val STANDING_KW = 1.0
-/** Trip B is what the other figures are held against, but not exact; and how much of the standing use it may count after all. */
+/** Trip B is what the other figures are held against, but not exact. */
 private const val TRIPB_SHARE = 0.02
-private const val STANDING_SHARE = 0.2
+/** How much of the standing use Trip B may count after all: any. The car's 50-km average leaves it out; that Trip B's does too is not verified. */
+private const val STANDING_SHARE = 1.0
+/** The standing use, against the driving's, a trip may have and still teach the capacity. */
+private const val MAX_LESSON_STANDING = 0.05
+private const val THROUGH_SHARE = 0.02
 /** Off per run of the engine: a poll at some 10 kW, Trip B's seconds of delay, a whole percent of charge landing late. */
 private const val RUN_FINE_KWH = 0.012
 private const val RUN_TRIPB_KWH = 0.03

@@ -1015,7 +1015,7 @@ private fun ColumnScope.TripSettingsPanel(recorder: TripRecorder) {
         PriceStepper(stringResource(R.string.trips_fuel_price), settings.fuelPrice, FUEL_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(fuelPrice = p) } }
         PriceStepper(stringResource(R.string.trips_energy_price), settings.energyPrice, ENERGY_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(energyPrice = p) } }
         PriceStepper(stringResource(R.string.trips_tank), settings.tankL, 1.0, locale, { litres(it, locale) }) { v -> v?.let { recorder.store.updateSettings { s -> s.copy(tankL = v) } } }
-        PriceStepper(stringResource(R.string.trips_battery), settings.batteryKwh, 0.1, locale, { kwh(it, false, locale) }) { v -> v?.let { recorder.store.updateSettings { s -> s.copy(batteryKwh = v) } } }
+        PriceStepper(stringResource(R.string.trips_battery), settings.batteryKwh, 0.1, locale, { kwh(it, false, locale) }) { v -> v?.let(recorder::setCapacity) }
         val hasSamples = recorder.store.trips.collectAsState().value.any { it.sample }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             recorder.live.collectAsState().value?.let {

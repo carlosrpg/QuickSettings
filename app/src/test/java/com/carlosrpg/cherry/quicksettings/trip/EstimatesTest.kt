@@ -14,11 +14,14 @@ class EstimatesTest {
     /** [kw] is what the battery gives (less than 0: the engine fills it); [seconds] at [kmh] with the engine [on] or off. */
     private data class Leg(val seconds: Int, val kmh: Int, val kw: Double, val on: Boolean = false)
 
+    /** Whether the made-up Trip B leaves the standing use out, as the car's 50-km average does, or counts it: not known of the real one. */
+    private var tripBStands = false
+
     private class Truth(val trip: Trip, val kwh: Double, val kmPerL: Double)
 
     /**
      * What the car sends is as coarse and late as on the owner's J7: the charge in hundredths (or, not [fine], whole percents), the fuel in tenths of
-     * a litre, Trip B's averages in tenths, seconds late and without the standing use. The app believes a capacity [capacityOff] from the true one.
+     * a litre, Trip B's averages in tenths, seconds late. The app believes a capacity [capacityOff] from the true one.
      */
     private fun drive(legs: List<Leg>, fine: Boolean = true, capacityOff: Double = 0.0, tripB: Boolean = true, engineKmPerL: Double = 15.0, rate: Double = 16.5): Truth {
         val capacity = 16.0
@@ -42,7 +45,7 @@ class EstimatesTest {
                 val step = leg.kw * 2 / 3600
                 val km2 = leg.kmh * 2 / 3600.0
                 at += 2_000; km += km2; charge -= step; kwh += step
-                if (leg.kmh > 0) drivingKwh += step
+                if (leg.kmh > 0 || tripBStands) drivingKwh += step
                 // The engine's litres carry the car and what it puts in the battery, both at the same worth in km.
                 if (leg.on) litres += (km2 - step / rate * 100) / engineKmPerL
             }
@@ -94,11 +97,21 @@ class EstimatesTest {
     }
 
     @Test
+    fun `given a Trip B that counts standing still after all, when trips end, then the energy shown is still within its error`() {
+        tripBStands = true
+        val random = Random(11)
+        val trips = List(80) { drive(List(random.nextInt(2, 8)) { listOf(ev(random.nextInt(60, 400), random.nextInt(20, 60)), Leg(random.nextInt(20, 400), 0, random.nextDouble(0.5, 2.3))) }.flatten(), capacityOff = random.nextDouble(-0.05, 0.12)) }
+        assertThat(trips.count { abs(it.trip.energyKwh!! - it.kwh) <= 2 * it.trip.energyErrorKwh!! }).isAtLeast(72)
+        assertThat(trips.map { abs(it.trip.energyKwh!! / it.kwh - 1) }.average()).isLessThan(0.08)
+        assertThat(trips.count { it.trip.capacityLesson() != null }).isAtMost(8)
+    }
+
+    @Test
     fun `given trips of every kind, when each shows its surest way, then together they are nearer the truth than any one way for all`() {
         val random = Random(7)
         val off = HashMap<String, MutableList<Double>>()
         fun miss(way: String, value: Double?, truth: Double) { value?.let { off.getOrPut(way) { mutableListOf() } += abs(it / truth - 1) } }
-        var within = 0; var shown = 0
+        var within = 0; var shown = 0; var energyWithin = 0; var energies = 0
         repeat(150) {
             val rate = random.nextDouble(14.0, 19.0)
             val legs = List(random.nextInt(2, 14)) {
@@ -111,6 +124,8 @@ class EstimatesTest {
             if (legs.sumOf { it.seconds * it.kmh } < 3 * 3600) return@repeat
             val truth = drive(legs, fine = random.nextInt(4) > 0, capacityOff = random.nextDouble(-0.12, 0.12), rate = rate)
             val trip = truth.trip
+            energies++
+            if (abs(trip.energyKwh!! - truth.kwh) <= 2 * trip.energyErrorKwh!!) energyWithin++
             if (abs(truth.kwh) > 0.5) {
                 miss("energy", trip.energyKwh, truth.kwh)
                 miss("energy by charge", trip.appEnergyKwh, truth.kwh)
@@ -127,9 +142,10 @@ class EstimatesTest {
             }
         }
         val mean = off.mapValues { it.value.average() }
-        println(mean.entries.joinToString { "${it.key} %.3f (${off[it.key]!!.size})".format(it.value) } + "; km/L within 2 errors: $within of $shown")
+        println(mean.entries.joinToString { "${it.key} %.3f (${off[it.key]!!.size})".format(it.value) } + "; km/L within 2 errors: $within of $shown; energy: $energyWithin of $energies")
         mean.filterKeys { it.startsWith("energy ") }.forEach { (way, by) -> assertWithMessage(way).that(mean["energy"]!!).isAtMost(by) }
         mean.filterKeys { it.startsWith("km/L") && it != "km/L" }.forEach { (way, by) -> assertWithMessage(way).that(mean["km/L"]!!).isAtMost(by) }
         assertThat(within.toDouble() / shown).isAtLeast(0.9)
+        assertThat(energyWithin.toDouble() / energies).isAtLeast(0.9)
     }
 }

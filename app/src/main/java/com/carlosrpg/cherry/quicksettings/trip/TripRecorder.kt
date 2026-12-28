@@ -94,7 +94,8 @@ class TripRecorder(
                 tracker.calibration = store.loadCalibration()
                 val open = tracker.open
                 tripBAnchor = if (store.settings.value.useTripB && open != null) {
-                    store.loadTripBAnchor()?.takeIf { it.startMs == open.startMs }
+                    // Not one an older version kept: it doesn't say what the engine had charged by then.
+                    store.loadTripBAnchor()?.takeIf { it.startMs == open.startMs && open.charge.complete }
                 } else null
                 if (tripBAnchor == null) store.saveTripBAnchor(null)
             }
@@ -129,7 +130,7 @@ class TripRecorder(
         }
         val (finished, live) = lock.withLock {
             tracker.settings = settings
-            tracker.electricAverage = electricAverage(store.trips.value)
+            tracker.electricAverage = electricAverage(store.trips.value, settings.batteryKwh)
             val before = tracker.open
             val parkedBefore = before?.parkedSinceMs
             val nowMs = reading?.timeMs ?: System.currentTimeMillis()
@@ -420,31 +421,37 @@ class TripRecorder(
                 else -> "reset during the trip"
             }
             store.log("tripB: not used ($why); km ${one(adjusted.tripBKm)} of ${one(done.distanceKm)}, avg ${one(adjusted.tripBKwhPer100)}")
-            learnCapacity(done, adjusted)
+            learnCapacity(adjusted)
             return adjusted.copy(tripBNote = why)
         }
         store.log(
             "tripB: used ${one(tripBAnchor?.lastKwhPer100)} kWh/100km over ${one(done.distanceKm)} km; " +
                 "energy ${one(done.energyKwh)} -> ${one(adjusted.energyKwh)} kWh",
         )
-        learnCapacity(done, adjusted)
+        learnCapacity(adjusted)
         return adjusted
     }
 
-    /**
-     * A trip on the battery alone that Trip B counted: its energy over the charge the driving took corrects the capacity every other
-     * figure is worked out with. Only driving, as the car's average leaves standing still out, and no trip with a plug in it.
-     */
-    private fun learnCapacity(done: Trip, adjusted: Trip) {
-        val driving = (done.energyKwh ?: return) - (done.standingKwh ?: return)
-        val average = adjusted.tripBKwhPer100?.takeIf { adjusted.tripBAgrees } ?: return
-        if (done.plugged || done.engineKm != 0.0 || (done.fuelL ?: 0.0) > 0) return
+    /** A trip on the battery alone that Trip B counted corrects the capacity every other figure is worked out with ([capacityLesson]). */
+    private fun learnCapacity(trip: Trip) {
+        val (kwh, pct) = trip.capacityLesson() ?: return
         val was = tracker.settings.batteryKwh
-        val learnt = tracker.calibration.onTripB(average * done.distanceKm / 100, driving / was * 100, was)
+        val learnt = tracker.calibration.onTripB(kwh, pct, was)
         store.saveCalibration(tracker.calibration)
         if (learnt == null || learnt == was) return
         store.updateSettings { it.copy(batteryKwh = learnt) }
         store.log("tripB: battery $was -> $learnt kWh")
+    }
+
+    /** The capacity set by hand: what had been learnt, and how sure it was, no longer stands. */
+    fun setCapacity(kwh: Double) {
+        store.updateSettings { it.copy(batteryKwh = kwh) }
+        scope.launch {
+            lock.withLock {
+                tracker.calibration = BatteryCalibration()
+                store.saveCalibration(tracker.calibration)
+            }
+        }
     }
 
     companion object {
