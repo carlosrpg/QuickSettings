@@ -21,6 +21,9 @@ interface PhoneBackend {
     /** The recorded trips document of docs/companion-api.md (`GET /api/trips`). */
     fun trips(): JSONObject = JSONObject().put("trips", org.json.JSONArray())
 
+    /** Every recorded trip as a table (`GET /api/trips.csv`). */
+    fun tripsCsv(): String = ""
+
     /** The trip being recorded with its figures so far, as one of [trips]' plus `parked`; null with none. For [RelayCopy]. */
     fun openTrip(): JSONObject? = null
 }
@@ -71,6 +74,9 @@ class PhoneApi(
         }
         // Read-only on both paths: the list of trips, fetched when the state's tripsVersion changes.
         req.path == "/api/trips" -> authed(req) { _ -> json(200, backend.trips()) }
+        req.path == "/api/trips.csv" -> authed(req) { _ ->
+            HttpResponse(200, CSV, backend.tripsCsv().toByteArray(), mapOf("Cache-Control" to "no-store"))
+        }
         req.path.startsWith("/img/") -> authed(req) { _ ->
             backend.image(req.path.removePrefix("/img/"))
                 ?.let { HttpResponse(200, "image/png", it, mapOf("Cache-Control" to "private, max-age=86400")) }
@@ -128,6 +134,7 @@ class PhoneApi(
 
     companion object {
         const val PORT = 8080
+        const val CSV = "text/csv; charset=utf-8"
         /** A phone polls every 2 s while its page shows; a few missed polls and it counts as gone. */
         const val WATCH_MS = 10_000L
         const val MAX_COMMANDS_PER_SECOND = 10

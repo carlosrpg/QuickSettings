@@ -84,6 +84,8 @@ class PhoneLink(private val context: Context, drawer: DrawerActions, onWatch: ()
             runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).currencyCode }.getOrNull(),
         )
 
+        override fun tripsCsv() = phoneTripsCsv(app.trips.store.trips.value)
+
         override fun openTrip() = app.trips.live.value?.let { live ->
             live.snapshot?.let { phoneTripJson(it.thumb(), app.trips.store.settings.value).put("parked", live.parked) }
         }

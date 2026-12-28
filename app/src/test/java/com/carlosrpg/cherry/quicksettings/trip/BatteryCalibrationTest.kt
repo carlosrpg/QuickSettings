@@ -104,4 +104,17 @@ class BatteryCalibrationTest {
         assertThat(far.measured).isNull() // 30 × 50 / 43 = 34.9 kWh
         assertThat(BatteryCalibration().apply { drive(0, 50, avg = null) }.drive(51, 51, avg = null)!!.measured).isNull()
     }
+
+    @Test
+    fun `Trip B's electric trips add up to a capacity, a wild one is dropped, and later ones are averaged in`() {
+        val c = BatteryCalibration()
+        assertThat(c.onTripB(1.7, 10.0, 18.3)).isNull()
+        assertThat(BatteryCalibration.fromJson(JSONObject(c.toJson().toString())).tripBPct).isWithin(1e-9).of(10.0)
+        // A trip that moved no whole percent still counts: leaving it out would lean the capacity one way.
+        assertThat(c.onTripB(0.1, 0.0, 18.3)).isNull()
+        assertThat(c.onTripB(3.3, 20.0, 18.3)).isWithin(1e-9).of(17.0) // 5.1 kWh over 30 %
+        assertThat(c.onTripB(5.7, 30.0, 17.0)).isWithin(1e-9).of(18.0) // 19.0, half way
+        assertThat(c.onTripB(12.0, 30.0, 18.0)).isNull()
+        assertThat(c.tripBPct).isEqualTo(0.0)
+    }
 }

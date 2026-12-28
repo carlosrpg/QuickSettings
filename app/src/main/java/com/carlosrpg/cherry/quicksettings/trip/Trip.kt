@@ -68,25 +68,44 @@ data class Trip(
     val tripBFactor: Double? = null,
     /** [energyKwh] is the car's Trip B average over total distance. */
     val energyByTripB: Boolean = false,
+    /** Trip B as last read in this trip, used or not: its distance (km) and average (kWh/100 km). Null when it was not cleared for this trip. */
+    val tripBKm: Double? = null,
+    val tripBKwhPer100: Double? = null,
+    /** [TRIPB_USED], or why Trip B was not; null with the setting off. */
+    val tripBNote: String? = null,
+    /** [engineNetKwh] by Trip B instead of the charge's whole percents; [engineGainKwh] says when it is the one used. */
+    val tripBEngineNetKwh: Double? = null,
 ) {
     val durationMs: Long get() = endMs - startMs
 
     /** Distance over driving time, as the car's own trip computer counts it. */
     val avgSpeedKmh: Int? get() = if (drivingMs >= 60_000) (distanceKm / (drivingMs / 3_600_000.0)).toInt() else null
 
-    /** What the battery gained (lost, when negative) with the engine running, in kWh; the rises put down to the engine on trips recorded before that was kept. */
-    private val engineGainKwh: Double get() = engineNetKwh ?: engineChargeKwh ?: 0.0
+    /**
+     * What the battery gained (lost, when negative) with the engine running, in kWh. By Trip B when the trip's energy is
+     * Trip B's too, up to [TRIPB_FINER_KM]; else by the charge, or the rises put down to the engine on trips recorded before that was kept.
+     */
+    val engineGainKwh: Double get() =
+        tripBEngineNetKwh?.takeIf { energyByTripB && distanceKm <= TRIPB_FINER_KM } ?: engineNetKwh ?: engineChargeKwh ?: 0.0
 
     /** The km the battery moved the car over: those with the engine off, or the whole trip when the car never said. */
     val batteryKm: Double get() = electricKm ?: distanceKm
+
+    /** The app's own energy figure, from the battery's charge, whether or not the trip shows Trip B's instead. */
+    val appEnergyKwh: Double? get() = if (energyByTripB) ownEnergyKwh else energyKwh
+
+    /** Trip B's energy over its own distance (kWh). */
+    val tripBKwh: Double? get() = tripBKm?.let { km -> tripBKwhPer100?.let { it * km / 100 } }
+
+    /** The rate the trip shows: by Trip B the car's average over the whole distance, else [electricRate]. */
+    val energyPer100: Double? get() =
+        if (energyByTripB) energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 } else electricRate
 
     /**
      * kWh per 100 km over [batteryKm]. With the engine off the battery gave the trip's net use and, on top, what the
      * engine had put into it: the engine mostly runs to recharge, and that charge is driven on later.
      */
-    val energyPer100: Double? get() =
-        if (energyByTripB) energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
-        else energyKwh?.takeIf { batteryKm >= MIN_RATE_KM }?.let { (it + engineGainKwh) / batteryKm * 100 }
+    val electricRate: Double? get() = energyKwh?.takeIf { batteryKm >= MIN_RATE_KM }?.let { (it + engineGainKwh) / batteryKm * 100 }
 
     /**
      * The distance the fuel answers for: the km with the engine running, and the km its charge is good for at the
@@ -96,7 +115,7 @@ data class Trip(
      */
     val fuelKm: Double get() {
         val engine = engineKm ?: return distanceKm
-        val rate = energyPer100?.takeIf { batteryKm >= MIN_OWN_RATE_KM && it in SANE_KWH_PER_100 } ?: refKwhPer100 ?: DEFAULT_KWH_PER_100
+        val rate = electricRate?.takeIf { batteryKm >= MIN_OWN_RATE_KM && it in SANE_KWH_PER_100 } ?: refKwhPer100 ?: DEFAULT_KWH_PER_100
         return (engine + engineGainKwh / rate * 100).coerceAtLeast(0.0)
     }
     val fuelPer100: Double? get() = fuelL?.takeIf { fuelKm >= MIN_RATE_KM }?.let { it / fuelKm * 100 }
@@ -140,9 +159,14 @@ data class Trip(
         checks?.let { put("checks", it.toJson()) }
         putOpt("ownKwh", ownEnergyKwh); putOpt("tripBFactor", tripBFactor)
         if (energyByTripB) put("energyByTripB", true)
+        putOpt("tripBKm", tripBKm); putOpt("tripBAvg", tripBKwhPer100); putOpt("tripBNote", tripBNote); putOpt("tripBEngineNet", tripBEngineNetKwh)
     }
 
     companion object {
+        /** [tripBNote] of a trip whose energy is Trip B's. */
+        const val TRIPB_USED = "used"
+        /** Trip B's average moves in tenths, so its energy moves in steps that grow with the distance: past this they are coarser than one percent of charge. */
+        const val TRIPB_FINER_KM = 180.0
         /** Below this the per-100-km rates are noise. */
         const val MIN_RATE_KM = 0.5
         /** The owner's J7 runs 13 to 20 kWh/100 km on the battery; a trip's own rate well outside that is not used to value the engine's charge. */
@@ -180,6 +204,10 @@ data class Trip(
             ownEnergyKwh = o.doubleOrNull("ownKwh"),
             tripBFactor = o.doubleOrNull("tripBFactor"),
             energyByTripB = o.optBoolean("energyByTripB", false),
+            tripBKm = o.doubleOrNull("tripBKm"),
+            tripBKwhPer100 = o.doubleOrNull("tripBAvg"),
+            tripBNote = o.optString("tripBNote").ifEmpty { null },
+            tripBEngineNetKwh = o.doubleOrNull("tripBEngineNet"),
         )
 
         private fun placeJson(p: Place) = JSONObject().put("short", p.short).put("full", p.full)
@@ -189,9 +217,9 @@ data class Trip(
 
 /** The electric rate (kWh/100 km) over the recorded [trips] that ran [Trip.MIN_OWN_RATE_KM] or more on the battery at a believable rate; null with none. */
 fun electricAverage(trips: List<Trip>): Double? {
-    val good = trips.filter { t -> !t.sample && !t.energyEstimated && t.batteryKm >= Trip.MIN_OWN_RATE_KM && t.energyPer100?.let { it in Trip.SANE_KWH_PER_100 } == true }
+    val good = trips.filter { t -> !t.sample && !t.energyEstimated && t.batteryKm >= Trip.MIN_OWN_RATE_KM && t.electricRate?.let { it in Trip.SANE_KWH_PER_100 } == true }
     val km = good.sumOf { it.batteryKm }
-    return if (km > 0) good.sumOf { it.energyPer100!! * it.batteryKm } / km else null
+    return if (km > 0) good.sumOf { it.electricRate!! * it.batteryKm } / km else null
 }
 
 internal fun JSONObject.intOrNull(key: String): Int? = if (has(key) && !isNull(key)) optInt(key) else null

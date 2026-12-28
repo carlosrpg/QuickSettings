@@ -73,6 +73,8 @@ class TripRecorder(
     private var tripBClearStartMs: Long? = null
     private var tripBClearFromKm: Double? = null
     private var tripBClearSentMs: Long = 0L
+    /** The trip Trip B is still to be cleared for: the car may not have its counters up yet when the trip opens. */
+    private var tripBToClear: Long? = null
     private val places = PlaceLookup(context)
     private var lastPersistMs = 0L
     /** When every item of the car's was last read for the trip being driven ([TripTracker.onSweep]). */
@@ -132,6 +134,7 @@ class TripRecorder(
             val parkedBefore = before?.parkedSinceMs
             val nowMs = reading?.timeMs ?: System.currentTimeMillis()
             if (!settings.useTripB) {
+                tripBToClear = null
                 if (tripBAnchor != null || tripBClearStartMs != null) {
                     tripBAnchor = null
                     tripBClearStartMs = null
@@ -144,7 +147,7 @@ class TripRecorder(
                     val pending = tripBClearStartMs!!
                     val km = reading.tripBKm
                     if (confirmTripBClear(km, tripBClearFromKm)) {
-                        val anchor = TripBAnchor(pending, km!!, saneTripBAverage(reading.tripBKwhPer100))
+                        val anchor = TripBAnchor(pending, km!!, null) // the average may still be the one before the clear: the next readings bring it
                         tripBAnchor = anchor
                         tripBClearStartMs = null
                         tripBClearFromKm = null
@@ -158,7 +161,7 @@ class TripRecorder(
                 } else {
                     val anchor = tripBAnchor
                     if (anchor != null && before != null && anchor.startMs == before.startMs) {
-                        when (val change = observeTripB(anchor, nowMs, reading.tripBKm, reading.tripBKwhPer100)) {
+                        when (val change = observeTripB(anchor, nowMs, reading.tripBKm, reading.tripBKwhPer100, before.engineNow == true)) {
                             is TripBChange.Updated -> tripBAnchor = change.anchor
                             is TripBChange.Reset -> {
                                 tripBAnchor = change.anchor
@@ -192,8 +195,14 @@ class TripRecorder(
             if (settings.useTripB && now != null && now !== before) {
                 tripBAnchor = null
                 store.saveTripBAnchor(null)
-                val baseline = reading?.tripBKm?.takeIf { it.isFinite() }
+                tripBClearStartMs = null
+                tripBClearFromKm = null
+                tripBToClear = now.startMs
+            }
+            if (now != null && reading != null && tripBToClear == now.startMs) {
+                val baseline = reading.tripBKm?.takeIf { it.isFinite() }
                 if (baseline != null) {
+                    tripBToClear = null
                     tripBClearStartMs = now.startMs
                     tripBClearFromKm = baseline
                     tripBClearSentMs = reading.timeMs
@@ -201,9 +210,8 @@ class TripRecorder(
                     lastPersistMs = System.currentTimeMillis()
                     clearFor = now.startMs
                     store.log("tripB: clearing for trip ${now.startMs} (was km ${one(baseline)})")
-                } else {
-                    tripBClearStartMs = null
-                    tripBClearFromKm = null
+                } else if (now.distanceKm > TRIPB_LATE_KM) {
+                    tripBToClear = null
                     store.log("tripB: not cleared for trip ${now.startMs} (Trip B unavailable)")
                 }
             } else if (settings.useTripB && now == null) {
@@ -403,21 +411,34 @@ class TripRecorder(
     /** Uses this trip's cleared Trip B average when available; logs why not otherwise. */
     private fun calibrateTrip(done: Trip): Trip {
         val adjusted = done.withTripB(tripBAnchor)
-        if (adjusted === done) {
-            val why = when {
+        if (!adjusted.energyByTripB) {
+            val why = adjusted.tripBNote ?: when {
                 tripBClearStartMs == done.startMs -> "waiting for the clear"
-                tripBAnchor == null -> "no Trip B anchor"
-                tripBAnchor?.startMs != done.startMs -> "Trip B is not for this trip"
-                else -> "no Trip B average"
+                tripBAnchor == null -> "not cleared for this trip"
+                else -> "reset during the trip"
             }
-            store.log("tripB: not used ($why)")
-            return done
+            store.log("tripB: not used ($why); km ${one(adjusted.tripBKm)} of ${one(done.distanceKm)}, avg ${one(adjusted.tripBKwhPer100)}")
+            return adjusted.copy(tripBNote = why)
         }
         store.log(
             "tripB: used ${one(tripBAnchor?.lastKwhPer100)} kWh/100km over ${one(done.distanceKm)} km; " +
                 "energy ${one(done.energyKwh)} -> ${one(adjusted.energyKwh)} kWh",
         )
+        learnCapacity(done, adjusted)
         return adjusted
+    }
+
+    /** A trip on the battery alone: Trip B's energy over the charge it took corrects the capacity every other figure is worked out with. */
+    private fun learnCapacity(done: Trip, adjusted: Trip) {
+        val own = done.energyKwh ?: return
+        val kwh = adjusted.energyKwh ?: return
+        if (done.energyEstimated || done.engineKm != 0.0 || (done.fuelL ?: 0.0) > 0) return
+        val was = tracker.settings.batteryKwh
+        val learnt = tracker.calibration.onTripB(kwh, own / was * 100, was)
+        store.saveCalibration(tracker.calibration)
+        if (learnt == null || learnt == was) return
+        store.updateSettings { it.copy(batteryKwh = learnt) }
+        store.log("tripB: battery $was -> $learnt kWh")
     }
 
     companion object {
@@ -430,6 +451,8 @@ class TripRecorder(
         private const val GEOCODE_RETRY_MS = 60_000L
         private const val SWEEP_MS = 5 * 60_000L
         private const val TRIPB_CLEAR_TIMEOUT_MS = 20_000L
+        /** Past this Trip B would miss too much of the trip to be worth clearing. */
+        private const val TRIPB_LATE_KM = 1.0
     }
 }
 

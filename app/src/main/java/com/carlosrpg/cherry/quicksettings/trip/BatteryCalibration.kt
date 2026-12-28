@@ -20,6 +20,9 @@ import kotlin.math.roundToInt
  * with the ignition off is a plug's or the battery settling. The block starts over when the engine runs
  * (the car's average then holds more than the battery's own use), when the odometer moved without
  * being read, and on a jump in charge that driving can't make.
+ *
+ * With Trip B in use there is a second, quicker way ([onTripB]): each trip on the battery alone gives the
+ * car's energy for that trip and the charge it took, and they are summed over trips.
  */
 // shortcut: blocks with the engine in them are thrown away, so a car that burns fuel every 50 km never
 // calibrates; count them too once the trip log shows what the car's average does while the engine charges.
@@ -34,6 +37,9 @@ class BatteryCalibration(
     var pending: Double? = null,
     /** Figures used so far: the first is taken as it is, later ones are averaged in. */
     var samples: Int = 0,
+    /** Over the electric trips since Trip B last gave a capacity: its energy (kWh) and the charge they took (%). */
+    var tripBKwh: Double = 0.0,
+    var tripBPct: Double = 0.0,
 ) {
     /**
      * A finished block: the charge it took, the car's average over it, the capacity that makes
@@ -89,9 +95,26 @@ class BatteryCalibration(
         return Block(used, average, measured, (kwh * 10).roundToInt() / 10.0)
     }
 
+    /**
+     * Adds a trip driven on the battery alone: Trip B's [kwh] and the charge it took, [pct]. A trip's whole percents say
+     * little, so the capacity is worked out over [TRIPB_PCT] of charge. Returns the one to use from now on, or null.
+     */
+    fun onTripB(kwh: Double, pct: Double, currentKwh: Double): Double? {
+        tripBKwh += kwh
+        tripBPct += pct
+        if (tripBPct < TRIPB_PCT) return null
+        val measured = tripBKwh / tripBPct * 100
+        tripBKwh = 0.0
+        tripBPct = 0.0
+        if (measured !in currentKwh * (1 - MAX_CHANGE)..currentKwh * (1 + MAX_CHANGE)) return null
+        samples++
+        return ((currentKwh + (measured - currentKwh) / min(samples, MAX_AVERAGED)) * 10).roundToInt() / 10.0
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         putOpt("startOdo", startOdoKm); putOpt("lastOdo", lastOdoKm); putOpt("lastSoc", lastSoc); putOpt("lastMs", lastMs)
         put("pct", pct); putOpt("pending", pending); put("samples", samples)
+        put("tripBKwh", tripBKwh); put("tripBPct", tripBPct)
     }
 
     companion object {
@@ -106,6 +129,8 @@ class BatteryCalibration(
         /** Two blocks agree when their figures are this close. */
         const val AGREE = 0.05
         const val MAX_AVERAGED = 4
+        /** The charge, in %, Trip B's trips must add up to: a trip can be a percent off at each end. */
+        const val TRIPB_PCT = 30.0
 
         fun fromJson(o: JSONObject) = BatteryCalibration(
             startOdoKm = o.doubleOrNull("startOdo"),
@@ -115,6 +140,8 @@ class BatteryCalibration(
             pct = o.optInt("pct"),
             pending = o.doubleOrNull("pending"),
             samples = o.optInt("samples"),
+            tripBKwh = o.optDouble("tripBKwh", 0.0),
+            tripBPct = o.optDouble("tripBPct", 0.0),
         )
     }
 }
