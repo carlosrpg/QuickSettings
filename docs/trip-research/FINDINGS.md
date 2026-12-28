@@ -12,7 +12,7 @@ repository. [HANDOFF.md](HANDOFF.md) and [NOTES.md](NOTES.md) are older; where t
 |---|---|---|
 | E44 | The charge in 0.01 % steps, two bytes, high first | **Proven**: agrees with the gauge's whole percent on practically every one of some 25,000 polls, and moves smoothly with the driving |
 | E108 | Power going into the battery, × 0.1 kW: braking, the engine or a plug | **Proven** for its meaning. It is gross: over one stretch on a plug it added up to 1.21 kWh while the charge rose by 0.5 to 0.6, the rest most likely running the air conditioning. So "recharged by the engine" may read high. The energy and km/L don't use it |
-| E8 | Energy-flow mode | Reads "plug connected" at **every** stop, so it can't tell a plug. No recorded row shows a stop with the engine running (see "Open") |
+| E8 | Energy-flow mode | Reads "plug connected" at nearly every stop, plug or not (92 of 98 readings standing still; the rest say "electric"), so it can't tell a plug. No recorded row shows a stop with the engine running (see "Open") |
 | R82, R36 | Average over the last 50 km (kWh, L per 100 km). R52 and R53, named "after running", always read the same two values | **Proven**. They are not per ignition cycle, so they can't give one trip's energy |
 | R82 | Counts driving only, net of what the engine and braking put back | **Shown**: 6 % of charge used standing still, over several short trips, did not move it |
 | R40, R81, R37 | Km, kWh/100 km and L/100 km since Trip B was cleared | Static analysis only: none of the 37 trips recorded them. That R81 leaves standing still out as R82 does is **assumed** |
@@ -57,7 +57,7 @@ alone, 23 % by the engine's km only). The simulated car shares the code's assump
 - **A trip's energy from the "after running" averages** (R52, R53, R82): they are the last-50-km ones under another name.
 - **Taking Trip B as the truth and scaling everything to it.** It comes in tenths and most likely leaves standing still out, so on
   short trips the charge is closer.
-- **Telling a plug by the flow mode**: every stop looks like one.
+- **Telling a plug by the flow mode**: nearly every stop looks like one.
 
 ## What the last review found
 
