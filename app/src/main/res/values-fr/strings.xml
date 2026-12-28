@@ -451,7 +451,6 @@
     <string name="widget_experimental">Expérimental</string>
     <string name="desc_trips">Trajets, %1$s</string>
     <string name="trips_title">Trajets</string>
-    <string name="trips_settings">Réglages des trajets</string>
     <string name="trips_empty">Aucun trajet pour l\'instant. Ils sont enregistrés pendant la conduite.</string>
     <string name="trips_recording">Enregistrement</string>
     <string name="trips_parked">Garé</string>

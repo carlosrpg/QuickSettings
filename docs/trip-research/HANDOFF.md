@@ -20,10 +20,10 @@ encrypted, so nothing was taken from it) is in [NOTES.md](NOTES.md).
 | `trip/TripTracker.kt` | Pure state machine: readings + fixes → trips. Rules in its KDoc |
 | `trip/TripStore.kt` | One JSON per trip in `files/trips/`, the open trip in `open.json`, settings in prefs `trips` |
 | `trip/TripRecorder.kt` | Android glue (saves a finished trip before dropping `open.json`, adds the end address after): own poll loop (2 s driving / 15 s parked / 10 s idle), passive + 2 s GPS while driving, Geocoder for start/end, `addSamples`/`removeSamples`/`delete`/`endNow` |
-| `trip/DemoTrip.kt` | Three made-up trips, flagged `sample` (button in the empty card and in its settings) |
+| `trip/DemoTrip.kt` | Three made-up trips, flagged `sample` (button in the empty card and in the trips section of the settings screen) |
 | `car/CarRepository.kt` | `readTrip()`: ignition, speed, odometer, run distance, run kWh/100 km, fuel used, SoC, fuel %, engine state |
 | `ui/TripMap.kt` | `Mercator` maths, `MapTiles` (OpenStreetMap tiles drawn dark, no key; memory + disk cache, one download at a time). CARTO, used first, now needs an API key, `TripMap`, `RouteThumb` |
-| `ui/TripsCard.kt` | The card: header mark, card deck (`TripPages` + `StackedCard`: follows the finger, flings like a list, older trips stacked left, newer right), `DateScale` + `TimeScale` (day/week/month ruler under the deck, swells around the selection, drag or tap to scrub), `TripPage` (map, key figures, other figures), settings panel, `TripTile` for the half drawer |
+| `ui/TripsCard.kt` | The card: header mark, card deck (`TripPages` + `StackedCard`: follows the finger, flings like a list, older trips stacked left, newer right), `DateScale` + `TimeScale` (day/week/month ruler under the deck, swells around the selection, drag or tap to scrub), `TripPage` (map, key figures, other figures), `TripSettingsRows` (the trips section of the settings screen), `TripTile` for the half drawer |
 | `settings/SettingsStore.kt` | `WidgetType.TRIPS`; off the half drawer by default; `addTrips` appends it to saved open layouts |
 | `ui/Drawer.kt` | `span()` = 2 for TRIPS; the trips row is 1.5× as tall as the others; card and tile wired |
 | `phone/PhoneState.kt`, `PhoneApi.kt`, `assets/web/app.js` | Phones (LAN and relay): `trip` + `tripsVersion` in the state, `GET /api/trips` (50 newest, read-only), a swipeable trips card on the page |
@@ -41,7 +41,7 @@ Strings: `widget_trips*`, `trips_*`, `trip_*` in all four languages.
 - Driving time counts only while moving; average speed = distance / driving time (matches jconfig).
 - Energy is **estimated** (shown with ≈): each ignition cycle's average (`powerAfterRunning`) × its
   distance. Fuel: increases of `ReadOnlyCounters.fuelL`. Engine km: distance while item 74 reads 1.
-- Cost: fuel price per L + electricity price per kWh, set in the card's settings, system currency.
+- Cost: fuel price per L + electricity price per kWh, set in the app's settings, system currency.
 
 ## State on the car
 

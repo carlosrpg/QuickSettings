@@ -96,7 +96,7 @@ class TripStore(context: Context) {
         edit.apply()
     }
 
-    /** From the card's settings and from the recorder (the capacity it learns): one at a time. */
+    /** From the settings screen and from the recorder (the capacity it learns): one at a time. */
     @Synchronized
     fun updateSettings(transform: (TripSettings) -> TripSettings) {
         val next = transform(_settings.value)

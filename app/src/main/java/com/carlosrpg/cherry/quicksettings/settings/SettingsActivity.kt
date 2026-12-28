@@ -108,6 +108,7 @@ import com.carlosrpg.cherry.quicksettings.ui.QsIcon
 import com.carlosrpg.cherry.quicksettings.ui.QsSlider
 import com.carlosrpg.cherry.quicksettings.ui.QsText
 import com.carlosrpg.cherry.quicksettings.ui.Segmented
+import com.carlosrpg.cherry.quicksettings.ui.TripSettingsRows
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
 import android.content.pm.PackageInstaller
 import androidx.compose.runtime.rememberCoroutineScope
@@ -272,6 +273,7 @@ class SettingsActivity : ComponentActivity() {
                         PhonesPanel(config)
                         AssistantPanel()
                         MessagesPanel(config)
+                        TripsPanel()
                         AutomationPanels(refresh)
                         key(refresh) { Status() }
                     }
@@ -285,6 +287,7 @@ class SettingsActivity : ComponentActivity() {
                 PhonesPanel(config)
                 AssistantPanel()
                 MessagesPanel(config)
+                TripsPanel()
                 AutomationPanels(refresh)
                 UpdatePanel()
                 key(refresh) { Status() }
@@ -699,6 +702,10 @@ class SettingsActivity : ComponentActivity() {
         SwitchRow(R.string.messages_muted_groups, R.string.messages_muted_groups_hint, config.messageMutedGroups) { app.settings.update { it.copy(messageMutedGroups = !it.messageMutedGroups) } }
         SwitchRow(R.string.messages_announce, R.string.messages_announce_hint, config.messageAnnounce) { app.settings.update { it.copy(messageAnnounce = !it.messageAnnounce) } }
     }
+
+    /** How trips are recorded and kept, and the prices and capacities their figures use. */
+    @Composable
+    private fun TripsPanel() = Panel(R.string.trips_title) { TripSettingsRows(app.trips) }
 
     /**
      * The voice assistant: on or off, the wake phrase, the Gemini key and model, and what it remembers.
