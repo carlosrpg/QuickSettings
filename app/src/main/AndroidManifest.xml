@@ -52,6 +52,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".settings.ClusterEditorActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <!-- "microphone": on Android 11 a foreground service gets the mic for voice search only
              with this type (the drawer is not an activity, so the app is never "on top"). -->
         <service

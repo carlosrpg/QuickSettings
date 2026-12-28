@@ -18,6 +18,7 @@ import app.jconfig.carbus.mock.MockCarMedia
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import com.carlosrpg.cherry.quicksettings.car.CarRepository
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterProjection
+import com.carlosrpg.cherry.quicksettings.cluster.ClusterWidgetStore
 import com.carlosrpg.cherry.quicksettings.car.seededMockBus
 import com.carlosrpg.cherry.quicksettings.media.CarClusterMediaSink
 import com.carlosrpg.cherry.quicksettings.media.ClusterMediaSync
@@ -54,6 +55,8 @@ class QuickSettingsApp : Application() {
     lateinit var media: MediaRepository private set
     lateinit var settings: SettingsStore private set
     lateinit var cluster: ClusterProjection private set
+    /** The widgets drawn over the instrument cluster, and where. */
+    val clusterWidgets by lazy { ClusterWidgetStore(this) }
     /** Writes an app's track to the instrument cluster when the setting is on; logs it off the car. */
     lateinit var clusterMedia: ClusterMediaSync private set
     val weather by lazy { WeatherRepository(this, scope) }

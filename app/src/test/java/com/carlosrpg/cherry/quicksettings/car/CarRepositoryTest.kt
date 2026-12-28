@@ -24,13 +24,33 @@ class CarRepositoryTest {
         val s = repo.state.value
         assertThat(s.batterySoc).isEqualTo(72)
         assertThat(s.regen).isEqualTo(RegenLevel.MEDIUM)
-        assertThat(s.batteryMode).isEqualTo(BatteryMode.SMART)
+        assertThat(s.batteryMode).isEqualTo(BatteryMode.FORCED)
         assertThat(s.electricRangeKm).isEqualTo(58)
         assertThat(s.fuelRangeKm).isEqualTo(554)
         assertThat(s.fuelPercent).isEqualTo(45)
         assertThat(s.outsideTempC).isEqualTo(14)
         assertThat(s.autoHold).isTrue()
         assertThat(s.laneKeep).isFalse()
+    }
+
+    @Test
+    fun `the last 50 km come from the items of the car's energy page`() = runBlocking {
+        val bus = seededMockBus()
+        val repo = CarRepository(bus, scope)
+        repo.refresh()
+        assertThat(repo.state.value.last50Kwh!!).isWithin(0.001).of(16.3)
+        assertThat(repo.state.value.last50Fuel!!).isWithin(0.001).of(5.4)
+        bus.sendItemValues(VDEventCarInfo.MODULE_READONLY_INFO, 36, intArrayOf(0xFF, 0xFF))
+        repo.refresh()
+        assertThat(repo.state.value.last50Fuel).isNull()
+    }
+
+    @Test
+    fun `the tyre warning is one bit per wheel, front left first`() = runBlocking {
+        val bus = seededMockBus().apply { sendItemValue(VDEventCarInfo.MODULE_READONLY_INFO, 95, 0b0101) }
+        val repo = CarRepository(bus, scope)
+        repo.refresh()
+        assertThat(repo.state.value.tyreAlerts).containsExactly(true, false, true, false).inOrder()
     }
 
     @Test

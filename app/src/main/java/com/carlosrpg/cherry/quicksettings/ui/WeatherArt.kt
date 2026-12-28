@@ -31,16 +31,16 @@ private val Drop = listOf(Color(0xFF8CCBFF), Color(0xFF2F7BFF))
 private val Bolt = listOf(Color(0xFFFFE45C), Color(0xFFFF9A1F))
 private val Mist = Color(0xB3C9D4E3)
 
-/** A full-colour picture of [kind]; clear and partly cloudy show the moon at night. */
+/** A full-colour picture of [kind]; clear and partly cloudy show the moon at night. [halo]: the glow around either. */
 @Composable
-fun WeatherArt(kind: WeatherKind, day: Boolean, size: Dp, modifier: Modifier = Modifier) {
+fun WeatherArt(kind: WeatherKind, day: Boolean, size: Dp, modifier: Modifier = Modifier, halo: Boolean = true) {
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension
         fun o(x: Float, y: Float) = Offset(x * s, y * s)
         when (kind) {
-            WeatherKind.CLEAR -> if (day) sun(o(.5f, .5f), .2f * s, rays = true) else moon(o(.5f, .5f), .28f * s, stars = true)
+            WeatherKind.CLEAR -> if (day) sun(o(.5f, .5f), .2f * s, halo) else moon(o(.5f, .5f), .28f * s, stars = true, halo)
             WeatherKind.PARTLY_CLOUDY -> {
-                if (day) sun(o(.37f, .36f), .15f * s, rays = true) else moon(o(.38f, .36f), .2f * s, stars = false)
+                if (day) sun(o(.37f, .36f), .15f * s, halo) else moon(o(.38f, .36f), .2f * s, stars = false, halo)
                 cloud(o(.58f, .6f), .7f * s, CloudLight)
             }
             WeatherKind.CLOUDY -> {
@@ -84,9 +84,9 @@ fun WeatherArt(kind: WeatherKind, day: Boolean, size: Dp, modifier: Modifier = M
     }
 }
 
-private fun DrawScope.sun(c: Offset, r: Float, rays: Boolean) {
-    drawCircle(Brush.radialGradient(listOf(SunHalo, Color.Transparent), c, r * 2.2f), r * 2.2f, c)
-    if (rays) for (i in 0 until 8) {
+private fun DrawScope.sun(c: Offset, r: Float, halo: Boolean) {
+    if (halo) drawCircle(Brush.radialGradient(listOf(SunHalo, Color.Transparent), c, r * 2.2f), r * 2.2f, c)
+    for (i in 0 until 8) {
         val a = (i * PI / 4).toFloat()
         val d = Offset(cos(a), sin(a))
         drawLine(SunRay, c + d * (r * 1.4f), c + d * (r * 1.95f), r * 0.24f, StrokeCap.Round)
@@ -94,8 +94,8 @@ private fun DrawScope.sun(c: Offset, r: Float, rays: Boolean) {
     drawCircle(Brush.radialGradient(SunCore, c - Offset(r * .3f, r * .3f), r * 1.6f), r, c)
 }
 
-private fun DrawScope.moon(c: Offset, r: Float, stars: Boolean) {
-    drawCircle(Brush.radialGradient(listOf(Color(0x33DDE6FF), Color.Transparent), c, r * 1.9f), r * 1.9f, c)
+private fun DrawScope.moon(c: Offset, r: Float, stars: Boolean, halo: Boolean) {
+    if (halo) drawCircle(Brush.radialGradient(listOf(Color(0x33DDE6FF), Color.Transparent), c, r * 1.9f), r * 1.9f, c)
     val face = Path().apply { addOval(Rect(c, r)) }
     val bite = Path().apply { addOval(Rect(c + Offset(r * .45f, -r * .35f), r * .85f)) }
     drawPath(Path().apply { op(face, bite, PathOperation.Difference) }, Brush.linearGradient(MoonFace, c - Offset(r, r), c + Offset(r, r)))

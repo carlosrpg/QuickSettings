@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import com.carlosrpg.cherry.quicksettings.automation.EngModeService
+import com.carlosrpg.cherry.quicksettings.cluster.ClusterWidget
 import com.carlosrpg.cherry.quicksettings.automation.AutomationStore
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -250,7 +251,9 @@ class SettingsActivity : ComponentActivity() {
                 QsText(stringResource(R.string.app_name), 26.sp, weight = FontWeight.Bold)
             }
             // Re-checked on every resume and every tick: grants happen in system settings or over adb.
-            key(refresh) { Permissions(config.tapToOpen, config.topBar, WidgetType.WEATHER in config.open || WidgetType.WEATHER in config.semi) }
+            val cluster by app.clusterWidgets.layout.collectAsState()
+            val weather = WidgetType.WEATHER in config.open || WidgetType.WEATHER in config.semi || cluster.placed.any { it.widget == ClusterWidget.WEATHER }
+            key(refresh) { Permissions(config.tapToOpen, config.topBar, weather) }
             // Wi-Fi and adb change elsewhere: their state is re-read every tick. Not keyed, so the
             // password field and switches keep their state (and focus) across ticks.
             if (wide) {
@@ -261,6 +264,7 @@ class SettingsActivity : ComponentActivity() {
                         PositionPanel(config)
                         if (config.topBar) TopBarPanel(config)
                         ClusterPanel(config)
+                        ClusterWidgetsPanel()
                         UpdatePanel()
                     }
                     Column(Modifier.weight(1f), verticalArrangement = gap) {
@@ -277,6 +281,7 @@ class SettingsActivity : ComponentActivity() {
                 WidgetsPanel(config)
                 if (config.topBar) TopBarPanel(config)
                 ClusterPanel(config)
+                ClusterWidgetsPanel()
                 PhonesPanel(config)
                 AssistantPanel()
                 MessagesPanel(config)
@@ -902,6 +907,15 @@ class SettingsActivity : ComponentActivity() {
             }
             Toggle(on, label, onToggle)
         }
+    }
+
+    /** The widgets over the instrument cluster: on or off here, chosen and placed in [ClusterEditorActivity]. */
+    @Composable
+    private fun ClusterWidgetsPanel() = Panel(R.string.cw_panel) {
+        val layout by app.clusterWidgets.layout.collectAsState()
+        SwitchRow(R.string.cw_on, R.string.cw_on_hint, layout.on) { app.clusterWidgets.save(layout.copy(on = !layout.on)) }
+        val customize = stringResource(R.string.cw_customize)
+        GlassButton(Icons.Tune, customize, { open(Intent(this@SettingsActivity, ClusterEditorActivity::class.java)) }, label = customize)
     }
 
     @Composable

@@ -144,6 +144,17 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         return relay.hasWindowOf(packageName, display) == true && relay.hasWindowOf(packageName, Display.DEFAULT_DISPLAY) == true
     }
 
+    /**
+     * Switches the cluster to its navigation view, where the widgets show, while they are being placed, and back.
+     * Nothing is sent while an app this class put there holds that view, nor back while a navigation app still has a window there.
+     */
+    fun preview(on: Boolean) {
+        if (_onCluster.value != null) return
+        val display = clusterDisplayId()
+        if (!on && display != null && dualWindowApps.keys.any { TapRelayService.instance?.hasWindowOf(it, display) == true }) return
+        runCatching { if (on) signals?.toCluster() else signals?.toCenter() }
+    }
+
     /** [packageName]'s window left the cluster without a bring-back (the app closed): the cluster's view goes back. */
     fun clusterWindowGone(packageName: String) {
         if (_onCluster.value != packageName) return
