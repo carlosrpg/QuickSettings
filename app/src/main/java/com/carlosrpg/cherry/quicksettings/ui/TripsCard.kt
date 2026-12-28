@@ -1024,7 +1024,7 @@ private fun PriceStepper(label: String, value: Double?, step: Double, locale: Lo
         fun next(by: Int) = ((value ?: 0.0) + by * step).let { if (it < step / 2) null else (it / step).roundToInt() * step }
         GlassButton(null, "−10", { onChange(next(-10)) }, label = "−10", size = 44.dp)
         GlassButton(Icons.Minus, "−", { onChange(next(-1)) }, size = 44.dp)
-        QsText(value?.let(format) ?: stringResource(R.string.trips_price_unset), 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.width(110.dp))
+        QsText(value?.let(format) ?: stringResource(R.string.trips_price_unset), 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.width(120.dp))
         GlassButton(Icons.Plus, "+", { onChange(next(1)) }, size = 44.dp)
         GlassButton(null, "+10", { onChange(next(10)) }, label = "+10", size = 44.dp)
     }
