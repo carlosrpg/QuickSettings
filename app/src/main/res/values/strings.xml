@@ -179,13 +179,8 @@
     <string name="cw_size_all">Size of all</string>
     <string name="cw_size">Size: %s</string>
     <string name="cw_tyres">Tyre pressure</string>
-    <string name="cw_tyres_hint">The car does not say which unit it uses. Pick the line that matches the car\'s own tyre screen, or another app that shows them (front left, front right, rear left, rear right). If none matches, pick none.</string>
-    <string name="cw_tyres_none">The car has sent no pressure this app can read. Drive a little so the sensors wake up, then look again. The widget still turns a wheel red when the car warns about it.</string>
     <string name="cw_trip">Current trip</string>
     <string name="cw_trip_label">Trip consumption</string>
-    <string name="cw_tyre_temp">Tyre temperature</string>
-    <string name="cw_tyre_temp_hint">Pick the line that matches the car\'s own tyre screen, or none to leave it out.</string>
-    <string name="cw_tyre_temp_none">The car sends nothing beside the pressures that reads as a temperature.</string>
     <string name="cw_last_50">Last 50 km</string>
     <string name="cw_ac_temp">Air conditioning</string>
     <string name="cw_fan">Fan speed</string>

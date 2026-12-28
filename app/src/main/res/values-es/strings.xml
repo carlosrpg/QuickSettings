@@ -178,13 +178,8 @@
     <string name="cw_size_all">Tamaño de todos</string>
     <string name="cw_size">Tamaño: %s</string>
     <string name="cw_tyres">Presión de neumáticos</string>
-    <string name="cw_tyres_hint">El auto no indica qué unidad usa. Elige la línea que coincida con la pantalla de neumáticos del propio auto o de otra app que la muestre (delantero izquierdo, delantero derecho, trasero izquierdo, trasero derecho). Si ninguna coincide, no elijas.</string>
-    <string name="cw_tyres_none">El auto aún no ha enviado una presión que esta app pueda leer. Conduce un poco para que los sensores despierten y vuelve a mirar. El widget sigue marcando en rojo la rueda sobre la que el auto avise.</string>
     <string name="cw_trip">Viaje actual</string>
     <string name="cw_trip_label">Consumo del viaje</string>
-    <string name="cw_tyre_temp">Temperatura de neumáticos</string>
-    <string name="cw_tyre_temp_hint">Elige la línea que coincida con la pantalla de neumáticos del propio auto, o ninguna para no mostrarla.</string>
-    <string name="cw_tyre_temp_none">Junto con las presiones, el auto no envía nada que parezca una temperatura.</string>
     <string name="cw_last_50">Últimos 50 km</string>
     <string name="cw_ac_temp">Aire acondicionado</string>
     <string name="cw_fan">Ventilador</string>

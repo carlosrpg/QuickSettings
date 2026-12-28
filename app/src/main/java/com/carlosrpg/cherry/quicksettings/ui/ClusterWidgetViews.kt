@@ -168,7 +168,7 @@ fun ClusterWidgetView(widget: ClusterWidget, layout: ClusterLayout, data: Cluste
         }
         ClusterWidget.ASSIST -> Assists(car)
         ClusterWidget.REGEN -> Badge { RegenDial(car.regen, 38.dp) }
-        ClusterWidget.TYRES -> Tyres(layout.tyreFormat?.let { f -> car.tyreRaw?.let(f::kpa) }, layout.tyreTemp?.let { t -> car.tyreRaw?.let(t::celsius) }, car.tyreAlerts, locale)
+        ClusterWidget.TYRES -> Tyres(car.tyreKpa, car.tyreAlerts, locale)
         ClusterWidget.BATTERY -> Reading(Icons.Battery, Qs.chargeColor(car.batterySoc), car.batterySoc?.let { "$it%" } ?: NONE, car.electricRangeKm?.let { "$it km" })
         ClusterWidget.FUEL -> Reading(Icons.Fuel, Qs.Fuel, car.fuelPercent?.let { "$it%" } ?: NONE, car.fuelRangeKm?.let { "$it km" })
         ClusterWidget.RANGE -> Reading(Icons.Lane, Qs.TextSoft, totalRange(car.electricRangeKm, car.fuelRangeKm)?.toString() ?: NONE, "km")
@@ -363,15 +363,9 @@ private fun pressure(kpa: Double?, psi: Boolean, locale: Locale): String = when 
     else -> String.format(locale, "%.1f", kpa / 100)
 }
 
-/** One reading of the four wheels, front to rear and left to right, in both units, for the editor's choice. */
-fun pressuresText(kpa: List<Double?>, locale: Locale): String =
-    "${kpa.joinToString(" ") { pressure(it, true, locale) }} psi  ·  ${kpa.joinToString(" ") { pressure(it, false, locale) }} bar"
-
-fun temperaturesText(celsius: List<Int?>): String = "${celsius.joinToString(" ") { it?.toString() ?: NONE }} °C"
-
-/** The car from above, each wheel's pressure and temperature beside it; a wheel the car warns about turns red, number and all. */
+/** The car from above, each wheel's pressure beside it; a wheel the car warns about turns red, number and all. */
 @Composable
-private fun Tyres(kpa: List<Double?>?, celsius: List<Int?>?, alerts: List<Boolean>?, locale: Locale) {
+private fun Tyres(kpa: List<Double?>?, alerts: List<Boolean>?, locale: Locale) {
     val psi = usesPsi(locale)
     fun alert(wheel: Int) = alerts?.get(wheel) == true
     val side: @Composable (Int, Alignment.Horizontal) -> Unit = { front, align ->
@@ -382,7 +376,6 @@ private fun Tyres(kpa: List<Double?>?, celsius: List<Int?>?, alerts: List<Boolea
                         Value(pressure(kpa?.get(wheel), psi, locale), 21.sp, if (alert(wheel)) Qs.EnergyCritical else Qs.Text, Modifier.alignByBaseline())
                         UnitText(if (psi) "psi" else "bar", Modifier.alignByBaseline())
                     }
-                    celsius?.get(wheel)?.let { UnitText("$it °C") }
                 }
             }
         }

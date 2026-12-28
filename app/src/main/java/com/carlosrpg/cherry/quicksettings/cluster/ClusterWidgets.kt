@@ -18,14 +18,10 @@ data class PlacedWidget(val widget: ClusterWidget, val x: Float, val y: Float, v
 /**
  * @property on draw the widgets whenever the car has a cluster display.
  * @property scale the size of all of them, as a multiple of the standard one.
- * @property tyreFormat how to read the car's tyre pressures, picked by the driver ([TyreFormat.candidates]); null = not yet.
- * @property tyreTemp the same for their temperatures.
  */
 data class ClusterLayout(
     val on: Boolean = false,
     val scale: Float = 1f,
-    val tyreFormat: TyreFormat? = null,
-    val tyreTemp: TyreTemp? = null,
     val placed: List<PlacedWidget> = emptyList(),
 ) {
     /** With [widget] at ([x], [y]), on the grid and on top of the others; null [x] takes it out. */
@@ -76,75 +72,6 @@ data class ClusterLayout(
     }
 }
 
-/**
- * How to read the car's tyre pressure item (read-only 140). The item exists by name only: no app on the head unit
- * reads it, so neither its layout nor its unit is known. Rather than show a guess, the editor offers every reading
- * that makes sense ([candidates]) and the driver picks the one that matches the car's own tyre screen.
- * The wheels are front left, front right, rear left, rear right, as in the car's pressure warning.
- */
-data class TyreFormat(val layout: Layout, val kpaPerUnit: Double) {
-    /** The first wheel's index, the step to the next one's, and whether each takes two bytes (big-endian). */
-    enum class Layout(val start: Int, val step: Int, val wide: Boolean = false) {
-        FIRST_FOUR(0, 1), LAST_FOUR(4, 1), EVEN(0, 2), ODD(1, 2), WORDS(0, 2, wide = true), AFTER_WORDS(8, 1);
-
-        /** The numbers of [raw] this layout takes. */
-        val indices: Set<Int> get() = (0..3).flatMap { w -> (start + w * step).let { if (wide) listOf(it, it + 1) else listOf(it) } }.toSet()
-
-        /** What [raw] holds per wheel; null when it is too short. */
-        fun values(raw: List<Int>): List<Int>? = if (raw.size <= indices.max()) null else List(4) { wheel ->
-            val i = start + wheel * step
-            if (wide) ((raw[i] and 0xFF) shl 8) or (raw[i + 1] and 0xFF) else raw[i] and 0xFF
-        }
-    }
-
-    /** kPa per wheel, null for a wheel that gives no believable value (a sensor asleep); null when the item is too short. */
-    fun kpa(raw: List<Int>): List<Double?>? = layout.values(raw)?.map { value ->
-        // All ones is how the car's other items say "no value".
-        if (value == if (layout.wide) 0xFFFF else 0xFF) null else (value * kpaPerUnit).takeIf { it in READABLE }
-    }
-
-    fun encode() = "${layout.name}:$kpaPerUnit"
-
-    companion object {
-        private val READABLE = 50.0..500.0
-        /** Four tyres in use: what a reading must give on every wheel to be offered. */
-        private val USUAL = 150.0..350.0
-        /** The units tyre sensors commonly send: kPa, tenths of them, bar/10, bar/100 is kPa, psi and its tenths, and the usual sensor steps. */
-        private val UNITS = listOf(1.0, 0.1, 10.0, KPA_PER_PSI, KPA_PER_PSI / 10, 1.373, 2.0, 2.5, 2.75, 4.0)
-
-        fun candidates(raw: List<Int>): List<TyreFormat> = Layout.entries.flatMap { l -> UNITS.map { TyreFormat(l, it) } }
-            .filter { f -> f.kpa(raw)?.all { it != null && it in USUAL } == true }
-            .distinctBy { f -> f.kpa(raw)!!.map { (it!! / KPA_PER_PSI).roundToInt() } }
-
-        fun decode(value: String?): TyreFormat? {
-            val (name, unit) = value?.split(':')?.takeIf { it.size == 2 } ?: return null
-            return TyreFormat(Layout.entries.firstOrNull { it.name == name } ?: return null, unit.toDoubleOrNull()?.takeIf { it > 0 } ?: return null)
-        }
-    }
-}
-
-/** Where the tyre temperatures may sit in the same item, and what the sensors add to keep them positive. Picked like [TyreFormat]. */
-data class TyreTemp(val layout: TyreFormat.Layout, val offset: Int) {
-    /** °C per wheel, null for a wheel that gives no believable value; zero and all ones are none at all. */
-    fun celsius(raw: List<Int>): List<Int?>? = layout.values(raw)?.map { value -> (value - offset).takeIf { value != 0 && value != 0xFF && it in -40..120 } }
-
-    fun encode() = "${layout.name}:$offset"
-
-    companion object {
-        /** The readings that make sense in the numbers [pressure] leaves over: tyres not far from one another. */
-        fun candidates(raw: List<Int>, pressure: TyreFormat): List<TyreTemp> = TyreFormat.Layout.entries
-            .filter { l -> !l.wide && l.indices.none { it in pressure.layout.indices } && l.values(raw)?.any { it != 0 } == true }
-            .flatMap { l -> listOf(0, 40, 50).map { TyreTemp(l, it) } }
-            .filter { t -> t.celsius(raw)!!.let { all -> all.all { it != null && it in -20..80 } && all.maxOf { it!! } - all.minOf { it!! } <= 25 } }
-            .distinctBy { it.celsius(raw) }
-
-        fun decode(value: String?): TyreTemp? {
-            val (name, offset) = value?.split(':')?.takeIf { it.size == 2 } ?: return null
-            return TyreTemp(TyreFormat.Layout.entries.firstOrNull { it.name == name } ?: return null, offset.toIntOrNull() ?: return null)
-        }
-    }
-}
-
 const val KPA_PER_PSI = 6.894757
 
 /** The cluster widgets' settings. Apart from [com.carlosrpg.cherry.quicksettings.settings.QsConfig], since a drag changes them many times a second. */
@@ -154,8 +81,6 @@ class ClusterWidgetStore(context: Context) {
         ClusterLayout(
             on = prefs.getBoolean("on", false),
             scale = prefs.getFloat("scale", 1f),
-            tyreFormat = TyreFormat.decode(prefs.getString("tyre_format", null)),
-            tyreTemp = TyreTemp.decode(prefs.getString("tyre_temp", null)),
             placed = ClusterLayout.decode(prefs.getString("placed", null)),
         )
     )
@@ -172,8 +97,6 @@ class ClusterWidgetStore(context: Context) {
         prefs.edit()
             .putBoolean("on", layout.on)
             .putFloat("scale", layout.scale)
-            .putString("tyre_format", layout.tyreFormat?.encode())
-            .putString("tyre_temp", layout.tyreTemp?.encode())
             .putString("placed", ClusterLayout.encode(layout.placed))
             .apply()
     }

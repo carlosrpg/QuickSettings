@@ -178,13 +178,8 @@
     <string name="cw_size_all">Taille de tous</string>
     <string name="cw_size">Taille : %s</string>
     <string name="cw_tyres">Pression des pneus</string>
-    <string name="cw_tyres_hint">La voiture n’indique pas l’unité utilisée. Choisissez la ligne qui correspond à l’écran des pneus de la voiture ou d’une autre application qui l’affiche (avant gauche, avant droit, arrière gauche, arrière droit). Si aucune ne correspond, n’en choisissez pas.</string>
-    <string name="cw_tyres_none">La voiture n’a pas encore envoyé de pression lisible par cette application. Roulez un peu pour réveiller les capteurs, puis regardez à nouveau. Le widget marque toujours en rouge la roue signalée par la voiture.</string>
     <string name="cw_trip">Trajet en cours</string>
     <string name="cw_trip_label">Conso du trajet</string>
-    <string name="cw_tyre_temp">Température des pneus</string>
-    <string name="cw_tyre_temp_hint">Choisissez la ligne qui correspond à l’écran des pneus de la voiture, ou aucune pour ne pas l’afficher.</string>
-    <string name="cw_tyre_temp_none">Avec les pressions, la voiture n’envoie rien qui ressemble à une température.</string>
     <string name="cw_last_50">50 derniers km</string>
     <string name="cw_ac_temp">Climatisation</string>
     <string name="cw_fan">Ventilateur</string>

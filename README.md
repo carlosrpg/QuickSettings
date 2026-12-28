@@ -39,15 +39,15 @@ builds).
 
 Settings > **Widgets on the cluster** draws small widgets over whatever the cluster's navigation view shows
 (Waze, Maps or nothing): the current trip (distance, time, kWh/100 km
-and km/L), the car's own averages over the last 50 km, battery mode (with its target when forced) and regeneration as icons, the four driver assists, tyre pressures and
-temperatures, the air conditioning's temperature (both zones when they are apart) and fan level, the weather with the
+and km/L), the car's own averages over the last 50 km, battery mode (with its target when forced) and regeneration as icons, the four driver assists, tyre pressures,
+the air conditioning's temperature (both zones when they are apart) and fan level, the weather with the
 outside temperature, battery, fuel, total range and the track playing. **Customize** opens a miniature of the cluster to drag them
 onto; the cluster follows the finger. Tap one and pull a corner to resize it; with none picked, the slider sizes all of them. The widgets have no background, only an outline and shadow. They are only seen while the cluster is in its navigation view, which **Show on the
 cluster** turns on while placing them. The oval drawn there is approximate.
 
-The car's tyre item (read-only 140) has no known format, so the app never guesses: the editor lists every
-reading that makes sense and the driver picks the one matching the car's own tyre screen. The car's per-wheel warning (read-only
-95) needs no choice and turns the wheel red. None of this is confirmed on the car yet.
+The tyre pressures are read-only item 140: a byte per wheel (front left, front right, rear left, rear right) in steps of
+1.373 kPa, 255 for no reading, as the car's own cluster reads them. They show once the sensors wake up, after driving a
+little. The per-wheel warning (read-only 95) turns the wheel red. The car sends no tyre temperature. Not yet confirmed on the car.
 
 ## How it gets its data
 

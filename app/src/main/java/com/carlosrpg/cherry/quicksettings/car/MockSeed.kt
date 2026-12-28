@@ -25,7 +25,7 @@ fun seededMockBus(): MockCarBus = MockCarBus().apply {
     sendItemValues(readonly, TelemetryIds.ITEM_RANGE_KM, intArrayOf(0x02, 0x2A)) // 554 km
     sendItemValues(readonly, 82, intArrayOf(0, 163, 0, 0)) // 16.3 kWh/100 km over the last 50 km
     sendItemValues(readonly, 36, intArrayOf(0, 54)) // 5.4 L/100 km
-    sendItemValues(readonly, 140, intArrayOf(172, 174, 168, 170, 71, 72, 70, 71)) // made up: pressures, then temperatures
+    sendItemValues(readonly, 140, intArrayOf(181, 183, 176, 178)) // 36 36 35 35 psi
     sendItemValues(readonly, TelemetryIds.ITEM_FUEL_PERCENT, intArrayOf(0x01, 0xC2)) // 45.0 %
     sendItemValue(VDEventCarInfo.MODULE_HVAC, ClimateSwitch.POWER.item, ClimateSwitch.POWER.command(true))
     sendItemValue(VDEventCarInfo.MODULE_HVAC, CabinTempSpec.ITEM_PASSENGER_WRITE, CabinTempSpec.toRaw(24))
