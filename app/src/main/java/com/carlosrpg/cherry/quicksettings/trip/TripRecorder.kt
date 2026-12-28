@@ -38,7 +38,8 @@ data class LiveTrip(
 
 /**
  * Records trips on its own loop, whether or not the drawer is out: it polls the car every 2 s while
- * driving, every 15 s while a trip is parked and every 10 s otherwise. Only reads, never writes.
+ * driving, every 15 s while a trip is parked and every 10 s otherwise. Only reads, except clearing
+ * the car's Trip B when a new trip opens while the driver's "Use Trip B" setting is on.
  *
  * Positions come from the passive provider: the car's own navigation and telematics services keep GPS
  * running every second, so listening costs nothing, and it stays on: its speed stands in for the car's
@@ -66,6 +67,12 @@ class TripRecorder(
     private var listening = false
     private var passive = false
     private var lastPowerRaw: Int? = null
+    /** Trip B of the current trip: anchored at its start after the clear, kept in memory and in prefs. */
+    private var tripBAnchor: TripBAnchor? = null
+    /** Trip waiting for the car to apply our Trip B clear, and the km Trip B showed before the clear. */
+    private var tripBClearStartMs: Long? = null
+    private var tripBClearFromKm: Double? = null
+    private var tripBClearSentMs: Long = 0L
     private val places = PlaceLookup(context)
     private var lastPersistMs = 0L
     /** When every item of the car's was last read for the trip being driven ([TripTracker.onSweep]). */
@@ -83,8 +90,16 @@ class TripRecorder(
             lock.withLock {
                 tracker.open = store.loadOpen()
                 tracker.calibration = store.loadCalibration()
+                val open = tracker.open
+                tripBAnchor = if (store.settings.value.useTripB && open != null) {
+                    store.loadTripBAnchor()?.takeIf { it.startMs == open.startMs }
+                } else null
+                if (tripBAnchor == null) store.saveTripBAnchor(null)
             }
-            store.log("start: ${tracker.open?.let { "resumed trip from ${it.startMs}${if (it.parkedSinceMs != null) ", parked" else ""}" } ?: "no open trip"}")
+            store.log(
+                "start: ${tracker.open?.let { "resumed trip from ${it.startMs}${if (it.parkedSinceMs != null) ", parked" else ""}" } ?: "no open trip"}" +
+                    (tripBAnchor?.let { "; tripB anchor ${it.startMs} km ${one(it.lastKm)} avg ${one(it.lastKwhPer100)}" } ?: ""),
+            )
             scope.launch(Dispatchers.IO) { addMissingPlaces() }
             store.prune(System.currentTimeMillis())
             while (true) {
@@ -96,8 +111,10 @@ class TripRecorder(
 
     /** One poll; returns how long to wait before the next. */
     private suspend fun step(): Long {
-        val reading = car.readTrip(System.currentTimeMillis())
+        val settings = store.settings.value
+        val reading = car.readTrip(System.currentTimeMillis(), settings.useTripB)
         var sweepDue = false
+        var clearFor: Long? = null
         if (reading != null) {
             // The item can read "off" on the move: a car that moves is on.
             val on = if ((GpsSpeed.atLeast(reading.speedKmh) ?: 0) > 0) true else reading.ignitionOn
@@ -109,11 +126,51 @@ class TripRecorder(
             lastPowerRaw = reading.powerModeRaw
         }
         val (finished, live) = lock.withLock {
-            tracker.settings = store.settings.value
+            tracker.settings = settings
             tracker.electricAverage = electricAverage(store.trips.value)
             val before = tracker.open
             val parkedBefore = before?.parkedSinceMs
-            val done = if (reading != null) tracker.onReading(reading) else tracker.tick(System.currentTimeMillis())
+            val nowMs = reading?.timeMs ?: System.currentTimeMillis()
+            if (!settings.useTripB) {
+                if (tripBAnchor != null || tripBClearStartMs != null) {
+                    tripBAnchor = null
+                    tripBClearStartMs = null
+                    tripBClearFromKm = null
+                    store.saveTripBAnchor(null)
+                    store.log("tripB: off")
+                }
+            } else if (reading != null) {
+                if (tripBClearStartMs != null) {
+                    val pending = tripBClearStartMs!!
+                    val km = reading.tripBKm
+                    if (confirmTripBClear(km, tripBClearFromKm)) {
+                        val anchor = TripBAnchor(pending, km!!, saneTripBAverage(reading.tripBKwhPer100))
+                        tripBAnchor = anchor
+                        tripBClearStartMs = null
+                        tripBClearFromKm = null
+                        store.saveTripBAnchor(anchor)
+                        store.log("tripB: cleared for trip $pending, km ${one(anchor.lastKm)} avg ${one(anchor.lastKwhPer100)}")
+                    } else if (nowMs - tripBClearSentMs > TRIPB_CLEAR_TIMEOUT_MS) {
+                        tripBClearStartMs = null
+                        tripBClearFromKm = null
+                        store.log("tripB: clear not confirmed; this trip keeps its own energy")
+                    }
+                } else {
+                    val anchor = tripBAnchor
+                    if (anchor != null && before != null && anchor.startMs == before.startMs) {
+                        when (val change = observeTripB(anchor, nowMs, reading.tripBKm, reading.tripBKwhPer100)) {
+                            is TripBChange.Updated -> tripBAnchor = change.anchor
+                            is TripBChange.Reset -> {
+                                tripBAnchor = change.anchor
+                                store.log("tripB: reset outside the app; this trip keeps its own energy")
+                            }
+                            TripBChange.None -> Unit
+                        }
+                    }
+                }
+            }
+            val doneRaw = if (reading != null) tracker.onReading(reading) else tracker.tick(System.currentTimeMillis())
+            val done = doneRaw?.let { if (settings.useTripB) calibrateTrip(it) else it }
             val now = tracker.open
             // The finished trip is on disk before the open one is dropped: the head unit may go off any moment now.
             done?.let { store.save(it) }
@@ -132,6 +189,31 @@ class TripRecorder(
             }
             if (before != null && now !== before && done == null) store.log("trip ${before.startMs} ended, too short to keep")
             if (now != null && now !== before) store.log("trip ${now.startMs} opened (soc ${now.socStart ?: "-"}, odo ${now.odoStart ?: "-"})")
+            if (settings.useTripB && now != null && now !== before) {
+                tripBAnchor = null
+                store.saveTripBAnchor(null)
+                val baseline = reading?.tripBKm?.takeIf { it.isFinite() }
+                if (baseline != null) {
+                    tripBClearStartMs = now.startMs
+                    tripBClearFromKm = baseline
+                    tripBClearSentMs = reading.timeMs
+                    store.saveOpen(now)
+                    lastPersistMs = System.currentTimeMillis()
+                    clearFor = now.startMs
+                    store.log("tripB: clearing for trip ${now.startMs} (was km ${one(baseline)})")
+                } else {
+                    tripBClearStartMs = null
+                    tripBClearFromKm = null
+                    store.log("tripB: not cleared for trip ${now.startMs} (Trip B unavailable)")
+                }
+            } else if (settings.useTripB && now == null) {
+                if (tripBClearStartMs != null) {
+                    store.log("tripB: trip ended before the clear was confirmed; it keeps its own energy")
+                    tripBClearStartMs = null
+                    tripBClearFromKm = null
+                }
+                tripBAnchor = null
+            }
             if (now != null && now === before && (now.parkedSinceMs == null) != (parkedBefore == null)) {
                 store.log("trip ${now.startMs} ${if (now.parkedSinceMs != null) "parked" else "driving again"}")
             }
@@ -154,12 +236,30 @@ class TripRecorder(
             if (now !== before || now?.parkedSinceMs != before?.parkedSinceMs || System.currentTimeMillis() - lastPersistMs > PERSIST_MS) {
                 store.saveOpen(now)
                 store.saveCalibration(tracker.calibration)
+                store.saveTripBAnchor(tripBAnchor)
                 lastPersistMs = System.currentTimeMillis()
             }
             // Built under the lock: a location fix may be adding to the route meanwhile.
             done to now?.let { open ->
-                val so = tracker.snapshot(System.currentTimeMillis())
+                val raw = tracker.snapshot(System.currentTimeMillis())
+                val so = if (raw != null && settings.useTripB) raw.withTripB(tripBAnchor) else raw
                 LiveTrip(open.startMs, open.distanceKm, open.parkedSinceMs != null, so?.energyPer100, so?.fuelPer100, so?.energyEstimated ?: true, so)
+            }
+        }
+        val clearing = clearFor
+        if (clearing != null) {
+            val attempted = car.clearTripB()
+            lock.withLock {
+                if (tripBClearStartMs == clearing) {
+                    if (attempted) {
+                        tripBClearSentMs = System.currentTimeMillis()
+                        store.log("tripB: clear for trip $clearing sent")
+                    } else {
+                        tripBClearStartMs = null
+                        tripBClearFromKm = null
+                        store.log("tripB: clear for trip $clearing failed")
+                    }
+                }
             }
         }
         // A finished trip is a fine moment to drop the old ones: at most a few times a day.
@@ -177,6 +277,7 @@ class TripRecorder(
                 lock.withLock {
                     tracker.onSweep(all)
                     store.saveOpen(tracker.open)
+                    store.saveTripBAnchor(tripBAnchor)
                 }
             }
         }
@@ -279,16 +380,44 @@ class TripRecorder(
     fun endNow() {
         scope.launch(Dispatchers.IO) {
             val trip = lock.withLock {
-                tracker.endNow().also { done ->
-                    done?.let { store.save(it) }
-                    store.log("trip ended by hand${done?.let { ": ${it.startMs}" } ?: " (too short, dropped)"}")
-                    store.saveOpen(null)
+                val endedStart = tracker.open?.startMs
+                val done = tracker.endNow()
+                val saved = done?.let { if (store.settings.value.useTripB) calibrateTrip(it) else it }
+                saved?.let { store.save(it) }
+                if (endedStart != null && tripBClearStartMs == endedStart) {
+                    tripBClearStartMs = null
+                    tripBClearFromKm = null
                 }
+                tripBAnchor = null
+                store.log("trip ended by hand${saved?.let { ": ${it.startMs}" } ?: " (too short, dropped)"}")
+                store.saveOpen(null)
+                store.saveTripBAnchor(null)
+                saved
             }
             _live.value = null
             withContext(Dispatchers.Main) { listen(false) }
             trip?.let(::addEndPlace)
         }
+    }
+
+    /** Uses this trip's cleared Trip B average when available; logs why not otherwise. */
+    private fun calibrateTrip(done: Trip): Trip {
+        val adjusted = done.withTripB(tripBAnchor)
+        if (adjusted === done) {
+            val why = when {
+                tripBClearStartMs == done.startMs -> "waiting for the clear"
+                tripBAnchor == null -> "no Trip B anchor"
+                tripBAnchor?.startMs != done.startMs -> "Trip B is not for this trip"
+                else -> "no Trip B average"
+            }
+            store.log("tripB: not used ($why)")
+            return done
+        }
+        store.log(
+            "tripB: used ${one(tripBAnchor?.lastKwhPer100)} kWh/100km over ${one(done.distanceKm)} km; " +
+                "energy ${one(done.energyKwh)} -> ${one(adjusted.energyKwh)} kWh",
+        )
+        return adjusted
     }
 
     companion object {
@@ -300,5 +429,8 @@ class TripRecorder(
         private const val GPS_INTERVAL_MS = 2_000L
         private const val GEOCODE_RETRY_MS = 60_000L
         private const val SWEEP_MS = 5 * 60_000L
+        private const val TRIPB_CLEAR_TIMEOUT_MS = 20_000L
     }
 }
+
+private fun one(v: Double?) = v?.let { "%.1f".format(Locale.ROOT, it) } ?: "-"

@@ -62,6 +62,12 @@ data class Trip(
     val pinned: Boolean = false,
     /** The figures by the car's unshown items beside the usual ones, and which this trip shows; null when none was read. */
     val checks: TripChecks? = null,
+    /** The energy before the Trip B calibration; null when no Trip B factor was applied. */
+    val ownEnergyKwh: Double? = null,
+    /** The factor Trip B applied to [energyKwh]; null when none. */
+    val tripBFactor: Double? = null,
+    /** [energyKwh] is the car's Trip B average over total distance. */
+    val energyByTripB: Boolean = false,
 ) {
     val durationMs: Long get() = endMs - startMs
 
@@ -78,7 +84,9 @@ data class Trip(
      * kWh per 100 km over [batteryKm]. With the engine off the battery gave the trip's net use and, on top, what the
      * engine had put into it: the engine mostly runs to recharge, and that charge is driven on later.
      */
-    val energyPer100: Double? get() = energyKwh?.takeIf { batteryKm >= MIN_RATE_KM }?.let { (it + engineGainKwh) / batteryKm * 100 }
+    val energyPer100: Double? get() =
+        if (energyByTripB) energyKwh?.takeIf { distanceKm >= MIN_RATE_KM }?.let { it / distanceKm * 100 }
+        else energyKwh?.takeIf { batteryKm >= MIN_RATE_KM }?.let { (it + engineGainKwh) / batteryKm * 100 }
 
     /**
      * The distance the fuel answers for: the km with the engine running, and the km its charge is good for at the
@@ -130,6 +138,8 @@ data class Trip(
         if (sample) put("sample", true)
         if (pinned) put("pinned", true)
         checks?.let { put("checks", it.toJson()) }
+        putOpt("ownKwh", ownEnergyKwh); putOpt("tripBFactor", tripBFactor)
+        if (energyByTripB) put("energyByTripB", true)
     }
 
     companion object {
@@ -167,6 +177,9 @@ data class Trip(
             sample = o.optBoolean("sample"),
             pinned = o.optBoolean("pinned"),
             checks = o.optJSONObject("checks")?.let(TripChecks::fromJson),
+            ownEnergyKwh = o.doubleOrNull("ownKwh"),
+            tripBFactor = o.doubleOrNull("tripBFactor"),
+            energyByTripB = o.optBoolean("energyByTripB", false),
         )
 
         private fun placeJson(p: Place) = JSONObject().put("short", p.short).put("full", p.full)
@@ -220,6 +233,7 @@ data class TripSettings(
     val tankL: Double = DEFAULT_TANK_L,
     val batteryKwh: Double = DEFAULT_BATTERY_KWH,
     val keepMonths: Int = DEFAULT_KEEP_MONTHS,
+    val useTripB: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_KEEP_MONTHS = 3

@@ -983,6 +983,17 @@ private fun ColumnScope.TripSettingsPanel(recorder: TripRecorder) {
                 )
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QsText(stringResource(R.string.trips_use_trip_b), 15.sp, modifier = Modifier.weight(1f))
+            Segmented(
+                options = listOf(false, true),
+                selected = settings.useTripB,
+                label = { stringResource(if (it) R.string.pill_on else R.string.pill_off) },
+                accent = Qs.Route,
+                onSelect = { on -> recorder.store.updateSettings { it.copy(useTripB = on) } },
+                modifier = Modifier.width(160.dp),
+            )
+        }
         PriceStepper(stringResource(R.string.trips_fuel_price), settings.fuelPrice, FUEL_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(fuelPrice = p) } }
         PriceStepper(stringResource(R.string.trips_energy_price), settings.energyPrice, ENERGY_PRICE_STEP, locale) { p -> recorder.store.updateSettings { it.copy(energyPrice = p) } }
         PriceStepper(stringResource(R.string.trips_tank), settings.tankL, 1.0, locale, { litres(it, locale) }) { v -> v?.let { recorder.store.updateSettings { s -> s.copy(tankL = v) } } }

@@ -86,12 +86,14 @@ enum class AssistBlock { IGNITION_OFF, TOO_FAST, UNAVAILABLE }
 private const val ENERGY = VDEventCarInfo.MODULE_NEW_ENERGY
 private const val READONLY = VDEventCarInfo.MODULE_READONLY_INFO
 private const val HVAC = VDEventCarInfo.MODULE_HVAC
+/** `ID_TripB_KmCmdClr`: the stock energy page's trip reset, written with 1. */
+private const val ITEM_TRIPB_CLEAR = 86
 
 /**
  * Reads the car by polling: CarInfo has no subscribe, and values change from other places
  * (stock settings, voice, physical buttons), so [refresh] runs on the overlay's heartbeat and
- * after each write. Writes happen only from explicit user actions. Ids and encodings all come from
- * jconfig-carbus.
+ * after each write. Writes happen only from explicit user actions, including the opt-in Trip B
+ * reset. Ids and encodings all come from jconfig-carbus.
  */
 class CarRepository(
     private val bus: CarBus,
@@ -196,6 +198,25 @@ class CarRepository(
         ENERGY, NewEnergyIds.ITEM_SOC_TARGET,
         percent.coerceIn(NewEnergyIds.SOC_TARGET_MIN, NewEnergyIds.SOC_TARGET_MAX),
     )
+
+    /**
+     * Clears the car's Trip B counters, the same command as the stock energy page's reset. Only the
+     * trip recorder calls it, and only while the driver's "Use Trip B" setting is on. Returns whether
+     * the write call came back, not whether the car applied it; the next Trip B reading says that.
+     */
+    suspend fun clearTripB(): Boolean = withTimeoutOrNull(WRITE_TIMEOUT_MS) {
+        scope.async(Dispatchers.IO) {
+            mutex.withLock {
+                if (!bus.isServiceConnected()) return@withLock false
+                try {
+                    bus.sendItemValues(ENERGY, ITEM_TRIPB_CLEAR, intArrayOf(1))
+                    true
+                } catch (e: LinkageError) {
+                    false
+                }
+            }
+        }.await()
+    } ?: false
 
     fun stepCabinTemp(delta: Int) {
         (temperature.pending() ?: state.value.cabinTempC)?.let { setCabinTemp(it + delta) }
@@ -447,7 +468,7 @@ class CarRepository(
      * What the trip recorder needs, read in one go between other bus calls; null while the car's
      * service is not bound (every value would read 0). Only reads.
      */
-    suspend fun readTrip(timeMs: Long): TripReading? = withContext(Dispatchers.IO) {
+    suspend fun readTrip(timeMs: Long, tripB: Boolean = false): TripReading? = withContext(Dispatchers.IO) {
         if (!bus.isServiceConnected()) return@withContext null
         mutex.withLock {
             try {
@@ -461,6 +482,8 @@ class CarRepository(
                     odometerKm = ReadOnlyCounters.odometerKm(bus),
                     runKm = ReadOnlyCounters.distanceAfterRunningKm(bus),
                     runKwhPer100 = ReadOnlyCounters.powerAfterRunning(bus),
+                    tripBKm = if (tripB) ReadOnlyCounters.distanceAfterClearKm(bus) else null,
+                    tripBKwhPer100 = if (tripB) ReadOnlyCounters.powerAfterClear(bus) else null,
                     fuelUsedL = ReadOnlyCounters.fuelL(bus),
                     soc = int(ENERGY, TelemetryIds.ITEM_BATTERY_SOC)?.takeIf { it in 0..100 },
                     fuelPct = RangeCodec.fuelPercent(
@@ -553,6 +576,7 @@ class CarRepository(
 
     companion object {
         private const val READ_TIMEOUT_MS = 5_000L
+        private const val WRITE_TIMEOUT_MS = 5_000L
         private const val TAG = "QsCar"
         const val WRITE_SETTLE_MS = 400L
 
