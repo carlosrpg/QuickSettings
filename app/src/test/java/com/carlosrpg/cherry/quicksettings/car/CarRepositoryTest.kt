@@ -91,6 +91,28 @@ class CarRepositoryTest {
     }
 
     @Test
+    fun `clearTripB sends the stock Trip B reset and never when disconnected`() = runBlocking {
+        val bus = seededMockBus()
+        val sent = mutableListOf<Triple<Int, Int, List<Int>>>()
+        val recording = object : CarBus by bus {
+            override fun sendItemValues(module: Int, id: Int, values: IntArray) {
+                sent += Triple(module, id, values.toList())
+                bus.sendItemValues(module, id, values)
+            }
+        }
+        assertThat(CarRepository(recording, scope).clearTripB()).isTrue()
+        assertThat(sent).containsExactly(Triple(VDEventCarInfo.MODULE_NEW_ENERGY, 86, listOf(1)))
+
+        val zeros = object : CarBus {
+            override fun sendItemValue(module: Int, id: Int, value: Int) = Unit
+            override fun sendItemValues(module: Int, id: Int, values: IntArray) = error("must not write")
+            override fun getItemValue(module: Int, id: Int) = 0
+            override fun isServiceConnected() = false
+        }
+        assertThat(CarRepository(zeros, scope).clearTripB()).isFalse()
+    }
+
+    @Test
     fun `a climate jump goes out as single steps, debounced to the last target`() = runBlocking {
         val bus = seededMockBus()
         val sent = mutableListOf<Int>()

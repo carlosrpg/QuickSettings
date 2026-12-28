@@ -485,6 +485,7 @@
         <item quantity="other">%1$d meses</item>
     </plurals>
     <string name="trips_keep_forever">Siempre</string>
+    <string name="trips_use_trip_b">Usar Trip B del coche (se borra en cada viaje)</string>
     <string name="trip_pin">Fijar</string>
     <string name="trip_unpin">Desfijar</string>
     <string name="trips_fuel_price">Precio del combustible por litro</string>

@@ -21,6 +21,9 @@ data class TripReading(
     val odometerKm: Double? = null,
     val runKm: Double? = null,
     val runKwhPer100: Double? = null,
+    /** The car's Trip B distance since its last reset (km), and its average electric consumption (kWh/100 km). */
+    val tripBKm: Double? = null,
+    val tripBKwhPer100: Double? = null,
     val fuelUsedL: Double? = null,
     val soc: Int? = null,
     val fuelPct: Int? = null,

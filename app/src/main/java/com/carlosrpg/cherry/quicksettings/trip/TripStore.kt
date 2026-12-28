@@ -84,6 +84,18 @@ class TripStore(context: Context) {
         if (json != prefs.getString(KEY_CALIBRATION, null)) prefs.edit().putString(KEY_CALIBRATION, json).apply()
     }
 
+    fun loadTripBAnchor(): TripBAnchor? = runCatching {
+        prefs.getString(KEY_TRIPB_ANCHOR, null)?.let { TripBAnchor.fromJson(JSONObject(it)) }
+    }.onFailure { Log.w(TAG, "trip B anchor unreadable", it) }.getOrNull()
+
+    fun saveTripBAnchor(anchor: TripBAnchor?) {
+        val json = anchor?.toJson()?.toString()
+        if (json == prefs.getString(KEY_TRIPB_ANCHOR, null)) return
+        val edit = prefs.edit()
+        if (json == null) edit.remove(KEY_TRIPB_ANCHOR) else edit.putString(KEY_TRIPB_ANCHOR, json)
+        edit.apply()
+    }
+
     /** From the card's settings and from the recorder (the capacity it learns): one at a time. */
     @Synchronized
     fun updateSettings(transform: (TripSettings) -> TripSettings) {
@@ -96,6 +108,7 @@ class TripStore(context: Context) {
             .putString(KEY_TANK, next.tankL.toString())
             .putString(KEY_BATTERY, next.batteryKwh.toString())
             .putInt(KEY_KEEP_MONTHS, next.keepMonths)
+            .putBoolean(KEY_USE_TRIPB, next.useTripB)
             .apply()
     }
 
@@ -106,6 +119,7 @@ class TripStore(context: Context) {
         tankL = prefs.getString(KEY_TANK, null)?.toDoubleOrNull() ?: TripSettings.DEFAULT_TANK_L,
         batteryKwh = prefs.getString(KEY_BATTERY, null)?.toDoubleOrNull() ?: TripSettings.DEFAULT_BATTERY_KWH,
         keepMonths = prefs.getInt(KEY_KEEP_MONTHS, TripSettings.DEFAULT_KEEP_MONTHS),
+        useTripB = prefs.getBoolean(KEY_USE_TRIPB, false),
     )
 
     /** One line in the trip log, timestamped; the oldest half goes once it passes [LOG_MAX_BYTES]. */
@@ -150,6 +164,8 @@ class TripStore(context: Context) {
         private const val KEY_BATTERY = "battery_kwh"
         private const val KEY_KEEP_MONTHS = "keep_months"
         private const val KEY_CALIBRATION = "calibration"
+        private const val KEY_USE_TRIPB = "use_trip_b"
+        private const val KEY_TRIPB_ANCHOR = "trip_b_anchor"
     }
 }
 
