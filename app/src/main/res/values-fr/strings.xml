@@ -518,11 +518,6 @@
 
     <!-- Steering-wheel buttons -->
     <string name="wheel_panel">Boutons du volant</string>
-    <string name="wheel_mode">Mode d\'implémentation</string>
-    <string name="wheel_mode_hint">Automatique essaie d\'abord l\'élément de personnalisation CarInfo puis revient au mappage VR. CarInfo utilise seulement l\'élément 173 ; VR utilise le service VR de la voiture et écoute les événements SMS des touches. Les résultats et erreurs vont dans État → Journal de débogage.</string>
-    <string name="wheel_mode_auto">Automatique</string>
-    <string name="wheel_mode_carinfo">CarInfo 173</string>
-    <string name="wheel_mode_vr">VR + SMS</string>
     <string name="wheel_star_short">Bouton étoile : appui court</string>
     <string name="wheel_star_long">Bouton étoile : appui long</string>
     <string name="wheel_voice_short">Bouton vocal : appui court</string>

@@ -98,6 +98,7 @@ data class QsConfig(
     val openOpacity: Float = DEFAULT_OPEN_OPACITY,
     val wazeDpi: Int = DEFAULT_APP_DPI,
     val mapsDpi: Int = DEFAULT_APP_DPI,
+    /** Not offered in the settings nor stored: automatic tries both ways. */
     val wheelMode: WheelMode = WheelMode.AUTO,
     val wheelStarShort: WheelAction = WheelAction.DEFAULT,
     val wheelStarLong: WheelAction = WheelAction.DEFAULT,
@@ -194,7 +195,6 @@ class SettingsStore(context: Context) {
             .putInt(KEY_MAPS_DPI, next.mapsDpi)
             .putBoolean(KEY_HIDE_VOICE_AVATAR, next.hideVoiceAvatar)
             .putFloat(KEY_OPEN_OPACITY, next.openOpacity)
-            .putString(KEY_WHEEL_MODE, next.wheelMode.name)
             .putString(KEY_WHEEL_STAR_SHORT, next.wheelStarShort.name)
             .putString(KEY_WHEEL_STAR_LONG, next.wheelStarLong.name)
             .putString(KEY_WHEEL_VOICE_SHORT, next.wheelVoiceShort.name)
@@ -250,7 +250,6 @@ class SettingsStore(context: Context) {
             mapsDpi = prefs.getInt(KEY_MAPS_DPI, DEFAULT_APP_DPI),
             hideVoiceAvatar = prefs.getBoolean(KEY_HIDE_VOICE_AVATAR, false),
             openOpacity = prefs.getFloat(KEY_OPEN_OPACITY, DEFAULT_OPEN_OPACITY),
-            wheelMode = enum(prefs.getString(KEY_WHEEL_MODE, null), WheelMode.AUTO),
             wheelStarShort = enum(prefs.getString(KEY_WHEEL_STAR_SHORT, null), WheelAction.DEFAULT),
             wheelStarLong = enum(prefs.getString(KEY_WHEEL_STAR_LONG, null), WheelAction.DEFAULT),
             carAssistantOff = prefs.getBoolean(KEY_CAR_ASSISTANT_OFF, false),
@@ -300,7 +299,6 @@ class SettingsStore(context: Context) {
         private const val KEY_MAPS_DPI = "maps_dpi"
         private const val KEY_HIDE_VOICE_AVATAR = "hide_voice_avatar"
         private const val KEY_OPEN_OPACITY = "open_opacity"
-        private const val KEY_WHEEL_MODE = "wheel_mode"
         private const val KEY_WHEEL_STAR_SHORT = "wheel_star_short"
         private const val KEY_WHEEL_STAR_LONG = "wheel_star_long"
         private const val KEY_CAR_ASSISTANT_OFF = "car_assistant_off"

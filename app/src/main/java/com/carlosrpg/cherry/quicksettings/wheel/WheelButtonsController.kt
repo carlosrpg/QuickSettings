@@ -381,7 +381,7 @@ class WheelButtonsController(
             persistApplied(result)
             _status.value = describe(result)
         } else {
-            _status.value = if (carInfoRefused && cfg.wheelMode == WheelMode.CARINFO) "This car does not answer CarInfo 173: use Automatic"
+            _status.value = if (carInfoRefused && cfg.wheelMode == WheelMode.CARINFO) "This car does not answer CarInfo 173"
                 else "Mapping failed (see Debug log)"
         }
     }

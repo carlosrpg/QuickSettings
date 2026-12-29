@@ -975,13 +975,6 @@ class SettingsActivity : ComponentActivity() {
         }
 
         Panel(R.string.wheel_panel) {
-            QsText(stringResource(R.string.wheel_mode), 16.sp, weight = FontWeight.SemiBold)
-            Segmented(
-                WheelMode.entries, config.wheelMode,
-                { stringResource(it.titleRes()) },
-                Qs.Text, { mode -> store.update { it.copy(wheelMode = mode) } },
-            )
-            Text(stringResource(R.string.wheel_mode_hint), color = Qs.Muted, fontSize = 13.sp)
             Text(stringResource(R.string.wheel_status, status), color = Qs.TextSoft, fontSize = 13.sp)
             Text(stringResource(R.string.wheel_hint), color = Qs.Muted, fontSize = 13.sp)
             WheelGesture.entries.forEach { gesture ->
@@ -1667,13 +1660,6 @@ fun WheelAction.titleRes(): Int = when (this) {
     WheelAction.MEDIA_NAV_TOGGLE -> R.string.wheel_action_media_nav
     WheelAction.RECENTS -> R.string.wheel_action_recents
     WheelAction.PROJECT_CLUSTER -> R.string.wheel_action_cluster
-}
-
-@StringRes
-fun WheelMode.titleRes(): Int = when (this) {
-    WheelMode.AUTO -> R.string.wheel_mode_auto
-    WheelMode.CARINFO -> R.string.wheel_mode_carinfo
-    WheelMode.VR -> R.string.wheel_mode_vr
 }
 
 /** Google AI Studio's page where a Gemini API key is created. */
