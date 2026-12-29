@@ -627,6 +627,12 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         // Sent by OpenDrawerActivity (a gesture app launching QuickSettings): the full drawer,
         // also from semi-open or while it is still sliding shut.
         if (intent?.action == ACTION_OPEN_TOP) onMain { openFull("app launch (gesture app)") }
+        if (intent?.action == ACTION_TOGGLE_TOP) onMain {
+            if (mode == DrawerMode.OPEN && !closing) {
+                event("wheel button -> closing")
+                close()
+            } else openFull("wheel button")
+        }
         return super.onStartCommand(intent, flags, startId)
     }
 
@@ -1416,6 +1422,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         private const val TAP_RELAY_MS = 40L
         private const val RELAY_TIMEOUT_MS = 1_500L
         private const val ACTION_OPEN_TOP = "com.carlosrpg.cherry.quicksettings.OPEN_TOP"
+        private const val ACTION_TOGGLE_TOP = "com.carlosrpg.cherry.quicksettings.TOGGLE_TOP"
         // The slide-out takes 220 ms; past this the window goes regardless.
         private const val CLOSE_FALLBACK_MS = 600L
 
@@ -1434,11 +1441,16 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
 
         /** Opens the full drawer, as a pull down from the top does. Call from a foreground activity. */
-        fun openTop(context: Context) {
+        fun openTop(context: Context) = startWith(context, ACTION_OPEN_TOP)
+
+        /** Opens the full drawer, or closes it when it is open. */
+        fun toggleTop(context: Context) = startWith(context, ACTION_TOGGLE_TOP)
+
+        private fun startWith(context: Context, action: String) {
             if (!canDraw(context)) return event("gesture: overlay permission missing, nothing can be drawn")
             // Never a plain start: on a cold start it lands between the app's own foreground start and the service's
             // startForeground, Android then no longer counts that as the answer, and kills the app when the time is up.
-            context.startForegroundService(Intent(context, OverlayService::class.java).setAction(ACTION_OPEN_TOP))
+            context.startForegroundService(Intent(context, OverlayService::class.java).setAction(action))
         }
     }
 }
