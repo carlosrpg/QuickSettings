@@ -230,6 +230,36 @@ class CarRepository(
 
     fun setBatteryMode(mode: BatteryMode) = write(ENERGY, NewEnergyIds.ITEM_SOC_MANAGER_TYPE, mode.command)
 
+    /** Shows the car's own full-screen climate panel through its display item. */
+    suspend fun openClimatePanel(): Boolean = writeRaw(HVAC, ClimatePanelSpec.ITEM_DISPLAY_ACTIVE, 1)
+
+    /**
+     * Writes one CAR_INFO item directly and reports whether the bus call went through. Reserved
+     * for experimental items that have no catalogued encoding yet (the steering-wheel customize
+     * item); the raw read is [readItem].
+     */
+    suspend fun writeRaw(module: Int, id: Int, value: Int): Boolean = withContext(Dispatchers.IO) {
+        if (!bus.isServiceConnected()) return@withContext false
+        mutex.withLock {
+            try {
+                bus.sendItemValue(module, id, value)
+                true
+            } catch (e: LinkageError) {
+                false
+            }
+        }
+    }
+
+    /** [writeRaw], then waits for the car to settle and re-reads the state. */
+    suspend fun writeRawAndRefresh(module: Int, id: Int, value: Int): Boolean {
+        val ok = writeRaw(module, id, value)
+        if (ok) {
+            delay(WRITE_SETTLE_MS)
+            refresh()
+        }
+        return ok
+    }
+
     fun setHoldTarget(percent: Int) = write(
         ENERGY, NewEnergyIds.ITEM_SOC_TARGET,
         percent.coerceIn(NewEnergyIds.SOC_TARGET_MIN, NewEnergyIds.SOC_TARGET_MAX),

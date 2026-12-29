@@ -31,6 +31,8 @@ import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
 import com.carlosrpg.cherry.quicksettings.trip.TripRecorder
 import com.carlosrpg.cherry.quicksettings.trip.TripStore
 import com.carlosrpg.cherry.quicksettings.weather.WeatherRepository
+import app.jconfig.carbus.wheel.WheelButtons
+import com.carlosrpg.cherry.quicksettings.wheel.WheelButtonsController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +57,8 @@ class QuickSettingsApp : Application() {
     lateinit var media: MediaRepository private set
     lateinit var settings: SettingsStore private set
     lateinit var cluster: ClusterProjection private set
+    /** Steering-wheel star and voice button customization. */
+    lateinit var wheel: WheelButtonsController private set
     /** The widgets drawn over the instrument cluster, and where. */
     val clusterWidgets by lazy { ClusterWidgetStore(this) }
     /** Writes an app's track to the instrument cluster when the setting is on; logs it off the car. */
@@ -116,6 +120,11 @@ class QuickSettingsApp : Application() {
         // The car-side signals for showing an app on the instrument cluster; none off the car.
         val clusterSignals = if (BuildConfig.USE_MOCK) null else ClusterNavigation.create(this).also { it.bind() }
         cluster = ClusterProjection(this, clusterSignals)
+        wheel = WheelButtonsController(
+            this, settings, car, media, cluster, scope, workerDispatcher,
+            if (BuildConfig.USE_MOCK) null else WheelButtons.create(this),
+        )
+        wheel.start()
         val clusterSink = if (BuildConfig.USE_MOCK) LogClusterMediaSink() else CarClusterMediaSink(ClusterMedia.create(this).also { it.bind() })
         clusterMedia = ClusterMediaSync(clusterSink)
         // Always on: whatever brought the process up (boot, the system re-binding the

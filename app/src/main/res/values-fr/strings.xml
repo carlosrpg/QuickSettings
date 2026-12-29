@@ -515,4 +515,34 @@
     <string name="trips_add_samples">Ajouter des trajets d\'exemple</string>
     <string name="trips_remove_samples">Retirer les trajets d\'exemple</string>
     <string name="trip_sample">EXEMPLE</string>
+
+    <!-- Steering-wheel buttons -->
+    <string name="wheel_panel">Boutons du volant</string>
+    <string name="wheel_mode">Mode d\'implémentation</string>
+    <string name="wheel_mode_hint">Automatique essaie d\'abord l\'élément de personnalisation CarInfo puis revient au mappage VR. CarInfo utilise seulement l\'élément 173 ; VR utilise le service VR de la voiture et écoute les événements SMS des touches. Les résultats et erreurs vont dans État → Journal de débogage.</string>
+    <string name="wheel_mode_auto">Automatique</string>
+    <string name="wheel_mode_carinfo">CarInfo 173</string>
+    <string name="wheel_mode_vr">VR + SMS</string>
+    <string name="wheel_star_short">Bouton étoile : appui court</string>
+    <string name="wheel_star_long">Bouton étoile : appui long</string>
+    <string name="wheel_voice_long">Bouton vocal : appui long</string>
+    <string name="wheel_action_default">Par défaut du système</string>
+    <string name="wheel_action_open_app">Ouvrir une app</string>
+    <string name="wheel_action_open_drawer">Ouvrir le panneau QuickSettings</string>
+    <string name="wheel_action_battery_mode">Changer le mode batterie</string>
+    <string name="wheel_action_regen_mode">Changer la récupération d\'énergie</string>
+    <string name="wheel_action_climate_panel">Ouvrir le panneau de climatisation natif</string>
+    <string name="wheel_action_media_nav">Basculer médias / navigation</string>
+    <string name="wheel_action_recents">Ouvrir le sélecteur d\'apps récentes</string>
+    <string name="wheel_action_cluster">Projeter l\'app actuelle sur le combiné</string>
+    <string name="wheel_choose_action">Choisir</string>
+    <string name="wheel_choose_action_title">Action pour %1$s</string>
+    <string name="wheel_choose_app_title">App pour %1$s</string>
+    <string name="wheel_app_none">Aucune app choisie</string>
+    <string name="wheel_app_chosen">Choisie</string>
+    <string name="wheel_close_dialog">Fermer</string>
+    <string name="wheel_no_apps">Aucune app lançable trouvée</string>
+    <string name="wheel_status">État : %1$s</string>
+    <string name="wheel_reset">Rétablir le défaut du système</string>
+    <string name="wheel_hint">Les actions personnalisées remplacent le comportement d\'origine tant qu\'elles sont actives. Sur le bouton étoile, laisser un geste sur Défaut du système alors que l\'autre est personnalisé le prive de son action d\'origine tant que le remappage est actif.</string>
 </resources>
