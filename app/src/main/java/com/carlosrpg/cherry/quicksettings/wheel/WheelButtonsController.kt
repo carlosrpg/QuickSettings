@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import app.jconfig.carbus.carinfo.NewEnergyIds
@@ -16,20 +17,25 @@ import app.jconfig.carbus.vdbus.ConnectionState
 import app.jconfig.carbus.wheel.StarKeyType
 import app.jconfig.carbus.wheel.WheelButtons
 import app.jconfig.carbus.wheel.WheelKey
+import app.jconfig.carbus.wheel.WheelKeyAction
 import app.jconfig.carbus.wheel.WheelKeyEvent
+import com.carlosrpg.cherry.quicksettings.agent.Assistant
 import com.carlosrpg.cherry.quicksettings.car.CarRepository
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterProjection
 import com.carlosrpg.cherry.quicksettings.media.MediaRepository
 import com.carlosrpg.cherry.quicksettings.nav.DebugLog
 import com.carlosrpg.cherry.quicksettings.nav.NavStore
 import com.carlosrpg.cherry.quicksettings.overlay.OverlayService
+import com.carlosrpg.cherry.quicksettings.overlay.TapRelayService
 import com.carlosrpg.cherry.quicksettings.settings.QsConfig
 import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
 import com.carlosrpg.cherry.quicksettings.settings.WheelAction
 import com.carlosrpg.cherry.quicksettings.settings.WheelMode
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +81,9 @@ class WheelButtonsController(
 
     private data class Applied(val mode: WheelMode, val smsType: Int, val starType: StarKeyType?)
     @Volatile private var applied: Applied? = null
+    /** What was in front when the star went down: the car opens its own settings as the key comes up. */
+    @Volatile private var beforePress: Deferred<String?>? = null
+    private val repeatedKeys = RepeatedKeys()
 
     private val _status = MutableStateFlow("Not started")
     /** Human-readable mapping state for the settings screen and the debug text. */
@@ -163,7 +172,13 @@ class WheelButtonsController(
     }
 
     private fun onSmsKey(event: WheelKeyEvent) {
+        if (repeatedKeys.isRepeat(event.type, event.action, SystemClock.elapsedRealtime())) {
+            log("key ${event.type} action=${event.action} delivered again: ignored")
+            return
+        }
         log("key ${event.key?.name ?: "unknown"}(${event.type}) action=${event.action}")
+        val opensSettings = event.type == StarKeyType.VEHICLE.smsType && applied?.starType == StarKeyType.VEHICLE
+        if (event.type == applied?.smsType && event.action == WheelKeyAction.PRESS) beforePress = scope.async { foregroundActivity() }
         val gesture = starGesture(event.type, event.action, applied?.smsType) ?: return
         val cfg = settings.config.value
         val (action, app) = when (gesture) {
@@ -172,14 +187,37 @@ class WheelButtonsController(
             WheelGesture.VOICE_LONG -> cfg.wheelVoiceLong to cfg.wheelVoiceLongApp
         }
         if (action == WheelAction.DEFAULT) return
+        val before = beforePress.takeIf { gesture != WheelGesture.VOICE_LONG }
         scope.launch {
             try {
-                execute(action, app, gesture)
+                val front = before?.await() ?: foregroundActivity()
+                if (opensSettings && gesture == WheelGesture.STAR_SHORT) hideStockSettings(front)
+                execute(action, app, gesture, front)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log("${gesture.name}->${action.name} failed: ${e.message ?: e.javaClass.simpleName}")
             }
+        }
+    }
+
+    /**
+     * The only star key this car lets an app ask for opens the car's settings on a short press, just before the key event
+     * gets here. That screen goes to the back when asked with its own "isSettingShow" extra. Left alone when it was already
+     * in front before the press.
+     */
+    private suspend fun hideStockSettings(front: String?) {
+        if (front?.startsWith("$STOCK_SETTINGS/") == true) return
+        try {
+            context.startActivity(
+                Intent().setClassName(STOCK_SETTINGS, STOCK_SETTINGS_ACTIVITY)
+                    .putExtra("isSettingShow", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            // Its closing has to be over before the action opens another screen.
+            delay(SETTINGS_HIDE_MS)
+            log("stock settings sent to the back")
+        } catch (e: RuntimeException) {
+            log("stock settings not hidden: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
@@ -236,7 +274,7 @@ class WheelButtonsController(
         _status.value = "Applying ${cfg.wheelMode}..."
         val result = when (cfg.wheelMode) {
             WheelMode.CARINFO -> {
-                val r = applyCarInfo(probe = false, stock = stock)
+                val r = applyCarInfo(stock)
                 log("mode CARINFO: ${if (r != null) "applied" else "failed"}")
                 r
             }
@@ -246,7 +284,7 @@ class WheelButtonsController(
                 r
             }
             WheelMode.AUTO -> {
-                val carInfo = applyCarInfo(probe = true, stock = stock)
+                val carInfo = applyCarInfo(stock)
                 if (carInfo != null) {
                     log("mode AUTO: CarInfo 173 worked")
                     carInfo
@@ -274,7 +312,7 @@ class WheelButtonsController(
     private fun describe(a: Applied): String = when (a.mode) {
         WheelMode.CARINFO -> "CarInfo 173 -> SMS ${a.smsType}"
         else -> "VR ${a.starType?.vrName ?: "?"} -> SMS ${a.smsType}" +
-            if (a.starType == StarKeyType.VEHICLE) " (long press clean; short press also opens stock vehicle settings)" else " (clean)"
+            if (a.starType == StarKeyType.VEHICLE) " (long press clean; short press: stock settings are closed again)" else " (clean)"
     }
 
     private fun ensureStockAction(): Int {
@@ -289,19 +327,18 @@ class WheelButtonsController(
         return stock
     }
 
-    private suspend fun applyCarInfo(probe: Boolean, stock: Int): Applied? {
+    private suspend fun applyCarInfo(stock: Int): Applied? {
         val module = VDEventCarInfo.MODULE_CAR_SETTING
         val id = WheelButtons.CAR_SETTING_CUSTOMIZE_KEY
-        if (probe) {
-            if (!car.writeRaw(module, id, 2)) {
-                log("CarInfo $id probe write failed (car service not connected)")
-                return null
-            }
-            delay(ECHO_DELAY_MS)
-            val echo = car.readItem(module, id).firstOrNull()
-            log("CarInfo $id probe write 2 -> read $echo")
-            if (echo != 2) return null
+        // Always probed: an item the car does not answer for reads 0, which would pass for the 0 written below.
+        if (!car.writeRaw(module, id, 2)) {
+            log("CarInfo $id probe write failed (car service not connected)")
+            return null
         }
+        delay(ECHO_DELAY_MS)
+        val echo = car.readItem(module, id).firstOrNull()
+        log("CarInfo $id probe write 2 -> read $echo")
+        if (echo != 2) return null
         if (!car.writeRaw(module, id, 0)) {
             log("CarInfo $id write 0 failed")
             return null
@@ -330,7 +367,7 @@ class WheelButtonsController(
     private suspend fun applyVr(): Applied? {
         for (type in listOf(StarKeyType.WE_CHAT, StarKeyType.VEHICLE)) {
             if (tryStarType(type)) {
-                if (type == StarKeyType.VEHICLE) log("VR VEHICLE fallback: long press is silent, short press still opens stock vehicle settings")
+                if (type == StarKeyType.VEHICLE) log("VR VEHICLE fallback: long press is silent, short press opens stock settings, which are then sent to the back")
                 return Applied(WheelMode.VR, type.smsType, type)
             }
         }
@@ -342,6 +379,10 @@ class WheelButtonsController(
         if (b.vrState.value != ConnectionState.CONNECTED) {
             log("VR ${type.vrName}: vr domain not connected")
             return false
+        }
+        if (globalAction() == type.actionCode && globalKeycode() == type.spiKey) {
+            log("VR ${type.vrName}: the car already has it")
+            return true
         }
         if (globalAction() == type.actionCode) {
             // The VR service returns early when the stored action already equals the request: move
@@ -461,7 +502,8 @@ class WheelButtonsController(
 
     // --- actions -----------------------------------------------------------------------------
 
-    private suspend fun execute(action: WheelAction, appPkg: String?, gesture: WheelGesture) {
+    /** [front]: the screen that was in front when the key went down, as "package/class". */
+    private suspend fun execute(action: WheelAction, appPkg: String?, gesture: WheelGesture, front: String?) {
         val label = "${gesture.name}->${action.name}"
         when (action) {
             WheelAction.DEFAULT -> return
@@ -475,6 +517,14 @@ class WheelButtonsController(
                 else {
                     OverlayService.openTop(context)
                     log("$label: drawer opened")
+                }
+            }
+            WheelAction.ASSISTANT -> {
+                val assistant = Assistant.instance
+                if (assistant?.canConverse != true) log("$label: the assistant is off, has no key, or the drawer is not running")
+                else {
+                    assistant.toggle()
+                    log("$label: assistant toggled")
                 }
             }
             WheelAction.BATTERY_MODE -> {
@@ -494,9 +544,9 @@ class WheelButtonsController(
                 val itemOk = car.openClimatePanel()
                 log("$label: stock climate panel requested (service=$serviceOk item9=$itemOk)")
             }
-            WheelAction.MEDIA_NAV_TOGGLE -> toggleMediaNav(label)
-            WheelAction.RECENTS -> toggleRecents(label)
-            WheelAction.PROJECT_CLUSTER -> projectToCluster(label)
+            WheelAction.MEDIA_NAV_TOGGLE -> toggleMediaNav(label, front?.substringBefore('/'))
+            WheelAction.RECENTS -> toggleRecents(label, front)
+            WheelAction.PROJECT_CLUSTER -> projectToCluster(label, front?.substringBefore('/'))
         }
     }
 
@@ -507,8 +557,7 @@ class WheelButtonsController(
         )
     }.onFailure { log("climate service failed: ${it.message ?: it.javaClass.simpleName}") }.isSuccess
 
-    private suspend fun toggleMediaNav(label: String) {
-        val foreground = foregroundActivity()?.substringBefore('/')
+    private suspend fun toggleMediaNav(label: String, foreground: String?) {
         val mediaState = media.state.value
         val mediaPkg = mediaTarget(
             mediaState.playing,
@@ -523,7 +572,7 @@ class WheelButtonsController(
             last = NavStore.lastNavPackage,
             fallback = NavStore.navPackage(context),
         )
-        val target = mediaNavChoice(foreground, mediaPkg, navPkg)
+        val target = mediaNavChoice(foreground, mediaPkg, navPkg, navApps)
         if (target == null) {
             log("$label: no media or navigation app available")
             return
@@ -534,8 +583,7 @@ class WheelButtonsController(
         log("$label: foreground=${foreground ?: "?"} media=$mediaPkg nav=$navPkg -> $target " + (error?.let { "failed: $it" } ?: "opened"))
     }
 
-    private suspend fun toggleRecents(label: String) {
-        val foreground = foregroundActivity()
+    private fun toggleRecents(label: String, foreground: String?) {
         val recents = RECENTS_PACKAGE to RECENTS_ACTIVITY
         if (foreground == "$RECENTS_PACKAGE/$RECENTS_ACTIVITY") {
             context.sendBroadcast(Intent("close_recent"))
@@ -551,14 +599,13 @@ class WheelButtonsController(
         log("$label: " + if (error == null) "recents opened" else "failed: $error")
     }
 
-    private suspend fun projectToCluster(label: String) {
+    private suspend fun projectToCluster(label: String, foreground: String?) {
         val onCluster = cluster.onCluster.value
         if (onCluster != null) {
             val ok = cluster.bringBack()
             log("$label: brought $onCluster back from cluster ok=$ok")
             return
         }
-        val foreground = foregroundActivity()?.substringBefore('/')
         if (foreground == null || foreground == context.packageName || foreground in NEVER_PROJECT) {
             log("$label: no foreground app to project (foreground=$foreground)")
             return
@@ -580,7 +627,7 @@ class WheelButtonsController(
     }
 
     private suspend fun foregroundActivity(): String? = withContext(worker) {
-        if (!hasUsageAccess()) return@withContext null
+        if (!hasUsageAccess()) return@withContext TapRelayService.lastCentreScreen
         val now = System.currentTimeMillis()
         val events = usage.queryEvents(now - LOOKBACK_MS, now) ?: return@withContext null
         val event = UsageEvents.Event()
@@ -619,6 +666,9 @@ class WheelButtonsController(
         private const val KEY_APPLIED_STOCK = "stock_action"
         /** The star action this car's settings uses when nothing is stored (PHEV T1EJ default). */
         private const val DEFAULT_STOCK_ACTION = 11
+        private const val STOCK_SETTINGS = "com.desaysv.setting"
+        private const val STOCK_SETTINGS_ACTIVITY = "com.desaysv.setting.ui.activity.SettingActivity"
+        private const val SETTINGS_HIDE_MS = 500L
         private const val RECENTS_PACKAGE = "com.android.systemui"
         private const val RECENTS_ACTIVITY = "com.desaysv.recent.RecentsActivity"
         private val NEVER_PROJECT = setOf("com.android.systemui", "com.desaysv.launcher", "com.android.settings")

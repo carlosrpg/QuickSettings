@@ -1009,7 +1009,7 @@ class SettingsActivity : ComponentActivity() {
                 onDismissRequest = { pickingAction = null },
                 title = { Text(stringResource(R.string.wheel_choose_action_title, stringResource(gesture.titleRes()))) },
                 text = {
-                    Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         WheelAction.entries.forEach { action ->
                             val label = stringResource(action.titleRes())
                             GlassButton(null, label, {
@@ -1648,6 +1648,7 @@ fun WheelAction.titleRes(): Int = when (this) {
     WheelAction.DEFAULT -> R.string.wheel_action_default
     WheelAction.OPEN_APP -> R.string.wheel_action_open_app
     WheelAction.OPEN_DRAWER -> R.string.wheel_action_open_drawer
+    WheelAction.ASSISTANT -> R.string.wheel_action_assistant
     WheelAction.BATTERY_MODE -> R.string.wheel_action_battery_mode
     WheelAction.REGEN_MODE -> R.string.wheel_action_regen_mode
     WheelAction.CLIMATE_PANEL -> R.string.wheel_action_climate_panel

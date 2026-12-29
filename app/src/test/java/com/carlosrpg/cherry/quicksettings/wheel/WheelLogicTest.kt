@@ -67,10 +67,20 @@ class WheelLogicTest {
 
     @Test
     fun `media navigation toggle leaves navigation for media and anything else for navigation`() {
-        assertThat(mediaNavChoice(foreground = "nav", media = "music", nav = "nav")).isEqualTo("music")
-        assertThat(mediaNavChoice(foreground = "music", media = "music", nav = "nav")).isEqualTo("nav")
-        assertThat(mediaNavChoice(foreground = "other", media = "music", nav = "nav")).isEqualTo("nav")
-        assertThat(mediaNavChoice(foreground = "nav", media = null, nav = "nav")).isNull()
-        assertThat(mediaNavChoice(foreground = "other", media = "music", nav = null)).isEqualTo("music")
+        val apps = listOf("nav", "nav2")
+        assertThat(mediaNavChoice(foreground = "nav", media = "music", nav = "nav", apps)).isEqualTo("music")
+        assertThat(mediaNavChoice(foreground = "nav2", media = "music", nav = "nav", apps)).isEqualTo("music")
+        assertThat(mediaNavChoice(foreground = "music", media = "music", nav = "nav", apps)).isEqualTo("nav")
+        assertThat(mediaNavChoice(foreground = "other", media = "music", nav = "nav", apps)).isEqualTo("nav")
+        assertThat(mediaNavChoice(foreground = "nav", media = null, nav = "nav", apps)).isNull()
+        assertThat(mediaNavChoice(foreground = "other", media = "music", nav = null, apps)).isEqualTo("music")
+    }
+
+    @Test
+    fun `a key delivered twice counts once, two quick presses count twice`() {
+        val keys = RepeatedKeys()
+        val seen = listOf(0 to 0L, 0 to 2L, 3 to 80L, 3 to 83L, 0 to 200L, 3 to 280L, 3 to 900L)
+        assertThat(seen.map { (action, at) -> keys.isRepeat(12, action, at) })
+            .containsExactly(false, true, false, true, false, false, false).inOrder()
     }
 }

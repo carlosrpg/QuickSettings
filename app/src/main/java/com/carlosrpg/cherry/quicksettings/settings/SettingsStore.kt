@@ -9,7 +9,7 @@ enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, 
 
 /** What a steering-wheel gesture does; [DEFAULT] leaves the gesture to the car's own software. */
 enum class WheelAction {
-    DEFAULT, OPEN_APP, OPEN_DRAWER, BATTERY_MODE, REGEN_MODE, CLIMATE_PANEL,
+    DEFAULT, OPEN_APP, OPEN_DRAWER, ASSISTANT, BATTERY_MODE, REGEN_MODE, CLIMATE_PANEL,
     MEDIA_NAV_TOGGLE, RECENTS, PROJECT_CLUSTER,
 }
 
