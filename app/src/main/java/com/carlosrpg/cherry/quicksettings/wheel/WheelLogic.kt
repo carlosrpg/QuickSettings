@@ -6,8 +6,8 @@ import app.jconfig.carbus.wheel.WheelKey
 import app.jconfig.carbus.wheel.WheelKeyAction
 import com.carlosrpg.cherry.quicksettings.settings.WheelMode
 
-/** The three gestures this app can customize on the steering wheel. */
-enum class WheelGesture { STAR_SHORT, STAR_LONG, VOICE_LONG }
+/** The gestures this app can customize on the steering wheel. */
+enum class WheelGesture { STAR_SHORT, STAR_LONG, VOICE_SHORT, VOICE_LONG }
 
 /** Next battery mode in the cycle used by the car mode tile: Initial, Smart, Forced. */
 internal fun nextBatteryMode(current: BatteryMode?): BatteryMode =
@@ -31,6 +31,7 @@ internal val STAR_TYPES = intArrayOf(WheelKey.CUSTOM.smsType, WheelKey.CAR_SETTI
  * or the other action of a press (action 0/2/4).
  */
 internal fun starGesture(type: Int, action: Int): WheelGesture? = when {
+    type == WheelKey.VR.smsType && action == WheelKeyAction.RELEASE -> WheelGesture.VOICE_SHORT
     type == WheelKey.VR.smsType && action == WheelKeyAction.LONG_PRESS -> WheelGesture.VOICE_LONG
     type in STAR_TYPES && action == WheelKeyAction.RELEASE -> WheelGesture.STAR_SHORT
     type in STAR_TYPES && action == WheelKeyAction.LONG_PRESS -> WheelGesture.STAR_LONG

@@ -525,6 +525,7 @@
     <string name="wheel_mode_vr">VR + SMS</string>
     <string name="wheel_star_short">Botón estrella: pulsación corta</string>
     <string name="wheel_star_long">Botón estrella: pulsación larga</string>
+    <string name="wheel_voice_short">Botón de voz: pulsación corta</string>
     <string name="wheel_voice_long">Botón de voz: pulsación larga</string>
     <string name="wheel_action_default">Predeterminado del sistema</string>
     <string name="wheel_action_open_app">Abrir app</string>
@@ -546,6 +547,8 @@
     <string name="recent_apps_title">Apps recientes</string>
     <string name="recent_apps_none">No hay apps recientes. Para mostrarlas, QuickSettings necesita el acceso de uso, que se concede por adb (consulta la página de configuración).</string>
     <string name="wheel_status">Estado: %1$s</string>
+    <string name="car_assistant_off">Desactivar el asistente de voz del coche</string>
+    <string name="car_assistant_off_hint">Ya no se abre con el botón de voz ni con su palabra de activación, y libera el micrófono. Apaga esta opción para recuperarlo.</string>
     <string name="wheel_reset">Restaurar predeterminado del sistema</string>
-    <string name="wheel_hint">Las acciones personalizadas sustituyen el comportamiento de fábrica mientras están activas. En el botón estrella, dejar un gesto en Predeterminado del sistema mientras el otro está personalizado deja ese gesto sin su acción de fábrica mientras el remapeo esté activo. Con un toque corto de la estrella, los ajustes del coche pueden aparecer un momento antes de la acción.</string>
+    <string name="wheel_hint">Las acciones personalizadas sustituyen el comportamiento de fábrica mientras están activas. En el botón estrella, dejar un gesto en Predeterminado del sistema mientras el otro está personalizado deja ese gesto sin su acción de fábrica mientras el remapeo esté activo. Con un toque corto de la estrella, los ajustes del coche pueden aparecer un momento antes de la acción. Con una acción en la pulsación corta del botón de voz, el asistente del coche se abre solo con su palabra de activación.</string>
 </resources>

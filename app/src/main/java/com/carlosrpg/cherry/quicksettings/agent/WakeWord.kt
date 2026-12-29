@@ -97,6 +97,9 @@ object WakeWord {
     /** The car's recorder gave no sound once: on this car it never does, and asking again leaves the wake phrase unheard for seconds. */
     @Volatile private var carSilent = false
 
+    /** The car's assistant is switched off, and its recorder with it. */
+    fun carRecorderOff() { carSilent = true }
+
     /** The wake listener gave the microphone up; it starts over once the microphone is free. */
     private class HandOver(val reason: MicManners.Reason) : Exception()
 

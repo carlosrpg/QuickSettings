@@ -21,10 +21,10 @@ class WheelLogicTest {
     }
 
     @Test
-    fun `gesture mapping picks the long voice press and the star press and long events`() {
-        // Voice long press is SMS type 6 action 1; its short release is never customized.
+    fun `gesture mapping picks the short release and the long press of the voice and star buttons`() {
         assertThat(starGesture(6, 1)).isEqualTo(WheelGesture.VOICE_LONG)
-        assertThat(starGesture(6, 3)).isNull()
+        assertThat(starGesture(6, 3)).isEqualTo(WheelGesture.VOICE_SHORT)
+        assertThat(starGesture(6, 4)).isNull()
         assertThat(starGesture(6, 0)).isNull()
         // Star short is release (3), star long is long press (1); press (0) and long release (4) are ignored.
         assertThat(starGesture(29, 3)).isEqualTo(WheelGesture.STAR_SHORT)

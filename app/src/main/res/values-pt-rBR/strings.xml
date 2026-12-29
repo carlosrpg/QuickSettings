@@ -515,6 +515,7 @@
     <string name="wheel_mode_vr">VR + SMS</string>
     <string name="wheel_star_short">Botão estrela: toque curto</string>
     <string name="wheel_star_long">Botão estrela: toque longo</string>
+    <string name="wheel_voice_short">Botão de voz: toque curto</string>
     <string name="wheel_voice_long">Botão de voz: toque longo</string>
     <string name="wheel_action_default">Padrão do sistema</string>
     <string name="wheel_action_open_app">Abrir app</string>
@@ -536,6 +537,8 @@
     <string name="recent_apps_title">Apps recentes</string>
     <string name="recent_apps_none">Nenhum app recente. Para listar, o QuickSettings precisa do acesso de uso, liberado por adb (veja a página de configuração).</string>
     <string name="wheel_status">Status: %1$s</string>
+    <string name="car_assistant_off">Desativar o assistente de voz do carro</string>
+    <string name="car_assistant_off_hint">Ele não abre mais pelo botão de voz nem pela palavra de ativação, e libera o microfone. Desligue esta opção para tê-lo de volta.</string>
     <string name="wheel_reset">Restaurar padrão do sistema</string>
-    <string name="wheel_hint">As ações personalizadas substituem o comportamento de fábrica enquanto ativas. No botão estrela, deixar um gesto em Padrão do sistema enquanto o outro está personalizado deixa esse gesto sem a ação de fábrica enquanto a remapeação estiver ativa. No toque curto da estrela, as configurações do carro podem aparecer por um instante antes da ação.</string>
+    <string name="wheel_hint">As ações personalizadas substituem o comportamento de fábrica enquanto ativas. No botão estrela, deixar um gesto em Padrão do sistema enquanto o outro está personalizado deixa esse gesto sem a ação de fábrica enquanto a remapeação estiver ativa. No toque curto da estrela, as configurações do carro podem aparecer por um instante antes da ação. Com uma ação no toque curto do botão de voz, o assistente do carro abre só pela palavra de ativação.</string>
 </resources>

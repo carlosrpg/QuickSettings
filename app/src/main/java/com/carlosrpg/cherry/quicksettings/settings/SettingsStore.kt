@@ -101,9 +101,13 @@ data class QsConfig(
     val wheelMode: WheelMode = WheelMode.AUTO,
     val wheelStarShort: WheelAction = WheelAction.DEFAULT,
     val wheelStarLong: WheelAction = WheelAction.DEFAULT,
+    val wheelVoiceShort: WheelAction = WheelAction.DEFAULT,
     val wheelVoiceLong: WheelAction = WheelAction.DEFAULT,
     val wheelStarShortApp: String? = null,
     val wheelStarLongApp: String? = null,
+    val wheelVoiceShortApp: String? = null,
+    /** The car's own voice assistant never opens, by its button or its wake word. */
+    val carAssistantOff: Boolean = false,
     val wheelVoiceLongApp: String? = null,
     /** The star action the car had before this app first remapped it; -1 when not recorded yet. */
     val wheelStockAction: Int = -1,
@@ -193,9 +197,12 @@ class SettingsStore(context: Context) {
             .putString(KEY_WHEEL_MODE, next.wheelMode.name)
             .putString(KEY_WHEEL_STAR_SHORT, next.wheelStarShort.name)
             .putString(KEY_WHEEL_STAR_LONG, next.wheelStarLong.name)
+            .putString(KEY_WHEEL_VOICE_SHORT, next.wheelVoiceShort.name)
+            .putBoolean(KEY_CAR_ASSISTANT_OFF, next.carAssistantOff)
             .putString(KEY_WHEEL_VOICE_LONG, next.wheelVoiceLong.name)
             .putString(KEY_WHEEL_STAR_SHORT_APP, next.wheelStarShortApp)
             .putString(KEY_WHEEL_STAR_LONG_APP, next.wheelStarLongApp)
+            .putString(KEY_WHEEL_VOICE_SHORT_APP, next.wheelVoiceShortApp)
             .putString(KEY_WHEEL_VOICE_LONG_APP, next.wheelVoiceLongApp)
             .putInt(KEY_WHEEL_STOCK_ACTION, next.wheelStockAction)
             .apply()
@@ -246,9 +253,12 @@ class SettingsStore(context: Context) {
             wheelMode = enum(prefs.getString(KEY_WHEEL_MODE, null), WheelMode.AUTO),
             wheelStarShort = enum(prefs.getString(KEY_WHEEL_STAR_SHORT, null), WheelAction.DEFAULT),
             wheelStarLong = enum(prefs.getString(KEY_WHEEL_STAR_LONG, null), WheelAction.DEFAULT),
+            carAssistantOff = prefs.getBoolean(KEY_CAR_ASSISTANT_OFF, false),
+            wheelVoiceShort = enum(prefs.getString(KEY_WHEEL_VOICE_SHORT, null), WheelAction.DEFAULT),
             wheelVoiceLong = enum(prefs.getString(KEY_WHEEL_VOICE_LONG, null), WheelAction.DEFAULT),
             wheelStarShortApp = prefs.getString(KEY_WHEEL_STAR_SHORT_APP, null),
             wheelStarLongApp = prefs.getString(KEY_WHEEL_STAR_LONG_APP, null),
+            wheelVoiceShortApp = prefs.getString(KEY_WHEEL_VOICE_SHORT_APP, null),
             wheelVoiceLongApp = prefs.getString(KEY_WHEEL_VOICE_LONG_APP, null),
             wheelStockAction = prefs.getInt(KEY_WHEEL_STOCK_ACTION, -1),
         )
@@ -293,9 +303,12 @@ class SettingsStore(context: Context) {
         private const val KEY_WHEEL_MODE = "wheel_mode"
         private const val KEY_WHEEL_STAR_SHORT = "wheel_star_short"
         private const val KEY_WHEEL_STAR_LONG = "wheel_star_long"
+        private const val KEY_CAR_ASSISTANT_OFF = "car_assistant_off"
+        private const val KEY_WHEEL_VOICE_SHORT = "wheel_voice_short"
         private const val KEY_WHEEL_VOICE_LONG = "wheel_voice_long"
         private const val KEY_WHEEL_STAR_SHORT_APP = "wheel_star_short_app"
         private const val KEY_WHEEL_STAR_LONG_APP = "wheel_star_long_app"
+        private const val KEY_WHEEL_VOICE_SHORT_APP = "wheel_voice_short_app"
         private const val KEY_WHEEL_VOICE_LONG_APP = "wheel_voice_long_app"
         private const val KEY_WHEEL_STOCK_ACTION = "wheel_stock_action"
 
