@@ -528,6 +528,7 @@
     <string name="wheel_mode_vr">VR + SMS</string>
     <string name="wheel_star_short">Star button: short press</string>
     <string name="wheel_star_long">Star button: long press</string>
+    <string name="wheel_voice_short">Voice button: short press</string>
     <string name="wheel_voice_long">Voice button: long press</string>
     <string name="wheel_action_default">System default</string>
     <string name="wheel_action_open_app">Open app</string>
@@ -549,6 +550,8 @@
     <string name="recent_apps_title">Recent apps</string>
     <string name="recent_apps_none">No recent apps. To list them, QuickSettings needs usage access, granted over adb (see the setup page).</string>
     <string name="wheel_status">Status: %1$s</string>
+    <string name="car_assistant_off">Turn the car\'s voice assistant off</string>
+    <string name="car_assistant_off_hint">It no longer opens by the voice button or its wake word, and lets go of the microphone. Turn this off to have it back.</string>
     <string name="wheel_reset">Restore system default</string>
-    <string name="wheel_hint">Custom actions replace the stock button behavior while active. On the star button, keeping one gesture on System default while the other is customized leaves that gesture without its stock action while the remap is active. A short press of the star may show the car\'s settings for a moment before the action.</string>
+    <string name="wheel_hint">Custom actions replace the stock button behavior while active. On the star button, keeping one gesture on System default while the other is customized leaves that gesture without its stock action while the remap is active. A short press of the star may show the car\'s settings for a moment before the action. With an action on the short press of the voice button, the car\'s own assistant opens only by its wake word.</string>
 </resources>

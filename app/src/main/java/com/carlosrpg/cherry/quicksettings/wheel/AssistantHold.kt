@@ -8,15 +8,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Keeps Android Auto from opening the phone's assistant while the voice button is held, by telling the car that an
- * assistant is already in use. Android Auto looks from 600 ms into the press and again until the release, so the state
- * goes on before that and off only after the release. A short press never turns it on: it pauses Android Auto's music.
+ * Keeps an assistant from opening on the voice button: a state that goes on [armMs] into a press and off [lingerMs]
+ * after the release. A press released before [armMs] never turns it on.
+ *
+ * As set by default it is for Android Auto, which opens the phone's assistant from 600 ms into the press, looking again
+ * until the release, unless the car says an assistant is in use. That pauses its music, so a short press must not do it.
  */
 internal class AssistantHold(
     private val scope: CoroutineScope,
     private val armMs: Long = 350,
     private val lingerMs: Long = 400,
-    /** For a release that never arrives: Android Auto's music must not stay on hold. */
+    /** For a release that never arrives: the state must not stay on. */
     private val maxMs: Long = 15_000,
     private val setActive: (Boolean) -> Boolean,
 ) {
@@ -43,6 +45,14 @@ internal class AssistantHold(
                 }
             }
         }
+    }
+
+    /** Turns the state off even if this did not turn it on: the app may have died during a press. */
+    @Synchronized
+    fun reset() {
+        job?.cancel()
+        setActive(false)
+        active = false
     }
 
     private fun CoroutineScope.switch(on: Boolean) = synchronized(this@AssistantHold) {

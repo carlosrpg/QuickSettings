@@ -930,7 +930,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** The widgets over the instrument cluster: on or off here, chosen and placed in [ClusterEditorActivity]. */
-    /** Steering-wheel button customization: star short / long and voice long press. */
+    /** Steering-wheel button customization: short and long press of the star and of the voice button. */
     @Composable
     private fun WheelPanel() {
         val store = app.settings
@@ -949,6 +949,10 @@ class SettingsActivity : ComponentActivity() {
                     wheelStarLong = action,
                     wheelStarLongApp = if (action == WheelAction.OPEN_APP) pkg ?: c.wheelStarLongApp else null,
                 )
+                WheelGesture.VOICE_SHORT -> c.copy(
+                    wheelVoiceShort = action,
+                    wheelVoiceShortApp = if (action == WheelAction.OPEN_APP) pkg ?: c.wheelVoiceShortApp else null,
+                )
                 WheelGesture.VOICE_LONG -> c.copy(
                     wheelVoiceLong = action,
                     wheelVoiceLongApp = if (action == WheelAction.OPEN_APP) pkg ?: c.wheelVoiceLongApp else null,
@@ -959,12 +963,14 @@ class SettingsActivity : ComponentActivity() {
         fun actionOf(gesture: WheelGesture) = when (gesture) {
             WheelGesture.STAR_SHORT -> config.wheelStarShort
             WheelGesture.STAR_LONG -> config.wheelStarLong
+            WheelGesture.VOICE_SHORT -> config.wheelVoiceShort
             WheelGesture.VOICE_LONG -> config.wheelVoiceLong
         }
 
         fun appOf(gesture: WheelGesture) = when (gesture) {
             WheelGesture.STAR_SHORT -> config.wheelStarShortApp
             WheelGesture.STAR_LONG -> config.wheelStarLongApp
+            WheelGesture.VOICE_SHORT -> config.wheelVoiceShortApp
             WheelGesture.VOICE_LONG -> config.wheelVoiceLongApp
         }
 
@@ -993,12 +999,17 @@ class SettingsActivity : ComponentActivity() {
                     GlassButton(null, choose, { pickingAction = gesture }, label = choose)
                 }
             }
+            SwitchRow(R.string.car_assistant_off, R.string.car_assistant_off_hint, config.carAssistantOff) {
+                store.update { it.copy(carAssistantOff = !it.carAssistantOff) }
+            }
             val reset = stringResource(R.string.wheel_reset)
             GlassButton(null, reset, {
                 store.update {
                     it.copy(
-                        wheelStarShort = WheelAction.DEFAULT, wheelStarLong = WheelAction.DEFAULT, wheelVoiceLong = WheelAction.DEFAULT,
-                        wheelStarShortApp = null, wheelStarLongApp = null, wheelVoiceLongApp = null,
+                        wheelStarShort = WheelAction.DEFAULT, wheelStarLong = WheelAction.DEFAULT,
+                        wheelVoiceShort = WheelAction.DEFAULT, wheelVoiceLong = WheelAction.DEFAULT,
+                        wheelStarShortApp = null, wheelStarLongApp = null, wheelVoiceShortApp = null, wheelVoiceLongApp = null,
+                        carAssistantOff = false,
                     )
                 }
             }, label = reset)
@@ -1640,6 +1651,7 @@ fun WidgetType.subtitleRes(): Int = when (this) {
 fun WheelGesture.titleRes(): Int = when (this) {
     WheelGesture.STAR_SHORT -> R.string.wheel_star_short
     WheelGesture.STAR_LONG -> R.string.wheel_star_long
+    WheelGesture.VOICE_SHORT -> R.string.wheel_voice_short
     WheelGesture.VOICE_LONG -> R.string.wheel_voice_long
 }
 

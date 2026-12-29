@@ -33,4 +33,26 @@ class AssistantHoldTest {
         delay(200)
         assertThat(sent).containsExactly(true, false).inOrder()
     }
+
+    @Test
+    fun `armed at once it covers a short press, and a second press during the wait keeps it on`() = runBlocking<Unit> {
+        val hold = AssistantHold(this, armMs = 0, lingerMs = 100, maxMs = 60_000) { sent += it; true }
+        hold.onKey(0)
+        delay(50)
+        assertThat(sent).containsExactly(true)
+        hold.onKey(3)
+        delay(30)
+        hold.onKey(0)
+        delay(150)
+        assertThat(sent).containsExactly(true)
+        hold.onKey(3)
+        delay(250)
+        assertThat(sent).containsExactly(true, false).inOrder()
+    }
+
+    @Test
+    fun `a reset turns it off without a press before it`() = runBlocking<Unit> {
+        AssistantHold(this) { sent += it; true }.reset()
+        assertThat(sent).containsExactly(false)
+    }
 }

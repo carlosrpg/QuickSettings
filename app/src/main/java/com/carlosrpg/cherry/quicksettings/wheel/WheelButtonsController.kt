@@ -20,6 +20,7 @@ import app.jconfig.carbus.wheel.WheelKey
 import app.jconfig.carbus.wheel.WheelKeyAction
 import app.jconfig.carbus.wheel.WheelKeyEvent
 import com.carlosrpg.cherry.quicksettings.agent.Assistant
+import com.carlosrpg.cherry.quicksettings.agent.WakeWord
 import com.carlosrpg.cherry.quicksettings.car.CarRepository
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterProjection
 import com.carlosrpg.cherry.quicksettings.media.MediaRepository
@@ -41,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -52,7 +55,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Customizes the steering-wheel star (short and long press) and voice (long press) buttons.
+ * Customizes the steering-wheel star and voice buttons (short and long press).
  *
  * The star mapping is applied either through the CarInfo `ID_CAR_CUSTOMIZE_KEY` item (173) or
  * through the VR service's `controlStarKey` request, which uses the car's own system app to
@@ -91,6 +94,8 @@ class WheelButtonsController(
     private val assistantHold = AssistantHold(scope + Dispatchers.IO) { on ->
         (buttons?.setAssistantActive(on) == true).also { log("voice button held: Android Auto's assistant ${if (on) "blocked" else "free again"}, sent=$it") }
     }
+    /** The car opens its own assistant 300 ms after a short release. Suspended from the press, because the release may be too late. */
+    private val carAssistantPause = AssistantHold(scope + Dispatchers.IO, armMs = 0, lingerMs = 1_000, setActive = ::suspendCarAssistant)
     /** The car was asked for the CarInfo item and did not answer: asking again only writes to the car for nothing. */
     @Volatile private var carInfoRefused = false
 
@@ -146,6 +151,22 @@ class WheelButtonsController(
             }
         }
         scope.launch {
+            combine(vrState, settings.config.map { it.carAssistantOff }.distinctUntilChanged()) { state, off -> state to off }
+                .collectLatest { (state, off) ->
+                    if (state != ConnectionState.CONNECTED) return@collectLatest
+                    if (off) {
+                        WakeWord.carRecorderOff()
+                        // Resumed first: the car ignores a second suspend, also when its assistant has restarted since.
+                        withContext(Dispatchers.IO) { carAssistantPause.reset(); suspendCarAssistant(true) }
+                        // As the car starts, its voice service may not have been listening yet.
+                        delay(SUSPEND_AGAIN_MS)
+                        withContext(Dispatchers.IO) { suspendCarAssistant(true) }
+                    } else if (appliedPrefs.getBoolean(KEY_ASSISTANT_SUSPENDED, false)) {
+                        withContext(Dispatchers.IO) { carAssistantPause.reset() }
+                    }
+                }
+        }
+        scope.launch {
             settings.config
                 .map { Triple(it.wheelMode, it.wheelStarShort != WheelAction.DEFAULT, it.wheelStarLong != WheelAction.DEFAULT) }
                 .distinctUntilChanged()
@@ -176,6 +197,15 @@ class WheelButtonsController(
         log(if (ok) "subscribed SMS key types ${types.joinToString()}" else "SMS key subscribe failed")
     }
 
+    /** Kept in the settings while it lasts: the car does not end it when this app dies. */
+    private fun suspendCarAssistant(on: Boolean): Boolean {
+        if (on) appliedPrefs.edit().putBoolean(KEY_ASSISTANT_SUSPENDED, true).commit()
+        val sent = buttons?.setAssistantSuspended(on) == true
+        if (!on && sent) appliedPrefs.edit().remove(KEY_ASSISTANT_SUSPENDED).apply()
+        log("car's assistant ${if (on) "suspended" else "resumed"}, sent=$sent")
+        return sent
+    }
+
     private fun onSmsKey(event: WheelKeyEvent) {
         if (repeatedKeys.isRepeat(event.type, event.action, SystemClock.elapsedRealtime())) {
             log("key ${event.type} action=${event.action} delivered again: ignored")
@@ -188,7 +218,16 @@ class WheelButtonsController(
             assistantHold.onKey(event.action)
         }
         val once = if (event.type == WheelKey.VR.smsType) voiceLongOnce else starLongOnce
-        if (!once.counts(event.action, SystemClock.elapsedRealtime())) {
+        val counts = once.counts(event.action, SystemClock.elapsedRealtime())
+        if (event.type == WheelKey.VR.smsType) when (event.action) {
+            WheelKeyAction.PRESS -> if (counts) {
+                if (cfg.carAssistantOff) scope.launch(Dispatchers.IO) { suspendCarAssistant(true) } // in case the car forgot it
+                else if (cfg.wheelVoiceShort != WheelAction.DEFAULT) carAssistantPause.onKey(event.action)
+            }
+            // Once the press is long the car does not open its assistant any more, however it is released.
+            else -> carAssistantPause.onKey(WheelKeyAction.RELEASE)
+        }
+        if (!counts) {
             log("key ${event.type} action=${event.action}: same long press, or too soon after the last one: ignored")
             return
         }
@@ -200,10 +239,11 @@ class WheelButtonsController(
         val (action, app) = when (gesture) {
             WheelGesture.STAR_SHORT -> cfg.wheelStarShort to cfg.wheelStarShortApp
             WheelGesture.STAR_LONG -> cfg.wheelStarLong to cfg.wheelStarLongApp
+            WheelGesture.VOICE_SHORT -> cfg.wheelVoiceShort to cfg.wheelVoiceShortApp
             WheelGesture.VOICE_LONG -> cfg.wheelVoiceLong to cfg.wheelVoiceLongApp
         }
         if (action == WheelAction.DEFAULT) return
-        val before = beforePress.takeIf { gesture != WheelGesture.VOICE_LONG }
+        val before = beforePress.takeIf { event.type in STAR_TYPES }
         // Whether the car opens a screen of its settings for this press.
         val stockOpens = when (event.type) {
             WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
@@ -347,7 +387,8 @@ class WheelButtonsController(
     }
 
     private fun statusForNoStar(cfg: QsConfig): String =
-        if (cfg.wheelVoiceLong != WheelAction.DEFAULT) "Voice long configured; star is system default" else "System default"
+        if (cfg.wheelVoiceShort != WheelAction.DEFAULT || cfg.wheelVoiceLong != WheelAction.DEFAULT) "Voice configured; star is system default"
+        else "System default"
 
     private fun describe(a: Applied): String = when (a.mode) {
         WheelMode.CARINFO -> "CarInfo 173 -> SMS ${a.smsType}"
@@ -698,6 +739,8 @@ class WheelButtonsController(
         private const val KEY_APPLIED_TYPE = "applied_star_type"
         private const val KEY_APPLIED_STOCK = "stock_action"
         private const val KEY_LAST_STAR_TYPE = "last_star_type"
+        private const val KEY_ASSISTANT_SUSPENDED = "assistant_suspended"
+        private const val SUSPEND_AGAIN_MS = 60_000L
         /** The stored action the car has no branch for on its custom key, and that key's code. */
         private const val SILENT_ACTION = 13
         private const val CUSTOM_SPI_KEY = 32
