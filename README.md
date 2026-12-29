@@ -206,7 +206,8 @@ adb shell 'settings --user current put secure enabled_accessibility_services "$(
 adb shell settings --user current put secure accessibility_enabled 1
 ```
 
-**Wi-Fi and ADB automation** (for the Wi-Fi and ADB buttons in settings). Lets the app switch
+**Wi-Fi and ADB automation, steering-wheel star button** (the star's own action is silenced with it;
+without it the car's settings screen shows for a moment before yours runs). Also lets the app switch
 its own accessibility services (the automation and the tap pass-through) on, now and after every
 force-stop, which takes them off Android's list:
 

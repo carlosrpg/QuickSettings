@@ -23,17 +23,20 @@ class WheelLogicTest {
     @Test
     fun `gesture mapping picks the long voice press and the star press and long events`() {
         // Voice long press is SMS type 6 action 1; its short release is never customized.
-        assertThat(starGesture(6, 1, appliedStarSmsType = null)).isEqualTo(WheelGesture.VOICE_LONG)
-        assertThat(starGesture(6, 3, appliedStarSmsType = 29)).isNull()
-        assertThat(starGesture(6, 0, appliedStarSmsType = null)).isNull()
+        assertThat(starGesture(6, 1)).isEqualTo(WheelGesture.VOICE_LONG)
+        assertThat(starGesture(6, 3)).isNull()
+        assertThat(starGesture(6, 0)).isNull()
         // Star short is release (3), star long is long press (1); press (0) and long release (4) are ignored.
-        assertThat(starGesture(29, 3, appliedStarSmsType = 29)).isEqualTo(WheelGesture.STAR_SHORT)
-        assertThat(starGesture(29, 1, appliedStarSmsType = 29)).isEqualTo(WheelGesture.STAR_LONG)
-        assertThat(starGesture(29, 0, appliedStarSmsType = 29)).isNull()
-        assertThat(starGesture(29, 4, appliedStarSmsType = 29)).isNull()
-        // Only the currently applied star SMS type counts as a custom star key.
-        assertThat(starGesture(12, 3, appliedStarSmsType = 29)).isNull()
-        assertThat(starGesture(12, 3, appliedStarSmsType = 12)).isEqualTo(WheelGesture.STAR_SHORT)
+        assertThat(starGesture(29, 3)).isEqualTo(WheelGesture.STAR_SHORT)
+        assertThat(starGesture(29, 1)).isEqualTo(WheelGesture.STAR_LONG)
+        assertThat(starGesture(29, 0)).isNull()
+        assertThat(starGesture(29, 4)).isNull()
+        // The star counts whatever key the car sends for it: on the car it came back as 19 after this app had asked for 12.
+        for (type in listOf(12, 19, 29, 40)) {
+            assertThat(starGesture(type, 3)).isEqualTo(WheelGesture.STAR_SHORT)
+            assertThat(starGesture(type, 1)).isEqualTo(WheelGesture.STAR_LONG)
+        }
+        assertThat(starGesture(4, 3)).isNull()
     }
 
     @Test
