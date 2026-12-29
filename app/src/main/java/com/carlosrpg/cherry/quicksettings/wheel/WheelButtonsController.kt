@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Customizes the steering-wheel star (short and long press) and voice (long press) buttons.
@@ -84,6 +85,8 @@ class WheelButtonsController(
     /** What was in front when the star went down: the car opens its own settings as the key comes up. */
     @Volatile private var beforePress: Deferred<String?>? = null
     private val repeatedKeys = RepeatedKeys()
+    /** The car was asked for the CarInfo item and did not answer: asking again only writes to the car for nothing. */
+    @Volatile private var carInfoRefused = false
 
     private val _status = MutableStateFlow("Not started")
     /** Human-readable mapping state for the settings screen and the debug text. */
@@ -146,7 +149,8 @@ class WheelButtonsController(
             while (isActive) {
                 delay(RETRY_MS)
                 if (smsState.value == ConnectionState.CONNECTED && !keysSubscribed) subscribeKeys()
-                if (!isSettled(settings.config.value)) scheduleApply("retry")
+                val cfg = settings.config.value
+                if (!isSettled(cfg) && !(carInfoRefused && cfg.wheelMode == WheelMode.CARINFO)) scheduleApply("retry")
             }
         }
     }
@@ -160,12 +164,7 @@ class WheelButtonsController(
     private fun subscribeKeys() {
         val b = buttons ?: return
         if (keysSubscribed) return
-        val types = intArrayOf(
-            WheelKey.VR.smsType,
-            WheelKey.CAR_SETTING.smsType,
-            WheelKey.CUSTOM.smsType,
-            WheelKey.WECHAT.smsType,
-        )
+        val types = STAR_TYPES + WheelKey.VR.smsType
         val ok = b.subscribeKeys(types) { event -> onSmsKey(event) }
         keysSubscribed = ok
         log(if (ok) "subscribed SMS key types ${types.joinToString()}" else "SMS key subscribe failed")
@@ -177,10 +176,12 @@ class WheelButtonsController(
             return
         }
         log("key ${event.key?.name ?: "unknown"}(${event.type}) action=${event.action}")
-        val opensSettings = event.type == StarKeyType.VEHICLE.smsType && applied?.starType == StarKeyType.VEHICLE
-        if (event.type == applied?.smsType && event.action == WheelKeyAction.PRESS) beforePress = scope.async { foregroundActivity() }
-        val gesture = starGesture(event.type, event.action, applied?.smsType) ?: return
         val cfg = settings.config.value
+        if (event.type in STAR_TYPES && event.action == WheelKeyAction.PRESS) {
+            beforePress = scope.async { foregroundActivity() }
+            if (starCustom(cfg)) onStarDown(event.type)
+        }
+        val gesture = starGesture(event.type, event.action) ?: return
         val (action, app) = when (gesture) {
             WheelGesture.STAR_SHORT -> cfg.wheelStarShort to cfg.wheelStarShortApp
             WheelGesture.STAR_LONG -> cfg.wheelStarLong to cfg.wheelStarLongApp
@@ -188,10 +189,16 @@ class WheelButtonsController(
         }
         if (action == WheelAction.DEFAULT) return
         val before = beforePress.takeIf { gesture != WheelGesture.VOICE_LONG }
+        // Whether the car opens a screen of its settings for this press.
+        val stockOpens = when (event.type) {
+            WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
+            WheelKey.CUSTOM.smsType -> globalAction() != SILENT_ACTION // the silencing was refused
+            else -> false
+        }
         scope.launch {
             try {
                 val front = before?.await() ?: foregroundActivity()
-                if (opensSettings && gesture == WheelGesture.STAR_SHORT) hideStockSettings(front)
+                if (stockOpens) hideStockSettings(front)
                 execute(action, app, gesture, front)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -201,13 +208,38 @@ class WheelButtonsController(
         }
     }
 
+    /** The star went down as [type]: what the car does with it is decided on the long press or the release, still to come. */
+    private fun onStarDown(type: Int) {
+        appliedPrefs.edit().putInt(KEY_LAST_STAR_TYPE, type).apply()
+        if (type == WheelKey.CUSTOM.smsType && globalAction() != SILENT_ACTION) {
+            log("star arrives as the custom key: silencing the car's action")
+            silenceCustomKey()
+        }
+        if (type == ENERGY_RECOVERY_TYPE) {
+            // The car took its own key back, whose action cannot be silenced: ask for the other one again.
+            applied = null
+            clearApplied()
+            scheduleApply("the car's own star key is back")
+        }
+    }
+
+    /** With this stored the car does nothing on its custom key, neither on a short nor on a long press. */
+    private fun silenceCustomKey(): Boolean = writeGlobalAction(SILENT_ACTION, CUSTOM_SPI_KEY)
+
     /**
-     * The only star key this car lets an app ask for opens the car's settings on a short press, just before the key event
-     * gets here. That screen goes to the back when asked with its own "isSettingShow" extra. Left alone when it was already
-     * in front before the press.
+     * Closes the settings screen the car opens for a star press: it goes to the back when asked with its own
+     * "isSettingShow" extra. Asked only once it is up, because asking would otherwise open it. Left alone when it was
+     * already in front before the press.
      */
     private suspend fun hideStockSettings(front: String?) {
         if (front?.startsWith("$STOCK_SETTINGS/") == true) return
+        val up = withTimeoutOrNull(SETTINGS_UP_MS) {
+            while (foregroundActivity()?.startsWith("$STOCK_SETTINGS/") != true) delay(SETTINGS_POLL_MS)
+        } != null
+        if (!up) {
+            log("stock settings did not come up: nothing to close")
+            return
+        }
         try {
             context.startActivity(
                 Intent().setClassName(STOCK_SETTINGS, STOCK_SETTINGS_ACTIVITY)
@@ -256,14 +288,7 @@ class WheelButtonsController(
         val stock = ensureStockAction()
         if (previous != null) {
             // mappingSatisfied was false: the requested explicit mode differs from the applied one.
-            log("switching star mode ${previous.mode} -> ${cfg.wheelMode} ($reason): restoring previous mapping first")
-            if (!restoreStar(stock, previous)) {
-                _status.value = "Mode switch failed: previous mapping not restored (see Debug log)"
-                log("mode switch aborted: restore of ${previous.mode} failed")
-                return
-            }
-            applied = null
-            clearApplied()
+            log("switching star mode ${previous.mode} -> ${cfg.wheelMode} ($reason)")
         }
         if (!keysSubscribed) {
             log("star mapping deferred: SMS key listener is not subscribed")
@@ -296,13 +321,13 @@ class WheelButtonsController(
                 }
             }
         }
-        applied = result
         if (result != null) {
+            applied = result
             persistApplied(result)
             _status.value = describe(result)
         } else {
-            clearApplied()
-            _status.value = "Mapping failed (see Debug log)"
+            _status.value = if (carInfoRefused && cfg.wheelMode == WheelMode.CARINFO) "This car does not answer CarInfo 173: use Automatic"
+                else "Mapping failed (see Debug log)"
         }
     }
 
@@ -311,7 +336,7 @@ class WheelButtonsController(
 
     private fun describe(a: Applied): String = when (a.mode) {
         WheelMode.CARINFO -> "CarInfo 173 -> SMS ${a.smsType}"
-        else -> "VR ${a.starType?.vrName ?: "?"} -> SMS ${a.smsType}" +
+        else -> if (a.starType == null) "Custom key -> SMS ${a.smsType} (clean)" else "VR ${a.starType.vrName} -> SMS ${a.smsType}" +
             if (a.starType == StarKeyType.VEHICLE) " (long press clean; short press: stock settings are closed again)" else " (clean)"
     }
 
@@ -328,6 +353,7 @@ class WheelButtonsController(
     }
 
     private suspend fun applyCarInfo(stock: Int): Applied? {
+        if (carInfoRefused) return null
         val module = VDEventCarInfo.MODULE_CAR_SETTING
         val id = WheelButtons.CAR_SETTING_CUSTOMIZE_KEY
         // Always probed: an item the car does not answer for reads 0, which would pass for the 0 written below.
@@ -338,7 +364,10 @@ class WheelButtonsController(
         delay(ECHO_DELAY_MS)
         val echo = car.readItem(module, id).firstOrNull()
         log("CarInfo $id probe write 2 -> read $echo")
-        if (echo != 2) return null
+        if (echo != 2) {
+            carInfoRefused = true
+            return null
+        }
         if (!car.writeRaw(module, id, 0)) {
             log("CarInfo $id write 0 failed")
             return null
@@ -353,9 +382,8 @@ class WheelButtonsController(
             }
             return null
         }
-        // With the customize item at 0 the MCU sends the "custom" key (SMS type 19). Storing 13 in
-        // the stock setting makes both its short-release and long-press branches do nothing.
-        if (!writeGlobalAction(13, 32)) {
+        // With the customize item at 0 the MCU sends the "custom" key (SMS type 19).
+        if (!silenceCustomKey()) {
             log("CarInfo $id = 0 but silencing global write failed; reverting item to $stock")
             car.writeRaw(module, id, stock)
             return null
@@ -365,6 +393,11 @@ class WheelButtonsController(
     }
 
     private suspend fun applyVr(): Applied? {
+        // Already the custom key, the only one that can be silenced fully: asking for another would be a step back.
+        if (appliedPrefs.getInt(KEY_LAST_STAR_TYPE, -1) == WheelKey.CUSTOM.smsType && silenceCustomKey()) {
+            log("star already arrives as the custom key: kept, the car's action silenced")
+            return Applied(WheelMode.VR, WheelKey.CUSTOM.smsType, null)
+        }
         for (type in listOf(StarKeyType.WE_CHAT, StarKeyType.VEHICLE)) {
             if (tryStarType(type)) {
                 if (type == StarKeyType.VEHICLE) log("VR VEHICLE fallback: long press is silent, short press opens stock settings, which are then sent to the back")
@@ -379,10 +412,6 @@ class WheelButtonsController(
         if (b.vrState.value != ConnectionState.CONNECTED) {
             log("VR ${type.vrName}: vr domain not connected")
             return false
-        }
-        if (globalAction() == type.actionCode && globalKeycode() == type.spiKey) {
-            log("VR ${type.vrName}: the car already has it")
-            return true
         }
         if (globalAction() == type.actionCode) {
             // The VR service returns early when the stored action already equals the request: move
@@ -416,8 +445,10 @@ class WheelButtonsController(
                 val stockType = StarKeyType.forAction(stock)
                 val b = buttons
                 if (stockType == null) {
-                    log("restore star failed: stock action $stock has no VR type")
-                    return false
+                    // No way to ask the car for this one: its setting goes back, and picking it again in the car's own settings does the rest.
+                    val ok = writeStockGlobals(stock)
+                    log("restore star stock action $stock: setting written=$ok; choose the action again in the car's settings if the star does something else")
+                    return ok
                 }
                 if (b == null || b.vrState.value != ConnectionState.CONNECTED) {
                     log("restore star failed: vr domain not connected")
@@ -496,7 +527,7 @@ class WheelButtonsController(
         val type = appliedPrefs.getString(KEY_APPLIED_TYPE, null)
             ?.let { runCatching { StarKeyType.valueOf(it) }.getOrNull() }
         if (mode == WheelMode.AUTO || sms !in 0..255) return null
-        if (mode == WheelMode.VR && type == null) return null
+        if (mode == WheelMode.VR && type == null && sms != WheelKey.CUSTOM.smsType) return null
         return Applied(mode, sms, type)
     }
 
@@ -664,11 +695,17 @@ class WheelButtonsController(
         private const val KEY_APPLIED_SMS = "applied_sms_type"
         private const val KEY_APPLIED_TYPE = "applied_star_type"
         private const val KEY_APPLIED_STOCK = "stock_action"
+        private const val KEY_LAST_STAR_TYPE = "last_star_type"
+        /** The stored action the car has no branch for on its custom key, and that key's code. */
+        private const val SILENT_ACTION = 13
+        private const val CUSTOM_SPI_KEY = 32
         /** The star action this car's settings uses when nothing is stored (PHEV T1EJ default). */
         private const val DEFAULT_STOCK_ACTION = 11
         private const val STOCK_SETTINGS = "com.desaysv.setting"
         private const val STOCK_SETTINGS_ACTIVITY = "com.desaysv.setting.ui.activity.SettingActivity"
-        private const val SETTINGS_HIDE_MS = 500L
+        private const val SETTINGS_UP_MS = 1_500L
+        private const val SETTINGS_POLL_MS = 60L
+        private const val SETTINGS_HIDE_MS = 300L
         private const val RECENTS_PACKAGE = "com.android.systemui"
         private const val RECENTS_ACTIVITY = "com.desaysv.recent.RecentsActivity"
         private val NEVER_PROJECT = setOf("com.android.systemui", "com.desaysv.launcher", "com.android.settings")

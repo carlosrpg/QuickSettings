@@ -17,14 +17,23 @@ internal fun nextBatteryMode(current: BatteryMode?): BatteryMode =
 internal fun nextRegen(current: RegenLevel?): RegenLevel =
     RegenLevel.entries[((current?.ordinal ?: -1) + 1) % RegenLevel.entries.size]
 
+/** The key type of the star while it is set to the car's energy recovery action (stock action 16). */
+internal const val ENERGY_RECOVERY_TYPE = 40
+
 /**
- * Which custom gesture an SMS key event belongs to, or null when the event is a stock key press
+ * Every key type the star may arrive as while it is customized. The car can go back to its "custom" key by itself
+ * (seen on the car), so what this app last asked for says nothing about the next press.
+ */
+internal val STAR_TYPES = intArrayOf(WheelKey.CUSTOM.smsType, WheelKey.CAR_SETTING.smsType, WheelKey.WECHAT.smsType, ENERGY_RECOVERY_TYPE)
+
+/**
+ * Which custom gesture an SMS key event belongs to, or null when the event is another key
  * or the other action of a press (action 0/2/4).
  */
-internal fun starGesture(type: Int, action: Int, appliedStarSmsType: Int?): WheelGesture? = when {
+internal fun starGesture(type: Int, action: Int): WheelGesture? = when {
     type == WheelKey.VR.smsType && action == WheelKeyAction.LONG_PRESS -> WheelGesture.VOICE_LONG
-    appliedStarSmsType != null && type == appliedStarSmsType && action == WheelKeyAction.RELEASE -> WheelGesture.STAR_SHORT
-    appliedStarSmsType != null && type == appliedStarSmsType && action == WheelKeyAction.LONG_PRESS -> WheelGesture.STAR_LONG
+    type in STAR_TYPES && action == WheelKeyAction.RELEASE -> WheelGesture.STAR_SHORT
+    type in STAR_TYPES && action == WheelKeyAction.LONG_PRESS -> WheelGesture.STAR_LONG
     else -> null
 }
 
