@@ -508,11 +508,6 @@
 
     <!-- Steering-wheel buttons -->
     <string name="wheel_panel">Personalizar botões do volante</string>
-    <string name="wheel_mode">Modo de implementação</string>
-    <string name="wheel_mode_hint">Automático tenta o item de personalização do CarInfo primeiro e cai para o mapeamento VR. CarInfo usa só o item 173; VR usa o serviço VR do carro e escuta os eventos SMS das teclas. Resultados e erros vão para Status → Log de depuração.</string>
-    <string name="wheel_mode_auto">Automático</string>
-    <string name="wheel_mode_carinfo">CarInfo 173</string>
-    <string name="wheel_mode_vr">VR + SMS</string>
     <string name="wheel_star_short">Botão estrela: toque curto</string>
     <string name="wheel_star_long">Botão estrela: toque longo</string>
     <string name="wheel_voice_short">Botão de voz: toque curto</string>

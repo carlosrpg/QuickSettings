@@ -521,11 +521,6 @@
 
     <!-- Steering-wheel buttons -->
     <string name="wheel_panel">Steering-wheel buttons</string>
-    <string name="wheel_mode">Implementation mode</string>
-    <string name="wheel_mode_hint">Automatic tries the CarInfo customize item first and falls back to the VR mapping. CarInfo uses item 173 only; VR uses the car\'s VR service and listens to the SMS key events. Results and errors go to Status → Debug log.</string>
-    <string name="wheel_mode_auto">Automatic</string>
-    <string name="wheel_mode_carinfo">CarInfo 173</string>
-    <string name="wheel_mode_vr">VR + SMS</string>
     <string name="wheel_star_short">Star button: short press</string>
     <string name="wheel_star_long">Star button: long press</string>
     <string name="wheel_voice_short">Voice button: short press</string>
