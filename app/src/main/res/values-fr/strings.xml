@@ -543,6 +543,8 @@
     <string name="wheel_app_chosen">Choisie</string>
     <string name="wheel_close_dialog">Fermer</string>
     <string name="wheel_no_apps">Aucune app lançable trouvée</string>
+    <string name="recent_apps_title">Apps récentes</string>
+    <string name="recent_apps_none">Aucune app récente. Pour les afficher, QuickSettings a besoin de l\'accès à l\'utilisation, accordé par adb (voir la page de configuration).</string>
     <string name="wheel_status">État : %1$s</string>
     <string name="wheel_reset">Rétablir le défaut du système</string>
     <string name="wheel_hint">Les actions personnalisées remplacent le comportement d\'origine tant qu\'elles sont actives. Sur le bouton étoile, laisser un geste sur Défaut du système alors que l\'autre est personnalisé le prive de son action d\'origine tant que le remappage est actif. Un appui court sur l\'étoile peut afficher un instant les réglages de la voiture avant l\'action.</string>

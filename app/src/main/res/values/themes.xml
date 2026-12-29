@@ -5,4 +5,12 @@
         <item name="android:statusBarColor">#FF0B1018</item>
         <item name="android:navigationBarColor">#FF0B1018</item>
     </style>
+
+    <!-- A screen over the app in front, which stays visible around it. -->
+    <style name="Theme.QuickSettings.Over">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

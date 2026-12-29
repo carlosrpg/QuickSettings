@@ -49,6 +49,10 @@ internal fun mediaTarget(playing: Boolean, openPackage: String?, sessionPackage:
 internal fun chooseNavTarget(active: String?, openInBackground: String?, last: String?, fallback: String?): String? =
     active ?: openInBackground ?: last ?: fallback
 
+/** The apps of [opened] (oldest first, with repeats) that pass [show], the last one opened first. */
+internal fun recentApps(opened: List<String>, max: Int, show: (String) -> Boolean): List<String> =
+    opened.asReversed().distinct().filter(show).take(max)
+
 /** Media/navigation toggle: leaving any of the [navApps] goes to media, anything else goes to navigation ([nav]). */
 internal fun mediaNavChoice(foreground: String?, media: String?, nav: String?, navApps: List<String>): String? =
     if (foreground != null && (foreground == nav || foreground in navApps)) media else nav ?: media
