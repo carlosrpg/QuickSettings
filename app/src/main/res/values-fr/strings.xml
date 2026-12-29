@@ -529,6 +529,7 @@
     <string name="wheel_action_default">Par défaut du système</string>
     <string name="wheel_action_open_app">Ouvrir une app</string>
     <string name="wheel_action_open_drawer">Ouvrir le panneau QuickSettings</string>
+    <string name="wheel_action_assistant">Activer l\'assistant vocal de QuickSettings</string>
     <string name="wheel_action_battery_mode">Changer le mode batterie</string>
     <string name="wheel_action_regen_mode">Changer la récupération d\'énergie</string>
     <string name="wheel_action_climate_panel">Ouvrir le panneau de climatisation natif</string>
@@ -544,5 +545,5 @@
     <string name="wheel_no_apps">Aucune app lançable trouvée</string>
     <string name="wheel_status">État : %1$s</string>
     <string name="wheel_reset">Rétablir le défaut du système</string>
-    <string name="wheel_hint">Les actions personnalisées remplacent le comportement d\'origine tant qu\'elles sont actives. Sur le bouton étoile, laisser un geste sur Défaut du système alors que l\'autre est personnalisé le prive de son action d\'origine tant que le remappage est actif.</string>
+    <string name="wheel_hint">Les actions personnalisées remplacent le comportement d\'origine tant qu\'elles sont actives. Sur le bouton étoile, laisser un geste sur Défaut du système alors que l\'autre est personnalisé le prive de son action d\'origine tant que le remappage est actif. Un appui court sur l\'étoile peut afficher un instant les réglages de la voiture avant l\'action.</string>
 </resources>

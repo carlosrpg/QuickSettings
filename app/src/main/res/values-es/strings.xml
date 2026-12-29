@@ -529,6 +529,7 @@
     <string name="wheel_action_default">Predeterminado del sistema</string>
     <string name="wheel_action_open_app">Abrir app</string>
     <string name="wheel_action_open_drawer">Abrir panel de QuickSettings</string>
+    <string name="wheel_action_assistant">Activar el asistente de voz de QuickSettings</string>
     <string name="wheel_action_battery_mode">Cambiar modo de batería</string>
     <string name="wheel_action_regen_mode">Cambiar recuperación de energía</string>
     <string name="wheel_action_climate_panel">Abrir panel de climatización nativo</string>
@@ -544,5 +545,5 @@
     <string name="wheel_no_apps">No se encontraron apps que se puedan abrir</string>
     <string name="wheel_status">Estado: %1$s</string>
     <string name="wheel_reset">Restaurar predeterminado del sistema</string>
-    <string name="wheel_hint">Las acciones personalizadas sustituyen el comportamiento de fábrica mientras están activas. En el botón estrella, dejar un gesto en Predeterminado del sistema mientras el otro está personalizado deja ese gesto sin su acción de fábrica mientras el remapeo esté activo.</string>
+    <string name="wheel_hint">Las acciones personalizadas sustituyen el comportamiento de fábrica mientras están activas. En el botón estrella, dejar un gesto en Predeterminado del sistema mientras el otro está personalizado deja ese gesto sin su acción de fábrica mientras el remapeo esté activo. Con un toque corto de la estrella, los ajustes del coche pueden aparecer un momento antes de la acción.</string>
 </resources>

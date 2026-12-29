@@ -40,9 +40,27 @@ internal fun mediaTarget(playing: Boolean, openPackage: String?, sessionPackage:
 internal fun chooseNavTarget(active: String?, openInBackground: String?, last: String?, fallback: String?): String? =
     active ?: openInBackground ?: last ?: fallback
 
-/** Media/navigation toggle: leaving navigation goes to media, anything else goes to navigation. */
-internal fun mediaNavChoice(foreground: String?, media: String?, nav: String?): String? =
-    if (nav != null && foreground == nav) media else nav ?: media
+/** Media/navigation toggle: leaving any of the [navApps] goes to media, anything else goes to navigation ([nav]). */
+internal fun mediaNavChoice(foreground: String?, media: String?, nav: String?, navApps: List<String>): String? =
+    if (foreground != null && (foreground == nav || foreground in navApps)) media else nav ?: media
+
+/**
+ * Tells a key event delivered twice (the car keeps an older subscription of this app after a reconnect) from a second
+ * press, which has another action in between. Called from binder threads.
+ */
+internal class RepeatedKeys(private val windowMs: Long = 300L) {
+    private var last: Pair<Int, Int>? = null
+    private var lastAt = 0L
+
+    @Synchronized
+    fun isRepeat(type: Int, action: Int, now: Long): Boolean {
+        val key = type to action
+        val repeat = key == last && now - lastAt < windowMs
+        last = key
+        lastAt = now
+        return repeat
+    }
+}
 
 /**
  * Whether the hardware mapping already fits the settings: with no custom star gesture the stock
