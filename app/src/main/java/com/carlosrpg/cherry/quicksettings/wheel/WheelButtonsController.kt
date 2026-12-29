@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -85,6 +86,9 @@ class WheelButtonsController(
     /** What was in front when the star went down: the car opens its own settings as the key comes up. */
     @Volatile private var beforePress: Deferred<String?>? = null
     private val repeatedKeys = RepeatedKeys()
+    private val assistantHold = AssistantHold(scope + Dispatchers.IO) { on ->
+        (buttons?.setAssistantActive(on) == true).also { log("voice button held: Android Auto's assistant ${if (on) "blocked" else "free again"}, sent=$it") }
+    }
     /** The car was asked for the CarInfo item and did not answer: asking again only writes to the car for nothing. */
     @Volatile private var carInfoRefused = false
 
@@ -180,6 +184,10 @@ class WheelButtonsController(
         if (event.type in STAR_TYPES && event.action == WheelKeyAction.PRESS) {
             beforePress = scope.async { foregroundActivity() }
             if (starCustom(cfg)) onStarDown(event.type)
+        }
+        // The release always counts, also when the action was changed during the press.
+        if (event.type == WheelKey.VR.smsType && (event.action != WheelKeyAction.PRESS || cfg.wheelVoiceLong != WheelAction.DEFAULT)) {
+            assistantHold.onKey(event.action)
         }
         val gesture = starGesture(event.type, event.action) ?: return
         val (action, app) = when (gesture) {
@@ -546,8 +554,8 @@ class WheelButtonsController(
             WheelAction.OPEN_DRAWER -> {
                 if (!OverlayService.canDraw(context)) log("$label: overlay permission missing")
                 else {
-                    OverlayService.openTop(context)
-                    log("$label: drawer opened")
+                    OverlayService.toggleTop(context)
+                    log("$label: drawer toggled")
                 }
             }
             WheelAction.ASSISTANT -> {

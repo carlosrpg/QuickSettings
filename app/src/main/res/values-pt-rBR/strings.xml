@@ -518,7 +518,7 @@
     <string name="wheel_voice_long">Botão de voz: toque longo</string>
     <string name="wheel_action_default">Padrão do sistema</string>
     <string name="wheel_action_open_app">Abrir app</string>
-    <string name="wheel_action_open_drawer">Abrir gaveta do QuickSettings</string>
+    <string name="wheel_action_open_drawer">Abrir/fechar gaveta do QuickSettings</string>
     <string name="wheel_action_assistant">Ativar assistente de voz do QuickSettings</string>
     <string name="wheel_action_battery_mode">Alternar modo da bateria</string>
     <string name="wheel_action_regen_mode">Alternar recuperação de energia</string>

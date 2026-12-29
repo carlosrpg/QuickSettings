@@ -528,7 +528,7 @@
     <string name="wheel_voice_long">Bouton vocal : appui long</string>
     <string name="wheel_action_default">Par défaut du système</string>
     <string name="wheel_action_open_app">Ouvrir une app</string>
-    <string name="wheel_action_open_drawer">Ouvrir le panneau QuickSettings</string>
+    <string name="wheel_action_open_drawer">Ouvrir/fermer le panneau QuickSettings</string>
     <string name="wheel_action_assistant">Activer l\'assistant vocal de QuickSettings</string>
     <string name="wheel_action_battery_mode">Changer le mode batterie</string>
     <string name="wheel_action_regen_mode">Changer la récupération d\'énergie</string>

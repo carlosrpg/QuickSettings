@@ -531,7 +531,7 @@
     <string name="wheel_voice_long">Voice button: long press</string>
     <string name="wheel_action_default">System default</string>
     <string name="wheel_action_open_app">Open app</string>
-    <string name="wheel_action_open_drawer">Open QuickSettings drawer</string>
+    <string name="wheel_action_open_drawer">Open/close QuickSettings drawer</string>
     <string name="wheel_action_assistant">Activate QuickSettings voice assistant</string>
     <string name="wheel_action_battery_mode">Cycle battery mode</string>
     <string name="wheel_action_regen_mode">Cycle regeneration mode</string>
