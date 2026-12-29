@@ -76,6 +76,29 @@ internal class RepeatedKeys(private val windowMs: Long = 300L) {
 }
 
 /**
+ * One action per long press of a button. While it is held the car starts over and sends press and long press again and
+ * again, and may end with the release of a short press. So after a long press nothing counts until the button is let
+ * go, and another long press counts only [guardMs] after the last one that did. Called from binder threads.
+ */
+internal class LongPressOnce(private val guardMs: Long = 3_000L) {
+    private var held = false
+    private var countedAt: Long? = null
+
+    /** Whether the event counts, or is the rest of a long press that already did. */
+    @Synchronized
+    fun counts(action: Int, now: Long): Boolean = when (action) {
+        WheelKeyAction.LONG_PRESS -> {
+            val counts = !held && countedAt.let { it == null || now - it >= guardMs }
+            held = true
+            if (counts) countedAt = now
+            counts
+        }
+        WheelKeyAction.RELEASE, WheelKeyAction.LONG_RELEASE -> (!held).also { held = false }
+        else -> !held
+    }
+}
+
+/**
  * Whether the hardware mapping already fits the settings: with no custom star gesture the stock
  * mapping must be in place, and with one the applied mapping must exist and match the requested
  * mode (AUTO accepts whichever implementation worked).

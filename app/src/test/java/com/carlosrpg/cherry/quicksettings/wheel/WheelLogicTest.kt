@@ -93,4 +93,19 @@ class WheelLogicTest {
         assertThat(seen.map { (action, at) -> keys.isRepeat(12, action, at) })
             .containsExactly(false, true, false, true, false, false, false).inOrder()
     }
+
+    @Test
+    fun `a long press counts once however often the car repeats it, and not again for three seconds`() {
+        val once = LongPressOnce()
+        fun counted(vararg events: Pair<Int, Long>) = events.filter { (action, at) -> once.counts(action, at) }
+        // Held for five seconds, ending as a short release: only the first press and long press count.
+        assertThat(counted(0 to 0L, 1 to 700L, 0 to 1_000L, 1 to 1_700L, 0 to 4_000L, 1 to 4_700L, 0 to 4_900L, 3 to 5_000L))
+            .containsExactly(0 to 0L, 1 to 700L).inOrder()
+        // Short presses are not slowed down.
+        assertThat(counted(0 to 5_100L, 3 to 5_200L, 0 to 5_400L, 3 to 5_500L)).hasSize(4)
+        // A new long press counts, one right after it does not, a later one does.
+        assertThat(counted(0 to 6_000L, 1 to 6_700L, 4 to 7_000L)).contains(1 to 6_700L)
+        assertThat(counted(0 to 7_500L, 1 to 8_200L, 4 to 8_400L)).doesNotContain(1 to 8_200L)
+        assertThat(counted(0 to 9_000L, 1 to 9_700L, 4 to 9_900L)).contains(1 to 9_700L)
+    }
 }

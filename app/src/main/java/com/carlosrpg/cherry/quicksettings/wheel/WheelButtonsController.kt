@@ -86,6 +86,8 @@ class WheelButtonsController(
     /** What was in front when the star went down: the car opens its own settings as the key comes up. */
     @Volatile private var beforePress: Deferred<String?>? = null
     private val repeatedKeys = RepeatedKeys()
+    private val starLongOnce = LongPressOnce()
+    private val voiceLongOnce = LongPressOnce()
     private val assistantHold = AssistantHold(scope + Dispatchers.IO) { on ->
         (buttons?.setAssistantActive(on) == true).also { log("voice button held: Android Auto's assistant ${if (on) "blocked" else "free again"}, sent=$it") }
     }
@@ -181,13 +183,18 @@ class WheelButtonsController(
         }
         log("key ${event.key?.name ?: "unknown"}(${event.type}) action=${event.action}")
         val cfg = settings.config.value
-        if (event.type in STAR_TYPES && event.action == WheelKeyAction.PRESS) {
-            beforePress = scope.async { foregroundActivity() }
-            if (starCustom(cfg)) onStarDown(event.type)
-        }
         // The release always counts, also when the action was changed during the press.
         if (event.type == WheelKey.VR.smsType && (event.action != WheelKeyAction.PRESS || cfg.wheelVoiceLong != WheelAction.DEFAULT)) {
             assistantHold.onKey(event.action)
+        }
+        val once = if (event.type == WheelKey.VR.smsType) voiceLongOnce else starLongOnce
+        if (!once.counts(event.action, SystemClock.elapsedRealtime())) {
+            log("key ${event.type} action=${event.action}: same long press, or too soon after the last one: ignored")
+            return
+        }
+        if (event.type in STAR_TYPES && event.action == WheelKeyAction.PRESS) {
+            beforePress = scope.async { foregroundActivity() }
+            if (starCustom(cfg)) onStarDown(event.type)
         }
         val gesture = starGesture(event.type, event.action) ?: return
         val (action, app) = when (gesture) {
