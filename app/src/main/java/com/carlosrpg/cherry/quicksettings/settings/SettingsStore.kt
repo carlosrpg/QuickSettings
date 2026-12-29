@@ -7,6 +7,15 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class WidgetType { MEDIA, CLIMATE, CAR_MODE, AUTONOMY, NAVIGATION, ASSIST, WEATHER, TRIPS }
 
+/** What a steering-wheel gesture does; [DEFAULT] leaves the gesture to the car's own software. */
+enum class WheelAction {
+    DEFAULT, OPEN_APP, OPEN_DRAWER, BATTERY_MODE, REGEN_MODE, CLIMATE_PANEL,
+    MEDIA_NAV_TOGGLE, RECENTS, PROJECT_CLUSTER,
+}
+
+/** How the star button is remapped: try both, the CarInfo customize item only, or the VR service only. */
+enum class WheelMode { AUTO, CARINFO, VR }
+
 /** Still being tried on the car: marked as such in the settings, the drawer and the phone page. */
 val WidgetType.experimental: Boolean get() = this == WidgetType.TRIPS
 
@@ -89,6 +98,15 @@ data class QsConfig(
     val openOpacity: Float = DEFAULT_OPEN_OPACITY,
     val wazeDpi: Int = DEFAULT_APP_DPI,
     val mapsDpi: Int = DEFAULT_APP_DPI,
+    val wheelMode: WheelMode = WheelMode.AUTO,
+    val wheelStarShort: WheelAction = WheelAction.DEFAULT,
+    val wheelStarLong: WheelAction = WheelAction.DEFAULT,
+    val wheelVoiceLong: WheelAction = WheelAction.DEFAULT,
+    val wheelStarShortApp: String? = null,
+    val wheelStarLongApp: String? = null,
+    val wheelVoiceLongApp: String? = null,
+    /** The star action the car had before this app first remapped it; -1 when not recorded yet. */
+    val wheelStockAction: Int = -1,
 ) {
     fun dpiOf(app: CarApp) = if (app == CarApp.WAZE) wazeDpi else mapsDpi
 }
@@ -172,6 +190,14 @@ class SettingsStore(context: Context) {
             .putInt(KEY_MAPS_DPI, next.mapsDpi)
             .putBoolean(KEY_HIDE_VOICE_AVATAR, next.hideVoiceAvatar)
             .putFloat(KEY_OPEN_OPACITY, next.openOpacity)
+            .putString(KEY_WHEEL_MODE, next.wheelMode.name)
+            .putString(KEY_WHEEL_STAR_SHORT, next.wheelStarShort.name)
+            .putString(KEY_WHEEL_STAR_LONG, next.wheelStarLong.name)
+            .putString(KEY_WHEEL_VOICE_LONG, next.wheelVoiceLong.name)
+            .putString(KEY_WHEEL_STAR_SHORT_APP, next.wheelStarShortApp)
+            .putString(KEY_WHEEL_STAR_LONG_APP, next.wheelStarLongApp)
+            .putString(KEY_WHEEL_VOICE_LONG_APP, next.wheelVoiceLongApp)
+            .putInt(KEY_WHEEL_STOCK_ACTION, next.wheelStockAction)
             .apply()
     }
 
@@ -217,8 +243,19 @@ class SettingsStore(context: Context) {
             mapsDpi = prefs.getInt(KEY_MAPS_DPI, DEFAULT_APP_DPI),
             hideVoiceAvatar = prefs.getBoolean(KEY_HIDE_VOICE_AVATAR, false),
             openOpacity = prefs.getFloat(KEY_OPEN_OPACITY, DEFAULT_OPEN_OPACITY),
+            wheelMode = enum(prefs.getString(KEY_WHEEL_MODE, null), WheelMode.AUTO),
+            wheelStarShort = enum(prefs.getString(KEY_WHEEL_STAR_SHORT, null), WheelAction.DEFAULT),
+            wheelStarLong = enum(prefs.getString(KEY_WHEEL_STAR_LONG, null), WheelAction.DEFAULT),
+            wheelVoiceLong = enum(prefs.getString(KEY_WHEEL_VOICE_LONG, null), WheelAction.DEFAULT),
+            wheelStarShortApp = prefs.getString(KEY_WHEEL_STAR_SHORT_APP, null),
+            wheelStarLongApp = prefs.getString(KEY_WHEEL_STAR_LONG_APP, null),
+            wheelVoiceLongApp = prefs.getString(KEY_WHEEL_VOICE_LONG_APP, null),
+            wheelStockAction = prefs.getInt(KEY_WHEEL_STOCK_ACTION, -1),
         )
     }
+
+    private inline fun <reified T : Enum<T>> enum(name: String?, default: T): T =
+        name?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 
     companion object {
         private const val KEY_SIDE = "side"
@@ -253,6 +290,14 @@ class SettingsStore(context: Context) {
         private const val KEY_MAPS_DPI = "maps_dpi"
         private const val KEY_HIDE_VOICE_AVATAR = "hide_voice_avatar"
         private const val KEY_OPEN_OPACITY = "open_opacity"
+        private const val KEY_WHEEL_MODE = "wheel_mode"
+        private const val KEY_WHEEL_STAR_SHORT = "wheel_star_short"
+        private const val KEY_WHEEL_STAR_LONG = "wheel_star_long"
+        private const val KEY_WHEEL_VOICE_LONG = "wheel_voice_long"
+        private const val KEY_WHEEL_STAR_SHORT_APP = "wheel_star_short_app"
+        private const val KEY_WHEEL_STAR_LONG_APP = "wheel_star_long_app"
+        private const val KEY_WHEEL_VOICE_LONG_APP = "wheel_voice_long_app"
+        private const val KEY_WHEEL_STOCK_ACTION = "wheel_stock_action"
 
         internal fun encode(list: List<WidgetType>) = list.joinToString(",") { it.name }
 

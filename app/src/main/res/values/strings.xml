@@ -518,4 +518,34 @@
     <string name="trips_add_samples">Add sample trips</string>
     <string name="trips_remove_samples">Remove sample trips</string>
     <string name="trip_sample">SAMPLE</string>
+
+    <!-- Steering-wheel buttons -->
+    <string name="wheel_panel">Steering-wheel buttons</string>
+    <string name="wheel_mode">Implementation mode</string>
+    <string name="wheel_mode_hint">Automatic tries the CarInfo customize item first and falls back to the VR mapping. CarInfo uses item 173 only; VR uses the car\'s VR service and listens to the SMS key events. Results and errors go to Status → Debug log.</string>
+    <string name="wheel_mode_auto">Automatic</string>
+    <string name="wheel_mode_carinfo">CarInfo 173</string>
+    <string name="wheel_mode_vr">VR + SMS</string>
+    <string name="wheel_star_short">Star button: short press</string>
+    <string name="wheel_star_long">Star button: long press</string>
+    <string name="wheel_voice_long">Voice button: long press</string>
+    <string name="wheel_action_default">System default</string>
+    <string name="wheel_action_open_app">Open app</string>
+    <string name="wheel_action_open_drawer">Open QuickSettings drawer</string>
+    <string name="wheel_action_battery_mode">Cycle battery mode</string>
+    <string name="wheel_action_regen_mode">Cycle regeneration mode</string>
+    <string name="wheel_action_climate_panel">Open stock climate panel</string>
+    <string name="wheel_action_media_nav">Toggle media / navigation</string>
+    <string name="wheel_action_recents">Open recent apps switcher</string>
+    <string name="wheel_action_cluster">Project current app to cluster</string>
+    <string name="wheel_choose_action">Choose</string>
+    <string name="wheel_choose_action_title">Action for %1$s</string>
+    <string name="wheel_choose_app_title">App for %1$s</string>
+    <string name="wheel_app_none">No app chosen yet</string>
+    <string name="wheel_app_chosen">Chosen</string>
+    <string name="wheel_close_dialog">Close</string>
+    <string name="wheel_no_apps">No launchable apps found</string>
+    <string name="wheel_status">Status: %1$s</string>
+    <string name="wheel_reset">Restore system default</string>
+    <string name="wheel_hint">Custom actions replace the stock button behavior while active. On the star button, keeping one gesture on System default while the other is customized leaves that gesture without its stock action while the remap is active.</string>
 </resources>

@@ -1,0 +1,638 @@
+package com.carlosrpg.cherry.quicksettings.wheel
+
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Process
+import android.provider.Settings
+import android.util.Log
+import app.jconfig.carbus.carinfo.NewEnergyIds
+import app.jconfig.carbus.carinfo.VDEventCarInfo
+import app.jconfig.carbus.vdbus.ConnectionState
+import app.jconfig.carbus.wheel.StarKeyType
+import app.jconfig.carbus.wheel.WheelButtons
+import app.jconfig.carbus.wheel.WheelKey
+import app.jconfig.carbus.wheel.WheelKeyEvent
+import com.carlosrpg.cherry.quicksettings.car.CarRepository
+import com.carlosrpg.cherry.quicksettings.cluster.ClusterProjection
+import com.carlosrpg.cherry.quicksettings.media.MediaRepository
+import com.carlosrpg.cherry.quicksettings.nav.DebugLog
+import com.carlosrpg.cherry.quicksettings.nav.NavStore
+import com.carlosrpg.cherry.quicksettings.overlay.OverlayService
+import com.carlosrpg.cherry.quicksettings.settings.QsConfig
+import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
+import com.carlosrpg.cherry.quicksettings.settings.WheelAction
+import com.carlosrpg.cherry.quicksettings.settings.WheelMode
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Customizes the steering-wheel star (short and long press) and voice (long press) buttons.
+ *
+ * The star mapping is applied either through the CarInfo `ID_CAR_CUSTOMIZE_KEY` item (173) or
+ * through the VR service's `controlStarKey` request, which uses the car's own system app to
+ * write the mapping and sends the MCU key. The SMS service broadcasts every wheel key event;
+ * the app listens for the chosen key and runs the user's action while the stock action is
+ * silenced or harmless. Every result and failure goes to [DebugLog].
+ */
+class WheelButtonsController(
+    private val context: Context,
+    private val settings: SettingsStore,
+    private val car: CarRepository,
+    private val media: MediaRepository,
+    private val cluster: ClusterProjection,
+    private val scope: CoroutineScope,
+    private val worker: kotlin.coroutines.CoroutineContext,
+    private val buttons: WheelButtons?,
+) {
+    private val cr = context.contentResolver
+    private val usage = context.getSystemService(UsageStatsManager::class.java)
+    private val appOps = context.getSystemService(AppOpsManager::class.java)
+    private val appliedPrefs = context.getSharedPreferences("wheel_mapping", Context.MODE_PRIVATE)
+    private val applyMutex = Mutex()
+    private val applyRequests = Channel<Unit>(Channel.CONFLATED)
+    private val logSequence = AtomicInteger(0)
+    @Volatile private var lastApplyReason = "start"
+    private var started = false
+    @Volatile private var keysSubscribed = false
+
+    private data class Applied(val mode: WheelMode, val smsType: Int, val starType: StarKeyType?)
+    @Volatile private var applied: Applied? = null
+
+    private val _status = MutableStateFlow("Not started")
+    /** Human-readable mapping state for the settings screen and the debug text. */
+    val status: StateFlow<String> = _status.asStateFlow()
+
+    fun start() {
+        if (started) return
+        started = true
+        applied = loadApplied()
+        applied?.let { log("resumed applied mapping from previous run: $it") }
+        if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
+            log("WRITE_SECURE_SETTINGS not granted: global writes will fail until it is granted over adb")
+        }
+        val b = buttons
+        if (b == null) {
+            _status.value = "Mock build: wheel hardware not bound"
+            log("mock build: wheel hardware not bound")
+            return
+        }
+        b.bind()
+        val smsState = b.smsState
+        val vrState = b.vrState
+        scope.launch {
+            for (request in applyRequests) {
+                delay(APPLY_DEBOUNCE_MS)
+                try {
+                    applyMutex.withLock { withContext(Dispatchers.IO) { applyMapping(lastApplyReason) } }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("mapping failed: ${e.message ?: e.javaClass.simpleName}")
+                    _status.value = "Mapping error (see Debug log)"
+                }
+            }
+        }
+        scope.launch {
+            smsState.collect { state ->
+                log("sms domain $state")
+                if (state == ConnectionState.CONNECTED) {
+                    subscribeKeys()
+                    if (keysSubscribed) scheduleApply("sms subscribed")
+                } else {
+                    keysSubscribed = false
+                }
+            }
+        }
+        scope.launch {
+            vrState.collect { state ->
+                log("vr domain $state")
+                if (state == ConnectionState.CONNECTED && !isSettled(settings.config.value)) scheduleApply("vr connected")
+            }
+        }
+        scope.launch {
+            settings.config
+                .map { Triple(it.wheelMode, it.wheelStarShort != WheelAction.DEFAULT, it.wheelStarLong != WheelAction.DEFAULT) }
+                .distinctUntilChanged()
+                .collect { scheduleApply("settings") }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(RETRY_MS)
+                if (smsState.value == ConnectionState.CONNECTED && !keysSubscribed) subscribeKeys()
+                if (!isSettled(settings.config.value)) scheduleApply("retry")
+            }
+        }
+    }
+
+    private fun isSettled(cfg: QsConfig): Boolean =
+        mappingSatisfied(starCustom(cfg), cfg.wheelMode, applied?.mode)
+
+    private fun starCustom(cfg: QsConfig): Boolean =
+        cfg.wheelStarShort != WheelAction.DEFAULT || cfg.wheelStarLong != WheelAction.DEFAULT
+
+    private fun subscribeKeys() {
+        val b = buttons ?: return
+        if (keysSubscribed) return
+        val types = intArrayOf(
+            WheelKey.VR.smsType,
+            WheelKey.CAR_SETTING.smsType,
+            WheelKey.CUSTOM.smsType,
+            WheelKey.WECHAT.smsType,
+        )
+        val ok = b.subscribeKeys(types) { event -> onSmsKey(event) }
+        keysSubscribed = ok
+        log(if (ok) "subscribed SMS key types ${types.joinToString()}" else "SMS key subscribe failed")
+    }
+
+    private fun onSmsKey(event: WheelKeyEvent) {
+        log("key ${event.key?.name ?: "unknown"}(${event.type}) action=${event.action}")
+        val gesture = starGesture(event.type, event.action, applied?.smsType) ?: return
+        val cfg = settings.config.value
+        val (action, app) = when (gesture) {
+            WheelGesture.STAR_SHORT -> cfg.wheelStarShort to cfg.wheelStarShortApp
+            WheelGesture.STAR_LONG -> cfg.wheelStarLong to cfg.wheelStarLongApp
+            WheelGesture.VOICE_LONG -> cfg.wheelVoiceLong to cfg.wheelVoiceLongApp
+        }
+        if (action == WheelAction.DEFAULT) return
+        scope.launch {
+            try {
+                execute(action, app, gesture)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("${gesture.name}->${action.name} failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun scheduleApply(reason: String) {
+        if (buttons == null) return
+        lastApplyReason = reason
+        applyRequests.trySend(Unit)
+    }
+
+    private suspend fun applyMapping(reason: String) {
+        val cfg = settings.config.value
+        val custom = starCustom(cfg)
+        val previous = applied
+        if (mappingSatisfied(custom, cfg.wheelMode, previous?.mode)) {
+            _status.value = previous?.let(::describe) ?: statusForNoStar(cfg)
+            return
+        }
+        if (!custom) {
+            if (previous == null) {
+                _status.value = statusForNoStar(cfg)
+                return
+            }
+            log("star: restoring system default ($reason)")
+            val stock = ensureStockAction()
+            if (restoreStar(stock, previous)) {
+                applied = null
+                clearApplied()
+                _status.value = statusForNoStar(cfg)
+                log("star: system default restored")
+            } else {
+                _status.value = "Restore failed (see Debug log)"
+                log("star: restore failed; keeping previous mapping and retrying")
+            }
+            return
+        }
+        val stock = ensureStockAction()
+        if (previous != null) {
+            // mappingSatisfied was false: the requested explicit mode differs from the applied one.
+            log("switching star mode ${previous.mode} -> ${cfg.wheelMode} ($reason): restoring previous mapping first")
+            if (!restoreStar(stock, previous)) {
+                _status.value = "Mode switch failed: previous mapping not restored (see Debug log)"
+                log("mode switch aborted: restore of ${previous.mode} failed")
+                return
+            }
+            applied = null
+            clearApplied()
+        }
+        if (!keysSubscribed) {
+            log("star mapping deferred: SMS key listener is not subscribed")
+            _status.value = "Waiting for SMS key listener"
+            return
+        }
+        log("applying star mapping ($reason): mode=${cfg.wheelMode} stock=$stock")
+        _status.value = "Applying ${cfg.wheelMode}..."
+        val result = when (cfg.wheelMode) {
+            WheelMode.CARINFO -> {
+                val r = applyCarInfo(probe = false, stock = stock)
+                log("mode CARINFO: ${if (r != null) "applied" else "failed"}")
+                r
+            }
+            WheelMode.VR -> {
+                val r = applyVr()
+                log("mode VR: ${r?.let { "${it.starType?.vrName} sms=${it.smsType}" } ?: "failed"}")
+                r
+            }
+            WheelMode.AUTO -> {
+                val carInfo = applyCarInfo(probe = true, stock = stock)
+                if (carInfo != null) {
+                    log("mode AUTO: CarInfo 173 worked")
+                    carInfo
+                } else {
+                    log("mode AUTO: CarInfo 173 not confirmed, trying VR")
+                    val vr = applyVr()
+                    log("mode AUTO: VR ${if (vr != null) "worked (${vr.starType?.vrName})" else "failed"}")
+                    vr
+                }
+            }
+        }
+        applied = result
+        if (result != null) {
+            persistApplied(result)
+            _status.value = describe(result)
+        } else {
+            clearApplied()
+            _status.value = "Mapping failed (see Debug log)"
+        }
+    }
+
+    private fun statusForNoStar(cfg: QsConfig): String =
+        if (cfg.wheelVoiceLong != WheelAction.DEFAULT) "Voice long configured; star is system default" else "System default"
+
+    private fun describe(a: Applied): String = when (a.mode) {
+        WheelMode.CARINFO -> "CarInfo 173 -> SMS ${a.smsType}"
+        else -> "VR ${a.starType?.vrName ?: "?"} -> SMS ${a.smsType}" +
+            if (a.starType == StarKeyType.VEHICLE) " (long press clean; short press also opens stock vehicle settings)" else " (clean)"
+    }
+
+    private fun ensureStockAction(): Int {
+        val existing = settings.config.value.wheelStockAction.takeIf { it in 0..16 }
+            ?: appliedPrefs.getInt(KEY_APPLIED_STOCK, -1).takeIf { it in 0..16 }
+        if (existing != null) return existing
+        val current = globalAction()
+        val stock = current?.takeIf { it in 0..16 } ?: DEFAULT_STOCK_ACTION
+        settings.update { it.copy(wheelStockAction = stock) }
+        appliedPrefs.edit().putInt(KEY_APPLIED_STOCK, stock).commit()
+        log("stock star action recorded: $stock (global was ${current ?: "unset"})")
+        return stock
+    }
+
+    private suspend fun applyCarInfo(probe: Boolean, stock: Int): Applied? {
+        val module = VDEventCarInfo.MODULE_CAR_SETTING
+        val id = WheelButtons.CAR_SETTING_CUSTOMIZE_KEY
+        if (probe) {
+            if (!car.writeRaw(module, id, 2)) {
+                log("CarInfo $id probe write failed (car service not connected)")
+                return null
+            }
+            delay(ECHO_DELAY_MS)
+            val echo = car.readItem(module, id).firstOrNull()
+            log("CarInfo $id probe write 2 -> read $echo")
+            if (echo != 2) return null
+        }
+        if (!car.writeRaw(module, id, 0)) {
+            log("CarInfo $id write 0 failed")
+            return null
+        }
+        delay(ECHO_DELAY_MS)
+        val readback = car.readItem(module, id).firstOrNull()
+        if (readback != 0) {
+            log("CarInfo $id = 0 not confirmed (read $readback)")
+            if (readback != null) {
+                car.writeRaw(module, id, stock)
+                log("CarInfo $id reverted to stock $stock (readback was $readback)")
+            }
+            return null
+        }
+        // With the customize item at 0 the MCU sends the "custom" key (SMS type 19). Storing 13 in
+        // the stock setting makes both its short-release and long-press branches do nothing.
+        if (!writeGlobalAction(13, 32)) {
+            log("CarInfo $id = 0 but silencing global write failed; reverting item to $stock")
+            car.writeRaw(module, id, stock)
+            return null
+        }
+        log("CarInfo $id = 0 (read 0); global set to 13/32 to silence SMS type 19")
+        return Applied(WheelMode.CARINFO, WheelKey.CUSTOM.smsType, null)
+    }
+
+    private suspend fun applyVr(): Applied? {
+        for (type in listOf(StarKeyType.WE_CHAT, StarKeyType.VEHICLE)) {
+            if (tryStarType(type)) {
+                if (type == StarKeyType.VEHICLE) log("VR VEHICLE fallback: long press is silent, short press still opens stock vehicle settings")
+                return Applied(WheelMode.VR, type.smsType, type)
+            }
+        }
+        return null
+    }
+
+    private suspend fun tryStarType(type: StarKeyType): Boolean {
+        val b = buttons ?: return false
+        if (b.vrState.value != ConnectionState.CONNECTED) {
+            log("VR ${type.vrName}: vr domain not connected")
+            return false
+        }
+        if (globalAction() == type.actionCode) {
+            // The VR service returns early when the stored action already equals the request: move
+            // the stored value away first so the service still forwards the SPI key to the MCU.
+            if (!writeGlobalAction(if (type.actionCode == 0) 1 else 0, null)) return false
+        }
+        val sent = b.setStarKey(type)
+        if (!sent) {
+            log("VR ${type.vrName}: set request failed")
+            return false
+        }
+        var action: Int? = null
+        var keycode: Int? = null
+        repeat(CONFIRM_POLLS) {
+            delay(CONFIRM_POLL_MS)
+            action = globalAction()
+            keycode = globalKeycode()
+            if (action == type.actionCode && keycode == type.spiKey) {
+                log("VR ${type.vrName} confirmed: global action=$action keycode=$keycode")
+                return true
+            }
+        }
+        log("VR ${type.vrName} not confirmed: global action=$action keycode=$keycode (wanted ${type.actionCode}/${type.spiKey})")
+        return false
+    }
+
+    private suspend fun restoreStar(savedStock: Int, previous: Applied): Boolean {
+        val stock = savedStock.takeIf { it in 0..16 } ?: DEFAULT_STOCK_ACTION
+        return when (previous.mode) {
+            WheelMode.VR -> {
+                val stockType = StarKeyType.forAction(stock)
+                val b = buttons
+                if (stockType == null) {
+                    log("restore star failed: stock action $stock has no VR type")
+                    return false
+                }
+                if (b == null || b.vrState.value != ConnectionState.CONNECTED) {
+                    log("restore star failed: vr domain not connected")
+                    return false
+                }
+                if (globalAction() == stockType.actionCode && !writeGlobalAction(if (stockType.actionCode == 0) 1 else 0, null)) {
+                    return false
+                }
+                val sent = b.setStarKey(stockType)
+                var confirmed = false
+                if (sent) {
+                    repeat(CONFIRM_POLLS) {
+                        if (!confirmed) {
+                            delay(CONFIRM_POLL_MS)
+                            confirmed = globalAction() == stockType.actionCode && globalKeycode() == stockType.spiKey
+                        }
+                    }
+                }
+                log("restore star stock action $stock (${stockType.vrName}) sent=$sent confirmed=$confirmed global=${globalAction()}/${globalKeycode()}")
+                confirmed
+            }
+            WheelMode.CARINFO -> {
+                val id = WheelButtons.CAR_SETTING_CUSTOMIZE_KEY
+                val module = VDEventCarInfo.MODULE_CAR_SETTING
+                if (!car.writeRaw(module, id, stock)) {
+                    log("restore star failed: CarInfo $id write to $stock failed")
+                    return false
+                }
+                delay(ECHO_DELAY_MS)
+                val read = car.readItem(module, id).firstOrNull()
+                val globalOk = writeStockGlobals(stock)
+                val confirmed = read == stock && globalOk
+                log("restore star stock action $stock: CarInfo $id read=$read globalsOk=$globalOk")
+                confirmed
+            }
+            WheelMode.AUTO -> false
+        }
+    }
+
+    private fun writeStockGlobals(stock: Int): Boolean = writeGlobalAction(stock, STOCK_SPI_KEYS[stock])
+
+    private fun globalAction(): Int? =
+        Settings.Global.getString(cr, KEY_CUSTOM_BUTTON)?.trim()?.toIntOrNull()
+
+    private fun globalKeycode(): Int? =
+        Settings.Global.getString(cr, KEY_CUSTOM_BUTTON_KEYCODE)?.trim()?.toIntOrNull()
+
+    private fun writeGlobalAction(action: Int, keycode: Int?): Boolean {
+        return try {
+            val actionOk = Settings.Global.putString(cr, KEY_CUSTOM_BUTTON, action.toString())
+            val codeOk = keycode == null || Settings.Global.putString(cr, KEY_CUSTOM_BUTTON_KEYCODE, keycode.toString())
+            if (!actionOk || !codeOk) log("global write $action/$keycode refused (action=$actionOk keycode=$codeOk)")
+            actionOk && codeOk
+        } catch (e: RuntimeException) {
+            log("global write $action/$keycode failed: ${e.message ?: e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun persistApplied(value: Applied) {
+        appliedPrefs.edit()
+            .putString(KEY_APPLIED_MODE, value.mode.name)
+            .putInt(KEY_APPLIED_SMS, value.smsType)
+            .putString(KEY_APPLIED_TYPE, value.starType?.name)
+            .apply()
+    }
+
+    private fun clearApplied() {
+        appliedPrefs.edit().remove(KEY_APPLIED_MODE).remove(KEY_APPLIED_SMS).remove(KEY_APPLIED_TYPE).apply()
+    }
+
+    private fun loadApplied(): Applied? {
+        val mode = appliedPrefs.getString(KEY_APPLIED_MODE, null)
+            ?.let { runCatching { WheelMode.valueOf(it) }.getOrNull() } ?: return null
+        val sms = appliedPrefs.getInt(KEY_APPLIED_SMS, -1)
+        val type = appliedPrefs.getString(KEY_APPLIED_TYPE, null)
+            ?.let { runCatching { StarKeyType.valueOf(it) }.getOrNull() }
+        if (mode == WheelMode.AUTO || sms !in 0..255) return null
+        if (mode == WheelMode.VR && type == null) return null
+        return Applied(mode, sms, type)
+    }
+
+    // --- actions -----------------------------------------------------------------------------
+
+    private suspend fun execute(action: WheelAction, appPkg: String?, gesture: WheelGesture) {
+        val label = "${gesture.name}->${action.name}"
+        when (action) {
+            WheelAction.DEFAULT -> return
+            WheelAction.OPEN_APP -> {
+                val pkg = appPkg
+                val error = launchPackage(pkg)
+                log("$label: " + if (error == null) "opened $pkg" else "failed: $error")
+            }
+            WheelAction.OPEN_DRAWER -> {
+                if (!OverlayService.canDraw(context)) log("$label: overlay permission missing")
+                else {
+                    OverlayService.openTop(context)
+                    log("$label: drawer opened")
+                }
+            }
+            WheelAction.BATTERY_MODE -> {
+                val current = car.state.value.batteryMode
+                val next = nextBatteryMode(current)
+                val ok = car.writeRawAndRefresh(VDEventCarInfo.MODULE_NEW_ENERGY, NewEnergyIds.ITEM_SOC_MANAGER_TYPE, next.command)
+                log("$label: battery ${current?.name ?: "?"} -> ${next.name} " + if (ok) "sent" else "failed (car not connected)")
+            }
+            WheelAction.REGEN_MODE -> {
+                val current = car.state.value.regen
+                val next = nextRegen(current)
+                val ok = car.writeRawAndRefresh(VDEventCarInfo.MODULE_NEW_ENERGY, NewEnergyIds.ITEM_ENERGY_RECYCLE_LEVEL, next.command)
+                log("$label: regen ${current?.name ?: "?"} -> ${next.name} " + if (ok) "sent" else "failed (car not connected)")
+            }
+            WheelAction.CLIMATE_PANEL -> {
+                val serviceOk = requestClimatePanel()
+                val itemOk = car.openClimatePanel()
+                log("$label: stock climate panel requested (service=$serviceOk item9=$itemOk)")
+            }
+            WheelAction.MEDIA_NAV_TOGGLE -> toggleMediaNav(label)
+            WheelAction.RECENTS -> toggleRecents(label)
+            WheelAction.PROJECT_CLUSTER -> projectToCluster(label)
+        }
+    }
+
+    private fun requestClimatePanel(): Boolean = runCatching {
+        context.startService(
+            Intent().setClassName("com.desaysv.svhvac", "com.desaysv.svhvac.service.HvacService")
+                .putExtra("type", "com.desaysv.svhvac.OPEN_PANEL")
+        )
+    }.onFailure { log("climate service failed: ${it.message ?: it.javaClass.simpleName}") }.isSuccess
+
+    private suspend fun toggleMediaNav(label: String) {
+        val foreground = foregroundActivity()?.substringBefore('/')
+        val mediaState = media.state.value
+        val mediaPkg = mediaTarget(
+            mediaState.playing,
+            mediaState.openPackage,
+            mediaState.packageName,
+            mediaState.recent.map { it.packageName },
+        )
+        val navApps = NavStore.installedApps(context)
+        val navPkg = chooseNavTarget(
+            active = NavStore.state.value?.packageName,
+            openInBackground = withContext(worker) { navOpenInBackground(navApps, foreground) },
+            last = NavStore.lastNavPackage,
+            fallback = NavStore.navPackage(context),
+        )
+        val target = mediaNavChoice(foreground, mediaPkg, navPkg)
+        if (target == null) {
+            log("$label: no media or navigation app available")
+            return
+        }
+        val error = if (target == mediaPkg && target == mediaState.openPackage) {
+            if (media.openApp()) null else launchPackage(target)
+        } else launchPackage(target)
+        log("$label: foreground=${foreground ?: "?"} media=$mediaPkg nav=$navPkg -> $target " + (error?.let { "failed: $it" } ?: "opened"))
+    }
+
+    private suspend fun toggleRecents(label: String) {
+        val foreground = foregroundActivity()
+        val recents = RECENTS_PACKAGE to RECENTS_ACTIVITY
+        if (foreground == "$RECENTS_PACKAGE/$RECENTS_ACTIVITY") {
+            context.sendBroadcast(Intent("close_recent"))
+            log("$label: closed recents")
+            return
+        }
+        val error = try {
+            context.startActivity(Intent().setClassName(recents.first, recents.second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: RuntimeException) {
+            e.message ?: e.javaClass.simpleName
+        }
+        log("$label: " + if (error == null) "recents opened" else "failed: $error")
+    }
+
+    private suspend fun projectToCluster(label: String) {
+        val onCluster = cluster.onCluster.value
+        if (onCluster != null) {
+            val ok = cluster.bringBack()
+            log("$label: brought $onCluster back from cluster ok=$ok")
+            return
+        }
+        val foreground = foregroundActivity()?.substringBefore('/')
+        if (foreground == null || foreground == context.packageName || foreground in NEVER_PROJECT) {
+            log("$label: no foreground app to project (foreground=$foreground)")
+            return
+        }
+        val ok = cluster.sendToCluster(foreground)
+        log("$label: sent $foreground to cluster ok=$ok")
+    }
+
+    private fun launchPackage(pkg: String?): String? {
+        if (pkg.isNullOrBlank()) return "no app selected"
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+            ?: return "no launch entry for $pkg"
+        return try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: RuntimeException) {
+            e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    private suspend fun foregroundActivity(): String? = withContext(worker) {
+        if (!hasUsageAccess()) return@withContext null
+        val now = System.currentTimeMillis()
+        val events = usage.queryEvents(now - LOOKBACK_MS, now) ?: return@withContext null
+        val event = UsageEvents.Event()
+        var latest: String? = null
+        while (events.getNextEvent(event)) {
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) latest = "${event.packageName}/${event.className}"
+        }
+        latest
+    }
+
+    private fun navOpenInBackground(navApps: List<String>, foreground: String?): String? {
+        if (navApps.isEmpty() || !hasUsageAccess()) return null
+        val now = System.currentTimeMillis()
+        val stats = usage.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - NAV_OPEN_WINDOW_MS, now) ?: return null
+        return stats.asSequence()
+            .filter { it.packageName in navApps && it.packageName != foreground && it.lastTimeUsed > 0 }
+            .maxByOrNull { it.lastTimeUsed }?.packageName
+    }
+
+    private fun hasUsageAccess(): Boolean = appOps.unsafeCheckOpNoThrow(
+        AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName,
+    ) == AppOpsManager.MODE_ALLOWED
+
+    private fun log(line: String) {
+        Log.i(TAG, line)
+        DebugLog.add("wheel-${logSequence.incrementAndGet()}-${System.currentTimeMillis()}", line)
+    }
+
+    companion object {
+        private const val TAG = "QsWheel"
+        private const val KEY_CUSTOM_BUTTON = "com.desaysv.vehiclesetting.key_custom_button"
+        private const val KEY_CUSTOM_BUTTON_KEYCODE = "com.desaysv.vehiclesetting.key_custom_button.keycode"
+        private const val KEY_APPLIED_MODE = "applied_mode"
+        private const val KEY_APPLIED_SMS = "applied_sms_type"
+        private const val KEY_APPLIED_TYPE = "applied_star_type"
+        private const val KEY_APPLIED_STOCK = "stock_action"
+        /** The star action this car's settings uses when nothing is stored (PHEV T1EJ default). */
+        private const val DEFAULT_STOCK_ACTION = 11
+        private const val RECENTS_PACKAGE = "com.android.systemui"
+        private const val RECENTS_ACTIVITY = "com.desaysv.recent.RecentsActivity"
+        private val NEVER_PROJECT = setOf("com.android.systemui", "com.desaysv.launcher", "com.android.settings")
+        /** Stock action code to the SPI key the car sends to the MCU (0..16). */
+        private val STOCK_SPI_KEYS = mapOf(
+            0 to 32, 1 to 11, 2 to 84, 3 to 33, 4 to 24, 5 to 3, 6 to 92, 7 to 79, 8 to 86,
+            9 to 77, 10 to 78, 11 to 95, 12 to 4, 13 to 42, 14 to 66, 15 to 67, 16 to 124,
+        )
+        private const val APPLY_DEBOUNCE_MS = 300L
+        private const val RETRY_MS = 20_000L
+        private const val ECHO_DELAY_MS = 400L
+        private const val CONFIRM_POLLS = 6
+        private const val CONFIRM_POLL_MS = 200L
+        private const val LOOKBACK_MS = 60 * 60 * 1000L
+        private const val NAV_OPEN_WINDOW_MS = 12 * 60 * 60 * 1000L
+    }
+}

@@ -110,6 +110,7 @@ import com.carlosrpg.cherry.quicksettings.ui.QsText
 import com.carlosrpg.cherry.quicksettings.ui.Segmented
 import com.carlosrpg.cherry.quicksettings.ui.TripSettingsRows
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
+import com.carlosrpg.cherry.quicksettings.wheel.WheelGesture
 import android.content.pm.PackageInstaller
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -265,6 +266,7 @@ class SettingsActivity : ComponentActivity() {
                         PositionPanel(config)
                         if (config.topBar) TopBarPanel(config)
                         ClusterPanel(config)
+                        WheelPanel()
                         ClusterWidgetsPanel()
                         UpdatePanel()
                     }
@@ -283,6 +285,7 @@ class SettingsActivity : ComponentActivity() {
                 WidgetsPanel(config)
                 if (config.topBar) TopBarPanel(config)
                 ClusterPanel(config)
+                WheelPanel()
                 ClusterWidgetsPanel()
                 PhonesPanel(config)
                 AssistantPanel()
@@ -917,6 +920,141 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** The widgets over the instrument cluster: on or off here, chosen and placed in [ClusterEditorActivity]. */
+    /** Steering-wheel button customization: star short / long and voice long press. */
+    @Composable
+    private fun WheelPanel() {
+        val store = app.settings
+        val config by store.config.collectAsState()
+        val status by app.wheel.status.collectAsState()
+        var pickingAction by remember { mutableStateOf<WheelGesture?>(null) }
+        var pickingApp by remember { mutableStateOf<WheelGesture?>(null) }
+
+        fun updateGesture(gesture: WheelGesture, action: WheelAction, pkg: String? = null) = store.update { c ->
+            when (gesture) {
+                WheelGesture.STAR_SHORT -> c.copy(
+                    wheelStarShort = action,
+                    wheelStarShortApp = if (action == WheelAction.OPEN_APP) pkg ?: c.wheelStarShortApp else null,
+                )
+                WheelGesture.STAR_LONG -> c.copy(
+                    wheelStarLong = action,
+                    wheelStarLongApp = if (action == WheelAction.OPEN_APP) pkg ?: c.wheelStarLongApp else null,
+                )
+                WheelGesture.VOICE_LONG -> c.copy(
+                    wheelVoiceLong = action,
+                    wheelVoiceLongApp = if (action == WheelAction.OPEN_APP) pkg ?: c.wheelVoiceLongApp else null,
+                )
+            }
+        }
+
+        fun actionOf(gesture: WheelGesture) = when (gesture) {
+            WheelGesture.STAR_SHORT -> config.wheelStarShort
+            WheelGesture.STAR_LONG -> config.wheelStarLong
+            WheelGesture.VOICE_LONG -> config.wheelVoiceLong
+        }
+
+        fun appOf(gesture: WheelGesture) = when (gesture) {
+            WheelGesture.STAR_SHORT -> config.wheelStarShortApp
+            WheelGesture.STAR_LONG -> config.wheelStarLongApp
+            WheelGesture.VOICE_LONG -> config.wheelVoiceLongApp
+        }
+
+        Panel(R.string.wheel_panel) {
+            QsText(stringResource(R.string.wheel_mode), 16.sp, weight = FontWeight.SemiBold)
+            Segmented(
+                WheelMode.entries, config.wheelMode,
+                { stringResource(it.titleRes()) },
+                Qs.Text, { mode -> store.update { it.copy(wheelMode = mode) } },
+            )
+            Text(stringResource(R.string.wheel_mode_hint), color = Qs.Muted, fontSize = 13.sp)
+            Text(stringResource(R.string.wheel_status, status), color = Qs.TextSoft, fontSize = 13.sp)
+            Text(stringResource(R.string.wheel_hint), color = Qs.Muted, fontSize = 13.sp)
+            WheelGesture.entries.forEach { gesture ->
+                val action = actionOf(gesture)
+                val title = stringResource(gesture.titleRes())
+                val appPkg = appOf(gesture)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        QsText(title, 16.sp, weight = FontWeight.SemiBold)
+                        val summary = stringResource(action.titleRes()) +
+                            if (action == WheelAction.OPEN_APP) " · " + (appPkg?.let { AppInfo.label(this@SettingsActivity, it) ?: it } ?: stringResource(R.string.wheel_app_none)) else ""
+                        Text(summary, color = Qs.Muted, fontSize = 13.sp)
+                    }
+                    val choose = stringResource(R.string.wheel_choose_action)
+                    GlassButton(null, choose, { pickingAction = gesture }, label = choose)
+                }
+            }
+            val reset = stringResource(R.string.wheel_reset)
+            GlassButton(null, reset, {
+                store.update {
+                    it.copy(
+                        wheelStarShort = WheelAction.DEFAULT, wheelStarLong = WheelAction.DEFAULT, wheelVoiceLong = WheelAction.DEFAULT,
+                        wheelStarShortApp = null, wheelStarLongApp = null, wheelVoiceLongApp = null,
+                    )
+                }
+            }, label = reset)
+        }
+
+        pickingAction?.let { gesture ->
+            AlertDialog(
+                onDismissRequest = { pickingAction = null },
+                title = { Text(stringResource(R.string.wheel_choose_action_title, stringResource(gesture.titleRes()))) },
+                text = {
+                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WheelAction.entries.forEach { action ->
+                            val label = stringResource(action.titleRes())
+                            GlassButton(null, label, {
+                                if (action == WheelAction.OPEN_APP) {
+                                    pickingAction = null
+                                    pickingApp = gesture
+                                } else {
+                                    updateGesture(gesture, action)
+                                    pickingAction = null
+                                }
+                            }, Modifier.fillMaxWidth(), label = label, tint = if (action == actionOf(gesture)) Qs.Route else Qs.Text)
+                        }
+                    }
+                },
+                confirmButton = { TextButton({ pickingAction = null }) { Text(stringResource(R.string.wheel_close_dialog)) } },
+            )
+        }
+
+        pickingApp?.let { gesture ->
+            AlertDialog(
+                onDismissRequest = { pickingApp = null },
+                title = { Text(stringResource(R.string.wheel_choose_app_title, stringResource(gesture.titleRes()))) },
+                text = {
+                    val apps = remember {
+                        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        packageManager.queryIntentActivities(launch, 0)
+                            .map { it.activityInfo.packageName }
+                            .distinct().filter { it != packageName }
+                            .map { it to (AppInfo.label(this@SettingsActivity, it) ?: it) }
+                            .sortedBy { it.second.lowercase() }
+                    }
+                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                        if (apps.isEmpty()) Text(stringResource(R.string.wheel_no_apps), color = Qs.Muted, fontSize = 13.sp)
+                        apps.forEach { (pkg, name) ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    updateGesture(gesture, WheelAction.OPEN_APP, pkg)
+                                    pickingApp = null
+                                }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, color = Qs.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(pkg, color = Qs.Dim, fontSize = 12.sp)
+                                }
+                                if (pkg == appOf(gesture)) QsText(stringResource(R.string.wheel_app_chosen), 13.sp, Qs.Route, FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton({ pickingApp = null }) { Text(stringResource(R.string.wheel_close_dialog)) } },
+            )
+        }
+    }
+
     @Composable
     private fun ClusterWidgetsPanel() = Panel(R.string.cw_panel) {
         val layout by app.clusterWidgets.layout.collectAsState()
@@ -1253,6 +1391,7 @@ class SettingsActivity : ComponentActivity() {
             appendLine("raw ${app.car.debugRanges()}")
             appendLine("driver on right=${driverOnRight(this@SettingsActivity)}  layoutDir=${resources.configuration.layoutDirection}  locale=${resources.configuration.locales[0]}")
             appendLine("cluster display=${app.cluster.clusterDisplayId()}  displays=${app.cluster.describeDisplays()}  onCluster=${app.cluster.onCluster.value}")
+            appendLine("wheel: ${app.wheel.status.value}")
             appendLine("access=${Grants.notifications(this@SettingsActivity)}  listenerConnected=${listener != null}")
             val now = android.os.SystemClock.elapsedRealtime()
             fun age(at: Long) = if (at == 0L) "never" else "${(now - at) / 1000} s ago"
@@ -1485,6 +1624,33 @@ fun WidgetType.subtitleRes(): Int = when (this) {
     WidgetType.ASSIST -> R.string.widget_assist_sub
     WidgetType.WEATHER -> R.string.widget_weather_sub
     WidgetType.TRIPS -> R.string.widget_trips_sub
+}
+
+@StringRes
+fun WheelGesture.titleRes(): Int = when (this) {
+    WheelGesture.STAR_SHORT -> R.string.wheel_star_short
+    WheelGesture.STAR_LONG -> R.string.wheel_star_long
+    WheelGesture.VOICE_LONG -> R.string.wheel_voice_long
+}
+
+@StringRes
+fun WheelAction.titleRes(): Int = when (this) {
+    WheelAction.DEFAULT -> R.string.wheel_action_default
+    WheelAction.OPEN_APP -> R.string.wheel_action_open_app
+    WheelAction.OPEN_DRAWER -> R.string.wheel_action_open_drawer
+    WheelAction.BATTERY_MODE -> R.string.wheel_action_battery_mode
+    WheelAction.REGEN_MODE -> R.string.wheel_action_regen_mode
+    WheelAction.CLIMATE_PANEL -> R.string.wheel_action_climate_panel
+    WheelAction.MEDIA_NAV_TOGGLE -> R.string.wheel_action_media_nav
+    WheelAction.RECENTS -> R.string.wheel_action_recents
+    WheelAction.PROJECT_CLUSTER -> R.string.wheel_action_cluster
+}
+
+@StringRes
+fun WheelMode.titleRes(): Int = when (this) {
+    WheelMode.AUTO -> R.string.wheel_mode_auto
+    WheelMode.CARINFO -> R.string.wheel_mode_carinfo
+    WheelMode.VR -> R.string.wheel_mode_vr
 }
 
 /** Google AI Studio's page where a Gemini API key is created. */
