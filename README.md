@@ -190,7 +190,8 @@ version" notice; the cost is that the overlay is no longer granted at install.
 
 **Foreground app** (optional, for "Info bar at the top of the screen"; one of the signals that
 tells the bar a full-screen app such as Android Auto is up, so it steps aside. Also how the
-drawer's cluster button and "Navigation on the cluster" know the app in front):
+drawer's cluster button and "Navigation on the cluster" know the app in front, and how the
+steering-wheel buttons switch between media and navigation and list the recent apps):
 
 ```
 adb shell appops set com.carlosrpg.cherry.quicksettings GET_USAGE_STATS allow

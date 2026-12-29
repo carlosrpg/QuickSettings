@@ -543,6 +543,8 @@
     <string name="wheel_app_chosen">Elegida</string>
     <string name="wheel_close_dialog">Cerrar</string>
     <string name="wheel_no_apps">No se encontraron apps que se puedan abrir</string>
+    <string name="recent_apps_title">Apps recientes</string>
+    <string name="recent_apps_none">No hay apps recientes. Para mostrarlas, QuickSettings necesita el acceso de uso, que se concede por adb (consulta la página de configuración).</string>
     <string name="wheel_status">Estado: %1$s</string>
     <string name="wheel_reset">Restaurar predeterminado del sistema</string>
     <string name="wheel_hint">Las acciones personalizadas sustituyen el comportamiento de fábrica mientras están activas. En el botón estrella, dejar un gesto en Predeterminado del sistema mientras el otro está personalizado deja ese gesto sin su acción de fábrica mientras el remapeo esté activo. Con un toque corto de la estrella, los ajustes del coche pueden aparecer un momento antes de la acción.</string>

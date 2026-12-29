@@ -576,7 +576,10 @@ class WheelButtonsController(
                 log("$label: stock climate panel requested (service=$serviceOk item9=$itemOk)")
             }
             WheelAction.MEDIA_NAV_TOGGLE -> toggleMediaNav(label, front?.substringBefore('/'))
-            WheelAction.RECENTS -> toggleRecents(label, front)
+            WheelAction.RECENTS -> {
+                RecentAppsActivity.toggle(context, front)
+                log("$label: recent apps (front=${front ?: "?"})")
+            }
             WheelAction.PROJECT_CLUSTER -> projectToCluster(label, front?.substringBefore('/'))
         }
     }
@@ -612,22 +615,6 @@ class WheelButtonsController(
             if (media.openApp()) null else launchPackage(target)
         } else launchPackage(target)
         log("$label: foreground=${foreground ?: "?"} media=$mediaPkg nav=$navPkg -> $target " + (error?.let { "failed: $it" } ?: "opened"))
-    }
-
-    private fun toggleRecents(label: String, foreground: String?) {
-        val recents = RECENTS_PACKAGE to RECENTS_ACTIVITY
-        if (foreground == "$RECENTS_PACKAGE/$RECENTS_ACTIVITY") {
-            context.sendBroadcast(Intent("close_recent"))
-            log("$label: closed recents")
-            return
-        }
-        val error = try {
-            context.startActivity(Intent().setClassName(recents.first, recents.second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            null
-        } catch (e: RuntimeException) {
-            e.message ?: e.javaClass.simpleName
-        }
-        log("$label: " + if (error == null) "recents opened" else "failed: $error")
     }
 
     private suspend fun projectToCluster(label: String, foreground: String?) {
@@ -701,13 +688,11 @@ class WheelButtonsController(
         private const val CUSTOM_SPI_KEY = 32
         /** The star action this car's settings uses when nothing is stored (PHEV T1EJ default). */
         private const val DEFAULT_STOCK_ACTION = 11
-        private const val STOCK_SETTINGS = "com.desaysv.setting"
+        internal const val STOCK_SETTINGS = "com.desaysv.setting"
         private const val STOCK_SETTINGS_ACTIVITY = "com.desaysv.setting.ui.activity.SettingActivity"
         private const val SETTINGS_UP_MS = 1_500L
         private const val SETTINGS_POLL_MS = 60L
         private const val SETTINGS_HIDE_MS = 300L
-        private const val RECENTS_PACKAGE = "com.android.systemui"
-        private const val RECENTS_ACTIVITY = "com.desaysv.recent.RecentsActivity"
         private val NEVER_PROJECT = setOf("com.android.systemui", "com.desaysv.launcher", "com.android.settings")
         /** Stock action code to the SPI key the car sends to the MCU (0..16). */
         private val STOCK_SPI_KEYS = mapOf(

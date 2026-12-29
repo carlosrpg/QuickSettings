@@ -57,6 +57,14 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <activity
+            android:name=".wheel.RecentAppsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.QuickSettings.Over" />
+
         <!-- "microphone": on Android 11 a foreground service gets the mic for voice search only
              with this type (the drawer is not an activity, so the app is never "on top"). -->
         <service

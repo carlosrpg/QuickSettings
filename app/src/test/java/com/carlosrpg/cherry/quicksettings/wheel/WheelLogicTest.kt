@@ -80,6 +80,13 @@ class WheelLogicTest {
     }
 
     @Test
+    fun `recent apps are listed once each, last opened first, without the hidden ones`() {
+        val opened = listOf("a", "b", "home", "a", "c", "home", "b")
+        assertThat(recentApps(opened, 2) { it != "home" }).containsExactly("b", "c").inOrder()
+        assertThat(recentApps(opened, 9) { it != "home" }).containsExactly("b", "c", "a").inOrder()
+    }
+
+    @Test
     fun `a key delivered twice counts once, two quick presses count twice`() {
         val keys = RepeatedKeys()
         val seen = listOf(0 to 0L, 0 to 2L, 3 to 80L, 3 to 83L, 0 to 200L, 3 to 280L, 3 to 900L)
