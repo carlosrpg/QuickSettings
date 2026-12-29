@@ -69,7 +69,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -131,7 +134,14 @@ class SettingsActivity : ComponentActivity() {
             Ltr {
                 // Read at arm's length in the car: every text on this screen (dialogs included) a quarter larger.
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * SETTINGS_FONT_SCALE)) { SettingsScreen() }
+                val textStyle = LocalTextStyle.current
+                // Without a theme the dialogs come out light, and this screen's near-white text cannot be seen on them.
+                MaterialTheme(darkColorScheme(primary = Qs.Route, surfaceContainerHigh = Color(0xFF1A2431), onSurface = Qs.Text, onSurfaceVariant = Qs.TextSoft)) {
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(density.density, density.fontScale * SETTINGS_FONT_SCALE),
+                        LocalTextStyle provides textStyle,
+                    ) { SettingsScreen() }
+                }
             }
         }
     }
@@ -999,7 +1009,7 @@ class SettingsActivity : ComponentActivity() {
                 onDismissRequest = { pickingAction = null },
                 title = { Text(stringResource(R.string.wheel_choose_action_title, stringResource(gesture.titleRes()))) },
                 text = {
-                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         WheelAction.entries.forEach { action ->
                             val label = stringResource(action.titleRes())
                             GlassButton(null, label, {
