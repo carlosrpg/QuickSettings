@@ -41,6 +41,56 @@ class WheelLogicTest {
     }
 
     @Test
+    fun `the star's own action is done here only when the car sends another key for it`() {
+        for (type in listOf(12, 19, 29)) {
+            assertThat(standsIn(WheelGesture.STAR_SHORT, type, stock = 16, setting = 16)).isTrue()
+            assertThat(standsIn(WheelGesture.STAR_SHORT, type, stock = 16, setting = 13)).isTrue()
+            // The long press opens the car's own choice of the action.
+            assertThat(standsIn(WheelGesture.STAR_LONG, type, stock = 16, setting = 16)).isFalse()
+            // These the car takes a request for: its own key comes back instead.
+            for (stock in listOf(2, 8, 10, 11, 12)) assertThat(standsIn(WheelGesture.STAR_SHORT, type, stock, setting = stock)).isFalse()
+        }
+        for (stock in listOf(9, 15)) {
+            assertThat(standsIn(WheelGesture.STAR_SHORT, 12, stock, setting = stock)).isTrue()
+            assertThat(standsIn(WheelGesture.STAR_SHORT, 19, stock, setting = stock)).isFalse() // the car does these itself
+            assertThat(standsIn(WheelGesture.STAR_SHORT, 19, stock, setting = 13)).isTrue() // unless this app silenced it
+        }
+        // The car steps the level itself on its own key: doing it here too would skip one.
+        assertThat(standsIn(WheelGesture.STAR_SHORT, 40, stock = 16, setting = 16)).isFalse()
+        assertThat(standsIn(WheelGesture.STAR_SHORT, 40, stock = 16, setting = 2)).isFalse()
+        assertThat(standsIn(WheelGesture.VOICE_SHORT, 6, stock = 16, setting = 16)).isFalse()
+        assertThat(standsIn(WheelGesture.STAR_SHORT, 19, stock = null, setting = null)).isFalse()
+    }
+
+    @Test
+    fun `the 360 camera follows the car's own conditions`() {
+        val stopped = IntArray(0)
+        assertThat(camera360Allowed(ignition = 2, stopped, gpsKmh = null)).isTrue()
+        assertThat(camera360Allowed(ignition = 3, intArrayOf(0, 30), gpsKmh = null)).isTrue()
+        assertThat(camera360Allowed(ignition = 2, intArrayOf(0, 31), gpsKmh = null)).isFalse()
+        assertThat(camera360Allowed(ignition = 2, intArrayOf(1, 0), gpsKmh = 0)).isFalse()
+        assertThat(camera360Allowed(ignition = 2, stopped, gpsKmh = 60)).isFalse()
+        assertThat(camera360Allowed(ignition = 0, stopped, gpsKmh = 0)).isFalse()
+        assertThat(camera360Allowed(ignition = null, stopped, gpsKmh = 0)).isFalse()
+    }
+
+    @Test
+    fun `an action picked in the car while the star is customized wins over the recorded one`() {
+        val ours = setOf(13, 2)
+        assertThat(ownStarAction(setting = 13, recorded = 16, ours)).isEqualTo(16)
+        assertThat(ownStarAction(setting = 2, recorded = 11, ours)).isEqualTo(11)
+        assertThat(ownStarAction(setting = 12, recorded = 16, ours)).isEqualTo(12)
+        assertThat(ownStarAction(setting = null, recorded = 16, ours)).isEqualTo(16)
+        assertThat(ownStarAction(setting = 2, recorded = null, ours)).isNull()
+    }
+
+    @Test
+    fun `a star key that does not do the action set in the car is noticed`() {
+        for ((type, action) in listOf(12 to 2, 19 to 0, 19 to 2, 19 to 9, 19 to 15, 29 to 13, 40 to 16)) assertThat(carServes(type, action)).isTrue()
+        for ((type, action) in listOf(12 to 11, 12 to 16, 19 to 11, 19 to 13, 19 to 16, 40 to 11)) assertThat(carServes(type, action)).isFalse()
+    }
+
+    @Test
     fun `media target prefers what is playing then the last opened app`() {
         assertThat(mediaTarget(playing = true, openPackage = "a", sessionPackage = "b", recent = listOf("c"))).isEqualTo("a")
         assertThat(mediaTarget(playing = true, openPackage = null, sessionPackage = "b", recent = listOf("c"))).isEqualTo("b")

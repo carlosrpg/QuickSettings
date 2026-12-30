@@ -13,7 +13,7 @@ enum class WheelAction {
     MEDIA_NAV_TOGGLE, RECENTS, PROJECT_CLUSTER,
 }
 
-/** How the star button is remapped: try both, the CarInfo customize item only, or the VR service only. */
+/** How the star button was remapped. CARINFO is only still restored: the car never confirmed a write to that item. */
 enum class WheelMode { AUTO, CARINFO, VR }
 
 /** Still being tried on the car: marked as such in the settings, the drawer and the phone page. */
