@@ -982,6 +982,8 @@ class SettingsActivity : ComponentActivity() {
 
         Panel(R.string.wheel_panel) {
             Text(stringResource(R.string.wheel_status, status), color = Qs.TextSoft, fontSize = 13.sp)
+            val pickStarAgain by app.wheel.pickStarAgain.collectAsState()
+            if (pickStarAgain) Text(stringResource(R.string.wheel_star_pick_again), color = Qs.TextSoft, fontSize = 13.sp)
             Text(stringResource(R.string.wheel_hint), color = Qs.Muted, fontSize = 13.sp)
             WheelGesture.entries.forEach { gesture ->
                 val action = actionOf(gesture)

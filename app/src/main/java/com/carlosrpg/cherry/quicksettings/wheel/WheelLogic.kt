@@ -21,6 +21,48 @@ internal fun nextRegen(current: RegenLevel?): RegenLevel =
 /** The key type of the star while it is set to the car's energy recovery action (stock action 16). */
 internal const val ENERGY_RECOVERY_TYPE = 40
 
+/** The car's settings for the star that an app cannot ask for: 360 camera, steering-wheel heating, energy recovery. */
+internal const val CAMERA_360_ACTION = 9
+internal const val WHEEL_HEAT_ACTION = 15
+internal const val ENERGY_RECOVERY_ACTION = 16
+
+/**
+ * Whether the car itself does [action], what its setting says the star does, when the star comes as key [type]. The
+ * two part when an app writes only the setting, or when the car goes back to its custom key by itself.
+ */
+internal fun carServes(type: Int, action: Int): Boolean = when (type) {
+    WheelKey.CUSTOM.smsType -> action == 0 || action == 2 || action == CAMERA_360_ACTION || action == WHEEL_HEAT_ACTION
+    WheelKey.CAR_SETTING.smsType -> action == 2
+    WheelKey.WECHAT.smsType -> action == 13
+    ENERGY_RECOVERY_TYPE -> action == ENERGY_RECOVERY_ACTION
+    else -> true
+}
+
+/**
+ * The star is set to [stock] in the car but its key does something else there, so this app does it instead: only for
+ * the actions whose key it cannot ask for. [setting] is what the car has stored now: with the star silenced the car
+ * does nothing on its custom key, whatever [stock] was. A long press is the car's own, it opens the choice of the action.
+ */
+internal fun standsIn(gesture: WheelGesture, type: Int, stock: Int?, setting: Int?): Boolean = gesture == WheelGesture.STAR_SHORT &&
+    (stock == CAMERA_360_ACTION || stock == WHEEL_HEAT_ACTION || stock == ENERGY_RECOVERY_ACTION) &&
+    !(carServes(type, stock) && (type == ENERGY_RECOVERY_TYPE || setting == stock))
+
+/**
+ * The car's own conditions for its 360 camera on the star: ignition on and up to 30 km/h. [displaySpeed] is the item's
+ * two bytes; the car has none at a standstill and takes that for 0. A fresh GPS speed ([gpsKmh]) can only refuse.
+ */
+internal fun camera360Allowed(ignition: Int?, displaySpeed: IntArray, gpsKmh: Int?): Boolean {
+    val car = if (displaySpeed.size >= 2) (displaySpeed[0] and 0xFF shl 8) or (displaySpeed[1] and 0xFF) else 0
+    return (ignition == 2 || ignition == 3) && maxOf(car, gpsKmh ?: 0) <= 30
+}
+
+/**
+ * The star's own action while this app has it: [setting], what the car stores, when the driver picked it in the car
+ * since; otherwise what was [recorded] before, because then the stored one ([ours]) is this app's. 0 is no choice of the car's list.
+ */
+internal fun ownStarAction(setting: Int?, recorded: Int?, ours: Set<Int>): Int? =
+    setting?.takeIf { it in 1..16 && it !in ours } ?: recorded
+
 /**
  * Every key type the star may arrive as while it is customized. The car can go back to its "custom" key by itself
  * (seen on the car), so what this app last asked for says nothing about the next press.
