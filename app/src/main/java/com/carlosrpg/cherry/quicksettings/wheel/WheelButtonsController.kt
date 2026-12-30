@@ -15,7 +15,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import app.jconfig.carbus.carinfo.NewEnergyIds
-import app.jconfig.carbus.carinfo.RegenLevel
 import app.jconfig.carbus.carinfo.VDEventCarInfo
 import app.jconfig.carbus.vdbus.ConnectionState
 import app.jconfig.carbus.wheel.StarKeyType
@@ -38,7 +37,6 @@ import com.carlosrpg.cherry.quicksettings.overlay.OverlayService
 import com.carlosrpg.cherry.quicksettings.overlay.TapRelayService
 import com.carlosrpg.cherry.quicksettings.settings.QsConfig
 import com.carlosrpg.cherry.quicksettings.settings.SettingsStore
-import com.carlosrpg.cherry.quicksettings.trip.GpsSpeed
 import com.carlosrpg.cherry.quicksettings.settings.WheelAction
 import com.carlosrpg.cherry.quicksettings.settings.WheelMode
 import java.util.concurrent.atomic.AtomicInteger
@@ -71,9 +69,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * wheel key event; the app listens for the chosen key and runs the user's action while the stock
  * action is silenced or harmless. Every result and failure goes to [DebugLog].
  *
- * On system default the car's own setting decides what the star does. The car can send another key
- * than the one that setting asks for ([carServes]), and an app cannot ask for all of them, so each
- * press is checked and put right ([checkStarKey]) instead of trusting what was restored before.
+ * A gesture on system default is the car's alone: this app runs, hides and asks for nothing at its press. The car can
+ * send another key than the one its setting asks for ([carServes]); the settings screen then says so ([pickStarAgain]).
  */
 class WheelButtonsController(
     private val context: Context,
@@ -113,8 +110,6 @@ class WheelButtonsController(
     }
     /** The car's assistant answers to its own wake word ([CarVoiceEngine.wakeWordOn]). */
     @Volatile private var carWakeWord = true
-    /** When the star's key was last asked for again: a car that does not keep it must not be asked at every press. */
-    @Volatile private var starKeyAskedAt: Long? = null
     /** When this app last wrote the star's setting, to tell a pick in the car from its own writes. */
     @Volatile private var starWrittenAt = 0L
 
@@ -306,43 +301,32 @@ class WheelButtonsController(
         // Short presses only: a long one may come on the custom key whatever the star is set to.
         if (event.type in STAR_TYPES && event.action == WheelKeyAction.RELEASE) {
             appliedPrefs.edit().putInt(KEY_LAST_STAR_TYPE, event.type).putInt(KEY_LAST_STAR_ACTION, globalAction() ?: -1).apply()
-            // Once the car is done with the press: what it does is read from the setting as the key comes up.
-            if (!starCustom(cfg) && applied == null) checkStarKey(event.type)
+            if (!starCustom(cfg) && applied == null) globalAction()?.let { _pickStarAgain.value = !carServes(event.type, it) }
         }
         val gesture = starGesture(event.type, event.action) ?: return
-        val (chosen, app) = when (gesture) {
+        val (action, app) = when (gesture) {
             WheelGesture.STAR_SHORT -> cfg.wheelStarShort to cfg.wheelStarShortApp
             WheelGesture.STAR_LONG -> cfg.wheelStarLong to cfg.wheelStarLongApp
             WheelGesture.VOICE_SHORT -> cfg.wheelVoiceShort to cfg.wheelVoiceShortApp
             WheelGesture.VOICE_LONG -> cfg.wheelVoiceLong to cfg.wheelVoiceLongApp
         }
-        // While the star is taken, or still being given back, the car's setting may be this app's.
-        val setting = globalAction()
-        val taken = applied != null || starCustom(cfg) || leftSilenced()
-        val stock = if (taken) ownStarAction(setting, recordedStock(), ourActions()) else setting
-        if (!taken && gesture == WheelGesture.STAR_LONG && event.type == WheelKey.CAR_SETTING.smsType && setting != null && !carServes(event.type, setting)) {
-            openStarChoice()
-            return
-        }
-        val standIn = stock.takeIf { chosen == WheelAction.DEFAULT && standsIn(gesture, event.type, stock, setting) }
-        if (chosen == WheelAction.DEFAULT && standIn == null) return
-        if (standIn != null) log("star is set to action $standIn but came as key ${event.type}: doing it here")
+        if (action == WheelAction.DEFAULT) return // the car's own
         val before = beforePress.takeIf { event.type in STAR_TYPES }
-        val hide = hidesStockScreen(starCustom(cfg), gesture, event.type, silenced = globalAction() == SILENT_ACTION)
+        // Whether the car opens a screen of its settings for this press.
+        val stockOpens = when (event.type) {
+            WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
+            WheelKey.CUSTOM.smsType -> globalAction() != SILENT_ACTION // the silencing was refused
+            else -> false
+        }
         scope.launch {
             try {
                 val front = before?.await() ?: foregroundActivity()
-                if (hide) hideStockSettings(front)
-                when (standIn) {
-                    CAMERA_360_ACTION -> toggleCamera360()
-                    WHEEL_HEAT_ACTION -> log("steering-wheel heating asked for, sent=" + car.writeRaw(VDEventCarInfo.MODULE_CAR_SETTING, ITEM_WHEEL_HEAT, 1))
-                    ENERGY_RECOVERY_ACTION -> stepRegen()
-                    else -> execute(chosen, app, gesture, front)
-                }
+                if (stockOpens) hideStockSettings(front)
+                execute(action, app, gesture, front)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log("${gesture.name}->${chosen.name} failed: ${e.message ?: e.javaClass.simpleName}")
+                log("${gesture.name}->${action.name} failed: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
@@ -363,68 +347,6 @@ class WheelButtonsController(
             clearApplied()
             scheduleApply("the car's own star key is back")
         }
-    }
-
-    /** On system default: the star came as [type]. When the car does not do its set action on that key, asks for the right key again. */
-    private fun checkStarKey(type: Int) {
-        val action = globalAction() ?: return
-        if (carServes(type, action)) {
-            _pickStarAgain.value = false
-            return
-        }
-        // 13 with the custom key's code is this app's silencing left behind, not a choice made in the car.
-        val wanted = StarKeyType.forAction(action)?.takeIf { it != StarKeyType.WE_CHAT || globalKeycode() == it.spiKey }
-        log("star is set to action $action but came as key $type" + if (wanted == null) ": the car takes no request for that action" else "")
-        val now = SystemClock.elapsedRealtime()
-        if (wanted == null || starKeyAskedAt.let { it != null && now - it < ASK_AGAIN_MS }) {
-            _pickStarAgain.value = true
-            return
-        }
-        if (buttons?.vrState?.value != ConnectionState.CONNECTED) return // as the car starts: the next press asks
-        starKeyAskedAt = now
-        scope.launch(Dispatchers.IO) {
-            applyMutex.withLock {
-                if (starCustom(settings.config.value) || applied != null || globalAction() != action) return@withLock
-                if (!tryStarType(wanted)) _pickStarAgain.value = true
-            }
-        }
-    }
-
-    /** The star was left on the key that opens the car's settings, where a long press does nothing: opens the choice of its action, as the car does. */
-    private fun openStarChoice() {
-        val error = runCatching {
-            context.startActivity(Intent(STAR_CHOICE).setClassName(STOCK_SETTINGS, STOCK_SETTINGS_ACTIVITY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.exceptionOrNull()
-        log("star held: the car's choice of its action " + if (error == null) "opened" else "not opened: ${error.message}")
-    }
-
-    /** As the car does on its own key: from the level read now, and nothing when there is none. */
-    private suspend fun stepRegen() {
-        val current = car.readItem(VDEventCarInfo.MODULE_NEW_ENERGY, NewEnergyIds.ITEM_ENERGY_RECYCLE_LEVEL).firstOrNull()?.let(RegenLevel::fromStatus)
-        if (current == null) {
-            log("energy recovery not stepped: no level read")
-            return
-        }
-        val next = nextRegen(current)
-        val sent = car.writeRawAndRefresh(VDEventCarInfo.MODULE_NEW_ENERGY, NewEnergyIds.ITEM_ENERGY_RECYCLE_LEVEL, next.command)
-        log("energy recovery ${current.name} -> ${next.name}, sent=$sent")
-    }
-
-    /**
-     * As the car does on its custom key: the camera opens or closes, under [camera360Allowed].
-     * shortcut: a car whose camera has neither of the two parking units takes a bus event instead of these items; add it if one shows up.
-     */
-    private suspend fun toggleCamera360() {
-        val ignition = car.readItem(VDEventCarInfo.MODULE_READONLY_INFO, ITEM_IGNITION).firstOrNull()
-        val display = car.readItem(VDEventCarInfo.MODULE_READONLY_INFO, ITEM_DISPLAY_SPEED)
-        val gps = GpsSpeed.fresh()
-        if (!camera360Allowed(ignition, display, gps)) {
-            log("360 camera not asked for: ignition=$ignition speed=${display.joinToString()} gps=$gps")
-            return
-        }
-        val open = car.readItem(VDEventCarInfo.MODULE_AVM, ITEM_CAMERA).firstOrNull() == 1
-        val sent = car.writeRaw(VDEventCarInfo.MODULE_AVM, if (open) ITEM_CAMERA_EXIT else ITEM_CAMERA, 1)
-        log("360 camera asked to ${if (open) "close" else "open"}, sent=$sent")
     }
 
     /** With this stored the car does nothing on its custom key, neither on a short nor on a long press. */
@@ -484,7 +406,6 @@ class WheelButtonsController(
                 applied = null
                 clearApplied()
                 forgetStockAction()
-                starKeyAskedAt = null
                 _status.value = statusForNoStar(cfg)
             } else {
                 _status.value = "Restore failed (see Debug log)"
@@ -611,7 +532,7 @@ class WheelButtonsController(
                 val stockType = StarKeyType.forAction(stock)
                 val ok = if (stockType != null) tryStarType(stockType) else writeStockGlobals(stock)
                 if (ok) {
-                    // The key stays as it is when the car takes no request for the action: the next press tells ([checkStarKey]).
+                    // The key stays as it is when the car takes no request for the action: the next press tells ([pickStarAgain]).
                     if (stockType == null) appliedPrefs.edit().putInt(KEY_LAST_STAR_ACTION, stock).apply()
                     val lastType = appliedPrefs.getInt(KEY_LAST_STAR_TYPE, previous.smsType)
                     _pickStarAgain.value = stockType == null && !carServes(lastType, stock)
@@ -843,14 +764,7 @@ class WheelButtonsController(
         /** The stored action the car has no branch for on its custom key, and that key's code. */
         private const val SILENT_ACTION = 13
         private const val CUSTOM_SPI_KEY = 32
-        private const val STAR_CHOICE = "com.desaysv.vehiclesetting.ACTION_VEHICLE_SETTING.STEERING_WHEEL_CUSTOMIZATION"
-        private const val ASK_AGAIN_MS = 10 * 60 * 1000L
         private const val OWN_WRITE_MS = 2_000L
-        private const val ITEM_WHEEL_HEAT = 160
-        private const val ITEM_IGNITION = 14
-        private const val ITEM_DISPLAY_SPEED = 119
-        private const val ITEM_CAMERA = 8
-        private const val ITEM_CAMERA_EXIT = 31
         /** The star action this car's settings uses when nothing is stored (PHEV T1EJ default). */
         private const val DEFAULT_STOCK_ACTION = 11
         internal const val STOCK_SETTINGS = "com.desaysv.setting"

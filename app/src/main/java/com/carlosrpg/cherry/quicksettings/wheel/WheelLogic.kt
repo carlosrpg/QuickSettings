@@ -39,34 +39,6 @@ internal fun carServes(type: Int, action: Int): Boolean = when (type) {
 }
 
 /**
- * The star is set to [stock] in the car but its key does something else there, so this app does it instead: only for
- * the actions whose key it cannot ask for. [setting] is what the car has stored now: with the star silenced the car
- * does nothing on its custom key, whatever [stock] was. A long press is the car's own, it opens the choice of the action.
- */
-internal fun standsIn(gesture: WheelGesture, type: Int, stock: Int?, setting: Int?): Boolean = gesture == WheelGesture.STAR_SHORT &&
-    (stock == CAMERA_360_ACTION || stock == WHEEL_HEAT_ACTION || stock == ENERGY_RECOVERY_ACTION) &&
-    !(carServes(type, stock) && (type == ENERGY_RECOVERY_TYPE || setting == stock))
-
-/**
- * Whether the settings screen the car opens for this press is to be closed again: only while the star is customized
- * ([starCustom]). On system default the screen is the car's own answer and stays.
- */
-internal fun hidesStockScreen(starCustom: Boolean, gesture: WheelGesture, type: Int, silenced: Boolean): Boolean = starCustom && when (type) {
-    WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
-    WheelKey.CUSTOM.smsType -> !silenced // the silencing was refused
-    else -> false
-}
-
-/**
- * The car's own conditions for its 360 camera on the star: ignition on and up to 30 km/h. [displaySpeed] is the item's
- * two bytes; the car has none at a standstill and takes that for 0. A fresh GPS speed ([gpsKmh]) can only refuse.
- */
-internal fun camera360Allowed(ignition: Int?, displaySpeed: IntArray, gpsKmh: Int?): Boolean {
-    val car = if (displaySpeed.size >= 2) (displaySpeed[0] and 0xFF shl 8) or (displaySpeed[1] and 0xFF) else 0
-    return (ignition == 2 || ignition == 3) && maxOf(car, gpsKmh ?: 0) <= 30
-}
-
-/**
  * The star's own action while this app has it: [setting], what the car stores, when the driver picked it in the car
  * since; otherwise what was [recorded] before, because then the stored one ([ours]) is this app's. 0 is no choice of the car's list.
  */
