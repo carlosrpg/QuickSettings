@@ -75,6 +75,19 @@ internal fun mediaTarget(playing: Boolean, openPackage: String?, sessionPackage:
 internal fun chooseNavTarget(active: String?, openInBackground: String?, last: String?, fallback: String?): String? =
     active ?: openInBackground ?: last ?: fallback
 
+/** Learns which icon of the car's bar opens the recent apps: the one pressed right before they came up. */
+internal class RecentsButton {
+    private var icon = -1
+    private var clickedAt = 0L
+
+    fun clicked(icon: Int, at: Long) { this.icon = icon; clickedAt = at }
+
+    /** The icon to remember, or null when no press explains the screen. */
+    fun recentsShown(at: Long): Int? = icon.takeIf { it >= 0 && at - clickedAt in 0..OPENS_WITHIN_MS }.also { icon = -1 }
+
+    private companion object { const val OPENS_WITHIN_MS = 1_500L }
+}
+
 /** The apps of [opened] (oldest first, with repeats) that pass [show], the last one opened first. */
 internal fun recentApps(opened: List<String>, max: Int, show: (String) -> Boolean): List<String> =
     opened.asReversed().distinct().filter(show).take(max)

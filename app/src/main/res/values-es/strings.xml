@@ -3,7 +3,7 @@
     <string name="overlay_channel">Panel</string>
     <string name="overlay_running">Panel rápido listo</string>
     <string name="tap_relay_label">Paso de toques de QuickSettings</string>
-    <string name="tap_relay_description">Reenvía a la app de atrás los toques que caen en la zona de deslizamiento del borde del panel. Mientras el asistente de voz atiende una petición, también lee la pantalla y pulsa, rellena y desplaza lo que hay en ella.</string>
+    <string name="tap_relay_description">Reenvía a la app de atrás los toques que caen en la zona de deslizamiento del borde del panel. También pulsa el botón de apps recientes del coche para la acción del volante. Mientras el asistente de voz atiende una petición, también lee la pantalla y pulsa, rellena y desplaza lo que hay en ella.</string>
 
     <!-- Panel -->
     <string name="quick_panel">Panel rápido</string>
@@ -546,6 +546,7 @@
     <string name="wheel_no_apps">No se encontraron apps que se puedan abrir</string>
     <string name="recent_apps_title">Apps recientes</string>
     <string name="recent_apps_none">No hay apps recientes. Para mostrarlas, QuickSettings necesita el acceso de uso, que se concede por adb (consulta la página de configuración).</string>
+    <string name="recent_apps_car_hint">Para abrir aquí la pantalla del propio coche, toca una vez el botón de apps recientes de la barra inferior. QuickSettings aprende dónde está. Requiere tener activado el reenvío de toques (consulta la página de configuración).</string>
     <string name="wheel_status">Estado: %1$s</string>
     <string name="car_assistant_off">Desactivar el asistente de voz del coche</string>
     <string name="car_assistant_off_hint">Ya no se abre con el botón de voz ni con su palabra de activación, y libera el micrófono. Apaga esta opción para recuperarlo.</string>

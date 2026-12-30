@@ -11,6 +11,7 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.carlosrpg.cherry.quicksettings.wheel.RecentsButton
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +26,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * Also answers whether the car's status bar is in the window list, which it leaves while a
  * full-screen app (Android Auto, video) hides it; [FullScreenDetector] reads that on each
  * window change ([windowEvents]).
+ *
+ * It also learns which icon of the car's bottom bar opens the car's recent apps, and presses it for the
+ * steering-wheel action ([pressRecentsButton]).
  *
  * For the voice assistant it also lists what the apps on screen show ([readScreen]) and presses, fills
  * and scrolls the listed items; only while the assistant is carrying out a spoken request.
@@ -46,13 +50,52 @@ class TapRelayService : AccessibilityService() {
 
     // Window changes are when a full-screen app comes or goes: the overlay re-checks then.
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (event.packageName?.toString() == SYSTEM_UI) onBarClicked(event)
+            return
+        }
         windowEvents.tryEmit(Unit)
         // An app's screen coming up on the centre display (not the cluster).
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString() ?: return
         placeScreen("$pkg/$cls", event.windowId, 0)
+        if ("$pkg/$cls" == CAR_RECENTS) recentsButton.recentsShown(event.eventTime)?.let { recentsIcon = it }
     }
+
+    // --- the car's recent apps --------------------------------------------------------------
+
+    private val recentsButton = RecentsButton()
+
+    /** Which icon of the bar opens the recent apps, counted from the left; -1 until the driver has pressed it once. The icons have no name to tell them by. */
+    private var recentsIcon: Int
+        get() = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_RECENTS_ICON, -1)
+        set(value) = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_RECENTS_ICON, value).apply()
+
+    private fun carViews(id: String): List<AccessibilityNodeInfo> = runCatching {
+        windows.mapNotNull { it.root }.filter { it.packageName?.toString() == SYSTEM_UI }
+            .map { root -> root.findAccessibilityNodeInfosByViewId("$SYSTEM_UI:id/$id").filter { it.isVisibleToUser } }
+            .firstOrNull { it.isNotEmpty() }
+    }.getOrNull().orEmpty()
+
+    private fun barIcons() = carViews("iv_bt_item_navi").sortedBy { it.left() }
+
+    private fun AccessibilityNodeInfo.left() = Rect().also(::getBoundsInScreen).left
+
+    private fun onBarClicked(event: AccessibilityEvent) {
+        val icon = event.source ?: return
+        recentsButton.clicked(barIcons().indexOf(icon), event.eventTime)
+    }
+
+    /** Presses the bar's recent-apps icon; false when it is not known yet or the bar is not on screen. */
+    fun pressRecentsButton(): Boolean =
+        barIcons().getOrNull(recentsIcon)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+
+    /** The icon pressed was another one: the bar was rearranged. Not pressed again until the driver shows the right one. */
+    fun forgetRecentsButton() { recentsIcon = -1 }
+
+    /** Whether the car's recent apps are on screen with their contents (the apps, or the "no apps" line). */
+    fun carRecentsFilled(): Boolean = carViews("btnClearAll").isNotEmpty() || carViews("tvNoApp").isNotEmpty()
 
     /** A new window is often not in the window list yet when its event arrives: its display is looked up a moment
      *  later (each event after the same wait, so they stay in order), and again a few times if still missing. */
@@ -205,6 +248,11 @@ class TapRelayService : AccessibilityService() {
 
     companion object {
         private const val TAP_MS = 40L
+        private const val PREFS = "car_bar"
+        private const val KEY_RECENTS_ICON = "recents_icon"
+        const val SYSTEM_UI = "com.android.systemui"
+        /** The car's own recent-apps screen, as "package/class". */
+        const val CAR_RECENTS = "$SYSTEM_UI/com.desaysv.recent.RecentsActivity"
         private const val MAX_SCREEN_NODES = 160
         private const val MAX_LABEL = 80
 

@@ -4,7 +4,7 @@
     <string name="overlay_channel">Drawer</string>
     <string name="overlay_running">Quick drawer is ready</string>
     <string name="tap_relay_label">QuickSettings tap pass-through</string>
-    <string name="tap_relay_description">Replays taps that land in the drawer\'s edge swipe zone onto the app behind it. While the voice assistant carries out a request, it also reads the screen and presses, fills and scrolls what is on it.</string>
+    <string name="tap_relay_description">Replays taps that land in the drawer\'s edge swipe zone onto the app behind it. It also presses the car\'s own recent apps button for the steering-wheel action. While the voice assistant carries out a request, it also reads the screen and presses, fills and scrolls what is on it.</string>
 
     <!-- Drawer -->
     <string name="quick_panel">Quick panel</string>
@@ -549,6 +549,7 @@
     <string name="wheel_no_apps">No launchable apps found</string>
     <string name="recent_apps_title">Recent apps</string>
     <string name="recent_apps_none">No recent apps. To list them, QuickSettings needs usage access, granted over adb (see the setup page).</string>
+    <string name="recent_apps_car_hint">To open the car\'s own screen here, tap the recent apps button on the car\'s bottom bar once. QuickSettings learns where it is. This needs tap pass-through on (see the setup page).</string>
     <string name="wheel_status">Status: %1$s</string>
     <string name="car_assistant_off">Turn the car\'s voice assistant off</string>
     <string name="car_assistant_off_hint">It no longer opens by the voice button or its wake word, and lets go of the microphone. Turn this off to have it back.</string>

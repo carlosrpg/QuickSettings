@@ -646,10 +646,7 @@ class WheelButtonsController(
                 log("$label: stock climate panel requested (service=$serviceOk item9=$itemOk)")
             }
             WheelAction.MEDIA_NAV_TOGGLE -> toggleMediaNav(label, front?.substringBefore('/'))
-            WheelAction.RECENTS -> {
-                RecentAppsActivity.toggle(context, front)
-                log("$label: recent apps (front=${front ?: "?"})")
-            }
+            WheelAction.RECENTS -> log("$label: recent apps (front=${front ?: "?"}): ${toggleRecents(front)}")
             WheelAction.PROJECT_CLUSTER -> projectToCluster(label, front?.substringBefore('/'))
         }
     }
@@ -660,6 +657,43 @@ class WheelButtonsController(
                 .putExtra("type", "com.desaysv.svhvac.OPEN_PANEL")
         )
     }.onFailure { log("climate service failed: ${it.message ?: it.javaClass.simpleName}") }.isSuccess
+
+    /**
+     * Opens the car's own recent apps, or closes them when they are in [front]. The car fills that screen only after its
+     * bar's button was pressed once since the car's interface started; before that it comes up empty, and the button is
+     * pressed instead. This app's own list is for when neither works. Returns what was done, for the log.
+     */
+    private suspend fun toggleRecents(front: String?): String {
+        if (front == TapRelayService.CAR_RECENTS) {
+            context.sendBroadcast(Intent(CLOSE_CAR_RECENTS))
+            return "car's screen closed"
+        }
+        // Without this service there is no telling an empty screen from a filled one.
+        val relay = TapRelayService.instance
+        if (relay == null || front == "${context.packageName}/${RecentAppsActivity::class.java.name}") {
+            RecentAppsActivity.toggle(context, front)
+            return "own list (tap pass-through on=${relay != null})"
+        }
+        val (pkg, cls) = TapRelayService.CAR_RECENTS.split('/')
+        val started = runCatching { context.startActivity(Intent().setClassName(pkg, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { log("car's recent apps not started: ${it.message ?: it.javaClass.simpleName}") }.isSuccess
+        if (started) {
+            if (recentsFilled(relay)) return "car's screen opened"
+            context.sendBroadcast(Intent(CLOSE_CAR_RECENTS)) // the button closes the screen when it is in front
+            delay(RECENTS_CLOSE_MS)
+        }
+        val pressed = withContext(worker) { relay.pressRecentsButton() }
+        if (pressed) {
+            if (recentsFilled(relay)) return "car's screen opened with the bar's button"
+            relay.forgetRecentsButton()
+        }
+        RecentAppsActivity.toggle(context, null)
+        return "car's screen not shown, own list (bar's button pressed=$pressed)"
+    }
+
+    private suspend fun recentsFilled(relay: TapRelayService): Boolean = withContext(worker) {
+        withTimeoutOrNull(RECENTS_FILL_MS) { while (!relay.carRecentsFilled()) delay(SETTINGS_POLL_MS) } != null
+    }
 
     private suspend fun toggleMediaNav(label: String, foreground: String?) {
         val mediaState = media.state.value
@@ -772,6 +806,10 @@ class WheelButtonsController(
         private const val SETTINGS_UP_MS = 1_500L
         private const val SETTINGS_POLL_MS = 60L
         private const val SETTINGS_HIDE_MS = 300L
+        /** The car's recent-apps screen goes to the back on this broadcast. */
+        private const val CLOSE_CAR_RECENTS = "close_recent"
+        private const val RECENTS_FILL_MS = 1_500L
+        private const val RECENTS_CLOSE_MS = 400L
         /** Stock action code to the SPI key the car sends to the MCU (0..16). */
         private val STOCK_SPI_KEYS = mapOf(
             0 to 32, 1 to 11, 2 to 84, 3 to 33, 4 to 24, 5 to 3, 6 to 92, 7 to 79, 8 to 86,
