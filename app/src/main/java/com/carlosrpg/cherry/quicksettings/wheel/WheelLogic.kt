@@ -63,6 +63,22 @@ internal fun starGesture(type: Int, action: Int): WheelGesture? = when {
     else -> null
 }
 
+/** What to do next about the car's settings screen while it is being hidden. */
+internal enum class HideStep { WAIT, ASK, DONE }
+
+/** How long the screen gets to leave before it is asked again; a cold start of it takes a while. */
+internal const val SETTINGS_REASK_MS = 500L
+
+/**
+ * Done only when the screen was [seen] and is not [up] any more: before it comes up there is nothing to go by.
+ * [sinceAskMs] is the time since it was last asked to leave, null when it was not.
+ */
+internal fun hideStep(seen: Boolean, up: Boolean, sinceAskMs: Long?): HideStep = when {
+    up -> if (sinceAskMs == null || sinceAskMs >= SETTINGS_REASK_MS) HideStep.ASK else HideStep.WAIT
+    seen -> HideStep.DONE
+    else -> HideStep.WAIT
+}
+
 /**
  * The media app to bring up: the one playing, else the last one opened (the card's app, then the
  * recent media apps).
