@@ -14,9 +14,9 @@ class DualNavTriggerTest {
 
     /** Waze's cluster window is there unless a test says otherwise. */
     private fun front(
-        screen: String?, at: Long, enabled: Boolean = true, onCluster: String? = null,
+        screen: String?, at: Long, enabled: Boolean = true,
         clusterWindow: Boolean? = true, lastBringBack: Long = Long.MIN_VALUE,
-    ) = trigger.onFront(screen, enabled, onCluster, clusterWindow, lastBringBack, at)
+    ) = trigger.onFront(screen, enabled, clusterWindow, lastBringBack, at)
 
     @Test
     fun `sends when waze's main screen comes to the front`() {
@@ -67,13 +67,12 @@ class DualNavTriggerTest {
     @Test
     fun `sends again after leaving and coming back, even if believed on the cluster`() {
         front(main, 0)
-        front(launcher, 20_000, onCluster = waze)
-        assertThat(front(main, 21_000, onCluster = waze)).isTrue()
+        front(launcher, 20_000)
+        assertThat(front(main, 21_000)).isTrue()
     }
 
     @Test
-    fun `leaves another app on the cluster, other apps and the switch off alone`() {
-        assertThat(front(main, 0, onCluster = "other.app")).isFalse()
+    fun `leaves other apps and the switch off alone`() {
         front(launcher, 1)
         assertThat(front(main, 2, enabled = false)).isFalse()
         assertThat(front("com.waze/com.waze.MainActivity", 3, clusterWindow = false)).isFalse()

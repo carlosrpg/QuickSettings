@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Display
 import app.jconfig.carbus.cluster.ClusterNavigation
 import com.carlosrpg.cherry.quicksettings.overlay.TapRelayService
@@ -36,6 +37,33 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     /** Package this app last sent to the cluster and has not brought back. */
     val onCluster: StateFlow<String?> = _onCluster.asStateFlow()
 
+    /**
+     * The cluster shows its navigation view because this app asked. Asked again, the cluster leaves that view, so
+     * [showView] asks only when it is not there; the car does not tell which view is on.
+     */
+    private var viewShown = false
+    /** Nothing asked of the cluster yet since this app started. */
+    private var fresh = true
+
+    private fun showView(packageName: String?, display: Int?) {
+        // After a restart of this app (an update) the app it sent before is still there, and so is the view.
+        if (fresh && packageName != null && display != null && TapRelayService.instance?.hasWindowOf(packageName, display) == true) viewShown = true
+        fresh = false
+        if (viewShown) {
+            Log.i(TAG, "the cluster's view stays as it is")
+            return
+        }
+        viewShown = signals?.toCluster() == true
+        Log.i(TAG, "the cluster was asked for its navigation view: sent=$viewShown")
+    }
+
+    private fun giveViewBack() {
+        val sent = signals?.toCenter()
+        viewShown = false
+        fresh = false
+        Log.i(TAG, "the cluster's own view asked back: sent=$sent")
+    }
+
     /** Apps [sendToCluster] keeps on both screens (a second window stays on the centre display), each with the
      *  class of its main (map) activity. Google Maps counts only as the patched build, which has a cluster window. */
     val dualWindowApps: Map<String, String>
@@ -57,7 +85,7 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     fun describeDisplays(): String =
         displays.displays.joinToString(" ") { "${it.displayId}:${it.mode.physicalWidth}x${it.mode.physicalHeight}" }
 
-    /** Sends [packageName] to the cluster. False when there is no cluster display or no such app. */
+    /** Sends [packageName] to the cluster, in place of the app there if any. False when there is no cluster display or no such app. */
     fun sendToCluster(packageName: String): Boolean {
         val display = clusterDisplayId() ?: return false
         val launch = launchIntentFor(packageName)?.setFlags(LAUNCH_FLAGS) ?: return false
@@ -65,7 +93,7 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         delayedLaunch = null
         val dual = DUAL_WINDOW_APPS[packageName]
         return try {
-            signals?.toCluster()
+            showView(packageName, display)
             if (packageName in PHONE_PROJECTIONS) {
                 // CarPlay and Android Auto hold the centre screen: home first, then the move once it has let go.
                 context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -89,6 +117,8 @@ class ClusterProjection(private val context: Context, private val signals: Clust
                     }.also { handler.postDelayed(it, DUAL_WINDOW_DELAY_MS) }
                 }
             }
+            // The app it takes the place of: a map window of its own closes, any other app stays behind this one.
+            _onCluster.value?.takeIf { it != packageName }?.let(::closeClusterWindow)
             _onCluster.value = packageName
             true
         } catch (e: RuntimeException) {
@@ -109,15 +139,19 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         delayedLaunch = null
         val launch = launchIntentFor(packageName)
         return try {
-            signals?.toCenter()
-            // its map window on the cluster closes (a patched app); its own one is on the centre display
-            DUAL_WINDOW_APPS[packageName]?.let { context.sendBroadcast(Intent(it.closeAction).setPackage(packageName)) }
+            giveViewBack()
+            closeClusterWindow(packageName)
             if (launch != null) context.startActivity(launch.setFlags(LAUNCH_FLAGS), fullscreenOn(Display.DEFAULT_DISPLAY))
             _onCluster.value = null
             true
         } catch (e: RuntimeException) {
             false
         }
+    }
+
+    /** A patched app's map window on the cluster closes; its own one is on the centre display. Nothing for other apps. */
+    private fun closeClusterWindow(packageName: String) {
+        DUAL_WINDOW_APPS[packageName]?.let { context.sendBroadcast(Intent(it.closeAction).setPackage(packageName)) }
     }
 
     /**
@@ -152,13 +186,13 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         if (_onCluster.value != null) return
         val display = clusterDisplayId()
         if (!on && display != null && dualWindowApps.keys.any { TapRelayService.instance?.hasWindowOf(it, display) == true }) return
-        runCatching { if (on) signals?.toCluster() else signals?.toCenter() }
+        runCatching { if (on) showView(null, null) else giveViewBack() }
     }
 
     /** [packageName]'s window left the cluster without a bring-back (the app closed): the cluster's view goes back. */
     fun clusterWindowGone(packageName: String) {
         if (_onCluster.value != packageName) return
-        runCatching { signals?.toCenter() }
+        runCatching { giveViewBack() }
         _onCluster.value = null
     }
 
@@ -189,6 +223,7 @@ class ClusterProjection(private val context: Context, private val signals: Clust
     }
 
     private companion object {
+        const val TAG = "QsClusterSync"
         const val CLUSTER_DISPLAY_ID = 2
         const val CLUSTER_WIDTH = 1920
         const val CLUSTER_HEIGHT = 720
@@ -219,6 +254,28 @@ class ClusterProjection(private val context: Context, private val signals: Clust
         const val DUAL_WINDOW_DELAY_MS = 800L
     }
 }
+
+/** What a "project to the cluster" button does. */
+internal sealed interface ClusterMove {
+    data class Send(val packageName: String) : ClusterMove
+    data object BringBack : ClusterMove
+    data object Nothing : ClusterMove
+}
+
+/**
+ * [front] is the app on the centre display and [shown] the one on the cluster. Another app in front takes the place of
+ * the one shown; the same app, or none that can be shown there, brings that one back.
+ */
+internal fun clusterMove(front: String?, shown: String?, self: String): ClusterMove {
+    val app = front?.takeIf { it != self && it !in NEVER_ON_CLUSTER && it != shown }
+    return when {
+        app != null -> ClusterMove.Send(app)
+        shown != null -> ClusterMove.BringBack
+        else -> ClusterMove.Nothing
+    }
+}
+
+private val NEVER_ON_CLUSTER = setOf("com.android.systemui", "com.desaysv.launcher", "com.android.settings", "com.desaysv.setting")
 
 /**
  * An app with a window on each screen. [mainActivity] shows its map on the centre display; the patched app declares

@@ -47,6 +47,7 @@ internal class Duplex(
     private val completed = CompletableDeferred<Unit>()
     private val reader = Interactions.Reader(::busy)
     private var microphone: AudioTrack? = null
+    @Volatile private var peer: PeerConnection? = null
     private var audio: JavaAudioDeviceModule? = null
     /** What was made, to be given back in the opposite order. */
     private val made = ArrayDeque<() -> Unit>()
@@ -117,6 +118,7 @@ internal class Duplex(
         microphone = track
         val peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(emptyList()), Observer()) ?: throw IOException("no connection could be made")
         made.addFirst(peer::dispose)
+        this.peer = peer
         peer.addTrack(track)
         val events = peer.createDataChannel("events", DataChannel.Init())
         made.addFirst(events::dispose)
@@ -195,9 +197,11 @@ internal class Duplex(
 
     /** Ends the conversation at Google too, where a free key may have only five open, and gives the microphone back. */
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
-        // Quiet at once: taking leave of Google takes a moment.
+        // Quiet at once, and the microphone given back, not only muted: taking leave of Google takes a moment.
         audio?.setSpeakerMute(true)
         audio?.setMicrophoneMute(true)
+        runCatching { peer?.setAudioRecording(false) }.onFailure { Log.w(TAG, "the microphone was not given back early", it) }
+        peer = null
         if (channel != null) withTimeoutOrNull(COMPLETE_MS) {
             runCatching { send(Interactions.complete()) }.onSuccess { completed.await() }
         }

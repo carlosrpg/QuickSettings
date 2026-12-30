@@ -19,6 +19,8 @@ import app.jconfig.carbus.wheel.WheelButtons
 import app.jconfig.carbus.wheel.WheelKey
 import app.jconfig.carbus.wheel.WheelKeyAction
 import app.jconfig.carbus.wheel.WheelKeyEvent
+import com.carlosrpg.cherry.quicksettings.cluster.ClusterMove
+import com.carlosrpg.cherry.quicksettings.cluster.clusterMove
 import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
 import com.carlosrpg.cherry.quicksettings.agent.Assistant
 import com.carlosrpg.cherry.quicksettings.agent.Microphone
@@ -101,6 +103,8 @@ class WheelButtonsController(
         // Resumed, the car's assistant opens its recorder, which silences this app's: not while the driver talks to ours.
         if (!on && conversing()) true.also { log("car's assistant stays suspended until the conversation ends") } else suspendCarAssistant(on)
     }
+    /** The car's assistant answers to its own wake word ([CarVoiceEngine.wakeWordOn]). */
+    @Volatile private var carWakeWord = true
     /** The car was asked for the CarInfo item and did not answer: asking again only writes to the car for nothing. */
     @Volatile private var carInfoRefused = false
 
@@ -156,7 +160,10 @@ class WheelButtonsController(
             }
         }
         scope.launch {
-            combine(vrState, settings.config.map { it.carAssistantOff }.distinctUntilChanged()) { state, off -> state to off }
+            combine(vrState, settings.config, CarVoiceEngine.wakeWordOn(context)) { state, cfg, wakeWord ->
+                carWakeWord = wakeWord
+                state to keepSuspended(cfg)
+            }.distinctUntilChanged()
                 .collectLatest { (state, off) ->
                     if (state != ConnectionState.CONNECTED) return@collectLatest
                     if (off) {
@@ -172,10 +179,18 @@ class WheelButtonsController(
                 }
         }
         scope.launch {
+            // While the car's voice switch was off its voice engine threw our suspend away: sent anew once it is on.
+            CarVoiceEngine.switchedOn(context).collectLatest { on ->
+                if (!on || !appliedPrefs.getBoolean(KEY_ASSISTANT_SUSPENDED, false)) return@collectLatest
+                delay(SWITCH_SETTLE_MS) // the engine sees the switch at the same moment as this app
+                withContext(Dispatchers.IO) { suspendCarAssistant(true) }
+            }
+        }
+        scope.launch {
             Assistant.state.map { it.phase != AgentPhase.IDLE }.distinctUntilChanged().collectLatest { talking ->
                 if (talking) return@collectLatest
                 delay(RESUME_AFTER_MS)
-                if (!settings.config.value.carAssistantOff && appliedPrefs.getBoolean(KEY_ASSISTANT_SUSPENDED, false)) withContext(Dispatchers.IO) { suspendCarAssistant(false) }
+                if (!keepSuspended(settings.config.value) && appliedPrefs.getBoolean(KEY_ASSISTANT_SUSPENDED, false)) withContext(Dispatchers.IO) { suspendCarAssistant(false) }
             }
         }
         scope.launch {
@@ -217,14 +232,17 @@ class WheelButtonsController(
         log(if (ok) "subscribed SMS key types ${types.joinToString()}" else "SMS key subscribe failed")
     }
 
+    private fun keepSuspended(cfg: QsConfig) = keepCarAssistantSuspended(cfg.carAssistantOff, cfg.wheelVoiceShort, carWakeWord)
+
     private fun conversing() = Assistant.state.value.phase != AgentPhase.IDLE
 
     /** Kept in the settings while it lasts: the car does not end it when this app dies. */
     private fun suspendCarAssistant(on: Boolean): Boolean {
         if (on) appliedPrefs.edit().putBoolean(KEY_ASSISTANT_SUSPENDED, true).commit()
         val sent = buttons?.setAssistantSuspended(on) == true
+        val direct = on && CarVoiceEngine.suspend(context)
         if (!on && sent) appliedPrefs.edit().remove(KEY_ASSISTANT_SUSPENDED).apply()
-        log("car's assistant ${if (on) "suspended" else "resumed"}, sent=$sent")
+        log("car's assistant ${if (on) "suspended" else "resumed"}, sent=$sent${if (on) ", to the engine=$direct" else ""}")
         return sent
     }
 
@@ -243,7 +261,7 @@ class WheelButtonsController(
         val counts = once.counts(event.action, SystemClock.elapsedRealtime())
         if (event.type == WheelKey.VR.smsType) when (event.action) {
             WheelKeyAction.PRESS -> if (counts) {
-                if (cfg.carAssistantOff) scope.launch(Dispatchers.IO) { suspendCarAssistant(true) } // in case the car forgot it
+                if (keepSuspended(cfg)) scope.launch(Dispatchers.IO) { suspendCarAssistant(true) } // in case the car forgot it
                 else if (cfg.wheelVoiceShort != WheelAction.DEFAULT) carAssistantPause.onKey(event.action)
             }
             // Once the press is long the car does not open its assistant any more, however it is released.
@@ -632,8 +650,7 @@ class WheelButtonsController(
                 val assistant = Assistant.instance
                 if (assistant?.canConverse != true) log("$label: the assistant is off, has no key, or the drawer is not running")
                 else {
-                    assistant.toggle()
-                    log("$label: assistant toggled")
+                    log("$label: conversation ${if (assistant.toggle()) "started" else "ended"}")
                 }
             }
             WheelAction.BATTERY_MODE -> {
@@ -696,18 +713,18 @@ class WheelButtonsController(
     }
 
     private suspend fun projectToCluster(label: String, foreground: String?) {
-        val onCluster = cluster.onCluster.value
-        if (onCluster != null) {
-            val ok = cluster.bringBack()
-            log("$label: brought $onCluster back from cluster ok=$ok")
-            return
+        val shown = cluster.onCluster.value
+        when (val move = clusterMove(foreground, shown, context.packageName)) {
+            is ClusterMove.Send -> {
+                val ok = cluster.sendToCluster(move.packageName)
+                log("$label: sent ${move.packageName} to cluster in place of $shown ok=$ok")
+            }
+            ClusterMove.BringBack -> {
+                val ok = cluster.bringBack()
+                log("$label: brought $shown back from cluster ok=$ok")
+            }
+            ClusterMove.Nothing -> log("$label: no foreground app to project (foreground=$foreground)")
         }
-        if (foreground == null || foreground == context.packageName || foreground in NEVER_PROJECT) {
-            log("$label: no foreground app to project (foreground=$foreground)")
-            return
-        }
-        val ok = cluster.sendToCluster(foreground)
-        log("$label: sent $foreground to cluster ok=$ok")
     }
 
     private fun launchPackage(pkg: String?): String? {
@@ -763,6 +780,7 @@ class WheelButtonsController(
         private const val KEY_LAST_STAR_TYPE = "last_star_type"
         private const val KEY_ASSISTANT_SUSPENDED = "assistant_suspended"
         private const val SUSPEND_AGAIN_MS = 60_000L
+        private const val SWITCH_SETTLE_MS = 500L
         /** A conversation has pauses with nothing on the bar, as between a question and a message read out. */
         private const val RESUME_AFTER_MS = 3_000L
         private const val STILL_DEAD_MS = 700L
@@ -776,7 +794,6 @@ class WheelButtonsController(
         private const val SETTINGS_UP_MS = 1_500L
         private const val SETTINGS_POLL_MS = 60L
         private const val SETTINGS_HIDE_MS = 300L
-        private val NEVER_PROJECT = setOf("com.android.systemui", "com.desaysv.launcher", "com.android.settings")
         /** Stock action code to the SPI key the car sends to the MCU (0..16). */
         private val STOCK_SPI_KEYS = mapOf(
             0 to 32, 1 to 11, 2 to 84, 3 to 33, 4 to 24, 5 to 3, 6 to 92, 7 to 79, 8 to 86,

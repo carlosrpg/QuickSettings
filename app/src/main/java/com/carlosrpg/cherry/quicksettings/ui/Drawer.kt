@@ -1,5 +1,7 @@
 package com.carlosrpg.cherry.quicksettings.ui
 
+import com.carlosrpg.cherry.quicksettings.cluster.ClusterMove
+import com.carlosrpg.cherry.quicksettings.cluster.clusterMove
 import com.carlosrpg.cherry.quicksettings.notifications.Notices
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.derivedStateOf
@@ -185,11 +187,14 @@ class DrawerActions(
         if (shown != null) cluster.bringBack() else NavStore.navPackage(context)?.let(cluster::sendToCluster)
     }
 
-    /** The header's cluster button: the app in front goes to the instrument cluster, or the one there comes back; the drawer closes when it worked. */
+    /** The header's cluster button: the app in front goes to the instrument cluster, in place of the one there; with none to send, that one comes back; the drawer closes when it worked. */
     fun toggleAppOnCluster() {
         context.app.scope.launch {
-            val moved = if (cluster.onCluster.value != null) cluster.bringBack()
-            else foregroundApp()?.takeIf { it != context.packageName }?.let(cluster::sendToCluster) == true
+            val moved = when (val move = clusterMove(foregroundApp(), cluster.onCluster.value, context.packageName)) {
+                is ClusterMove.Send -> cluster.sendToCluster(move.packageName)
+                ClusterMove.BringBack -> cluster.bringBack()
+                ClusterMove.Nothing -> false
+            }
             Log.i(DRAWER_TAG, "cluster button: ${if (moved) "moved" else "nothing moved"}")
             if (moved) close()
         }

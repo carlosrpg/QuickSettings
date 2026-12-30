@@ -113,6 +113,7 @@ import com.carlosrpg.cherry.quicksettings.ui.QsText
 import com.carlosrpg.cherry.quicksettings.ui.Segmented
 import com.carlosrpg.cherry.quicksettings.ui.TripSettingsRows
 import com.carlosrpg.cherry.quicksettings.util.AppInfo
+import com.carlosrpg.cherry.quicksettings.wheel.CarVoiceEngine
 import com.carlosrpg.cherry.quicksettings.wheel.WheelGesture
 import android.content.pm.PackageInstaller
 import androidx.compose.runtime.rememberCoroutineScope
@@ -994,6 +995,10 @@ class SettingsActivity : ComponentActivity() {
             }
             SwitchRow(R.string.car_assistant_off, R.string.car_assistant_off_hint, config.carAssistantOff) {
                 store.update { it.copy(carAssistantOff = !it.carAssistantOff) }
+            }
+            val carVoiceOn by remember { CarVoiceEngine.switchedOn(applicationContext) }.collectAsState(true)
+            if (config.carAssistantOff && !carVoiceOn) {
+                Text(stringResource(R.string.car_voice_switch_off_hint), color = Qs.Muted, fontSize = 13.sp)
             }
             val reset = stringResource(R.string.wheel_reset)
             GlassButton(null, reset, {

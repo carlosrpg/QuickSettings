@@ -124,9 +124,24 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
-    /** The drawer's button: starts listening, or cancels whatever the assistant is doing. */
-    fun toggle() {
-        if (state.value.phase == AgentPhase.IDLE) restart { session(null) } else cancel()
+    /** Asked for with [toggle] and not begun yet: what was under way has to let go of the microphone first, and the state is idle meanwhile. */
+    private var opening = false
+
+    /**
+     * The drawer's button and the wheel's: starts a conversation, or ends the one under way (or about to begin) and
+     * whatever else the assistant is doing, as the conversation panel's button does. True when it started one.
+     */
+    fun toggle(): Boolean {
+        if (opening || state.value.phase != AgentPhase.IDLE) {
+            cancel()
+            return false
+        }
+        restart {
+            opening = false // the session is busy from its first moment
+            session(null)
+        }
+        opening = true
+        return true
     }
 
     /** Drops the request under way (the drawer's button, or the wake phrase followed by a cancel word) and goes back to waiting. */
@@ -301,6 +316,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private fun restart(first: (suspend () -> Unit)? = null): Job {
         val previous = job
         previous?.cancel()
+        opening = false
         _state.value = AgentState()
         return scope.launch {
             // The one before lets go of the microphone and clears the bar first: overlapping, it took the
