@@ -63,6 +63,18 @@ class WheelLogicTest {
     }
 
     @Test
+    fun `the car's settings screen is closed again only while the star is customized`() {
+        for (type in listOf(12, 19, 29, 40)) for (gesture in listOf(WheelGesture.STAR_SHORT, WheelGesture.STAR_LONG)) {
+            assertThat(hidesStockScreen(starCustom = false, gesture, type, silenced = false)).isFalse()
+        }
+        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_SHORT, 12, silenced = false)).isTrue()
+        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_LONG, 12, silenced = false)).isFalse()
+        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_SHORT, 19, silenced = false)).isTrue()
+        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_SHORT, 19, silenced = true)).isFalse()
+        assertThat(hidesStockScreen(starCustom = true, WheelGesture.VOICE_SHORT, 6, silenced = false)).isFalse()
+    }
+
+    @Test
     fun `the 360 camera follows the car's own conditions`() {
         val stopped = IntArray(0)
         assertThat(camera360Allowed(ignition = 2, stopped, gpsKmh = null)).isTrue()
