@@ -48,8 +48,11 @@ import org.json.JSONObject
 /** Hearing the driver, waiting for the model, carrying out what it asked for, and saying the answer. */
 enum class AgentPhase { IDLE, LISTENING, THINKING, ACTING, SPEAKING }
 
-/** Why the wake phrase would go unanswered right now, for the top bar: no internet, or no microphone being listened to. */
-enum class NotReady { OFFLINE, MIC }
+/**
+ * The mark in the top bar: the assistant hears the microphone now (in a conversation, or waiting for the wake phrase),
+ * wants it and does not get it, or would hear the wake phrase with no internet to answer it. None while it does not use it.
+ */
+enum class BarMark { MIC_OURS, MIC_TAKEN, OFFLINE }
 
 /** What the assistant is doing, for the top bar: [text] is the action being carried out, or its answer. */
 data class AgentState(val phase: AgentPhase = AgentPhase.IDLE, val text: String? = null)
@@ -77,19 +80,22 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     init {
         instance = this
         scope.launch {
-            // Only with the wake phrase switched on: then it must be listened for on a microphone this app really hears,
-            // and a request must be able to go out. While a conversation runs the bar shows that instead.
-            combine(WakeWord.status, store.config, context.app.online, _state) { wake, config, net, now ->
+            val request = Microphone.state.map { it?.dead }.distinctUntilChanged()
+            combine(WakeWord.status, store.config, context.app.online, _state, request) { wake, config, net, now, dead ->
                 when {
+                    // A request's own recording tells for itself.
+                    dead != null -> if (dead) BarMark.MIC_TAKEN else BarMark.MIC_OURS
+                    // Otherwise only with the wake phrase switched on: then it must be listened for on a microphone this
+                    // app really hears, and a request must be able to go out.
                     !config.enabled || !config.wake || now.phase != AgentPhase.IDLE -> null
-                    !net -> NotReady.OFFLINE
-                    wake.error != null || (wake.mic != MicUse.CAR && wake.mic != MicUse.OWN) -> NotReady.MIC
-                    else -> null
-                }
-            }.distinctUntilChanged().collectLatest {
-                // A problem shows only once it has lasted a moment: the listener lets go of the microphone briefly after each conversation.
-                if (it != null) delay(NOT_READY_GRACE_MS)
-                _notReady.value = it
+                    !net -> BarMark.OFFLINE
+                    wake.error != null || (wake.mic != MicUse.CAR && wake.mic != MicUse.OWN) -> BarMark.MIC_TAKEN
+                    else -> BarMark.MIC_OURS
+                } to (dead == null)
+            }.distinctUntilChanged().collectLatest { (mark, waiting) ->
+                // A problem of the wait shows only once it has lasted a moment: the listener lets go of the microphone briefly after each conversation.
+                if (waiting && mark != null && mark != BarMark.MIC_OURS) delay(NOT_READY_GRACE_MS)
+                _mark.value = mark
             }
         }
         // The live models are looked up ahead of the first request, so it starts at once (and the wake phrase hands over at once).
@@ -139,31 +145,36 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     /**
      * Asks [question] aloud and listens a few seconds for the answer: true only for a yes ([yes] heard and none of
-     * [no]); silence, anything unclear, or something else starting is a no. Something unclear early on (the cabin, a
-     * word misheard) has it listen once more, with another chime. Nothing acts on what was said.
+     * [no]). Something unclear, or a microphone that gave no sound, has it say so and ask once more; silence does too
+     * with [insist], and is a no without. Nothing acts on what was said.
      */
-    suspend fun confirm(question: String, yes: List<String>, no: List<String>): Boolean = alone {
+    suspend fun confirm(question: String, yes: List<String>, no: List<String>, insist: Boolean = false): Boolean = alone {
         try {
             OverlayService.start(context)
             say(question, message = true)
-            val until = android.os.SystemClock.elapsedRealtime() + ANSWER_MS
-            var answer: Boolean?
-            var again = false
-            do {
-                val first = !again
-                again = false
+            twice(question) {
                 val heard = listen(chime = true)
                 val words = heard?.let { transcribe(it) { own -> heardAnswer(own, yes, no) != null } }
-                answer = words?.let { heardAnswer(it, yes, no) }
+                val answer = words?.let { heardAnswer(it, yes, no) }
                 // Never the words: the question may quote a message, the answer a reply.
-                Log.i(TAG, "asked a question: ${if (heard == null) "silence" else if (words == null) "no words" else if (answer == null) "unclear" else if (answer) "yes" else "no"}, the car's own confidence ${"%.2f".format(heard?.confidence ?: 0.0)}")
-                again = first && heard != null && answer == null && android.os.SystemClock.elapsedRealtime() < until
-            } while (again)
-            answer == true
+                Log.i(TAG, "asked a question: ${if (heard == null) "silence" else if (words == null) "no words" else if (answer == null) "unclear" else if (answer) "yes" else "no"}, the car's own confidence ${"%.2f".format(heard?.confidence ?: 0.0)}, microphone ${if (Microphone.failed) "failed" else "ok"}")
+                if (heard == null && !insist && !Microphone.failed) false else answer
+            } == true
         } finally {
             _state.value = AgentState()
         }
     } == true
+
+    /** What [hear] gives; when that is nothing, the driver is told why, asked [question] again and heard once more. */
+    private suspend fun <T : Any> twice(question: String = "", hear: suspend () -> T?): T? {
+        hear()?.let { return it }
+        if (!micGranted()) return null
+        val mic = if (Microphone.failed) context.getString(R.string.agent_error_mic) else ""
+        say("$mic ${context.getString(R.string.agent_say_again)} $question".trim(), message = true)
+        hear()?.let { return it }
+        if (Microphone.failed) say(context.getString(R.string.agent_error_mic), message = true)
+        return null
+    }
 
     /** Lets the driver hear the voice just picked. */
     fun sampleVoice() {
@@ -191,7 +202,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         run {
             val usage = voiceUsage()
             val focus = takeFocus(usage, gain)
-            lowerMusic(usage)
             val player = MediaPlayer()
             try {
                 suspendCancellableCoroutine<Unit> { cont ->
@@ -207,20 +217,19 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             } finally {
                 player.release()
                 audio.abandonAudioFocusRequest(focus)
-                music.restore()
             }
         }
     }
 
     /**
-     * One sentence of the driver's as text, for a message; null when nothing was said. Not a request: nothing acts on
+     * One sentence of the driver's as text, for a message; null when nothing was said, also when asked again. Not a request: nothing acts on
      * it. Works with the assistant switched off, as well as the car's own recognizer can.
      */
     suspend fun dictate(): String? = alone {
         try {
             // Android 11 gives a service the microphone only if it was (re)started with a window of the app showing.
             OverlayService.start(context)
-            listen(chime = true)?.let { transcribe(it) }
+            twice { listen(chime = true)?.let { transcribe(it) } }
         } finally {
             _state.value = AgentState()
         }
@@ -269,7 +278,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     fun destroy() {
         scope.cancel()
-        _notReady.value = null
+        music.restore()
+        _mark.value = null
         panel.hide()
         _state.value = AgentState()
         tts?.shutdown()
@@ -286,8 +296,19 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             // The one before lets go of the microphone and clears the bar first: overlapping, it took the
             // microphone from this one (which then heard nothing) and set the bar idle under it.
             previous?.join()
-            first?.invoke()
-            while (store.config.value.let { it.enabled && it.wake }) awaitRequest()?.let { session(Request(heard = it)) }
+            try {
+                if (first != null) {
+                    lowerMusic()
+                    first()
+                    musicBack()
+                }
+                while (store.config.value.let { it.enabled && it.wake }) {
+                    awaitRequest()?.let { session(Request(heard = it)) }
+                    musicBack()
+                }
+            } finally {
+                musicBack()
+            }
         }.also { job = it }
     }
 
@@ -309,12 +330,13 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 val phrases = WakeWord.phrases(context, model, store.config.value.wakePhrase)
                 // Over WebRTC the microphone opens only once connected: the request is heard out here first, so none of it is lost.
                 val live = liveModels?.isNotEmpty() == true && !duplexOn()
-                val heard = WakeWord.hear(context, model, phrases, store.config.value.pauseMs, atWake = live) {
+                val heard = WakeWord.hear(context, model, phrases, store.config.value.pauseMs, atWake = live, onWords = ::showHeard) {
                     // Heard: the chime at once, from the listening thread, before anything else is set up.
                     wokeAt = android.os.SystemClock.elapsedRealtime()
                     Chime.play(voiceUsage())
                     // From here on the music is turned down and the bar shows it listening.
                     focus = lowerOthers()
+                    lowerMusic()
                     _state.value = AgentState(AgentPhase.LISTENING)
                     if (!live) scope.launch(Dispatchers.IO) { Gemini.warm() }
                 }
@@ -334,7 +356,10 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             } finally {
                 focus?.let(audio::abandonAudioFocusRequest)
                 // Left as it is when a conversation follows, so the bar does not drop to idle in between.
-                if (!requested) _state.value = AgentState()
+                if (!requested) {
+                    _state.value = AgentState()
+                    if (wokeAt != 0L) musicBack()
+                }
             }
             delay(WAKE_RETRY_MS)
         }
@@ -379,6 +404,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val usage = voiceUsage()
         val focus = lowerOthers()
         val refused = mutableSetOf<String>()
+        var again = false
         try {
             if (duplexOn()) {
                 val words = text ?: heard?.let { transcribe(it) }?.let { "$TRANSCRIBED$it" }
@@ -418,6 +444,12 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                     Log.w(TAG, "live session with $model failed: ${e.message}")
                     lastError = e.message
                     if (!e.setup) {
+                        // Lost before it did anything or got past its first question: held once more from the start.
+                        if (!again && !session.acted && session.turns <= (if (request?.text != null) 1 else 0) && context.app.online.value) {
+                            again = true
+                            if (request == null) say(context.getString(R.string.agent_say_again))
+                            return@repeat
+                        }
                         say(problem(e))
                         return true
                     }
@@ -438,17 +470,16 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         return LiveSession(
             key, model, systemPrompt(live = true), AgentTools(context, backend, store, gate, panel::show, ::playVoice, ::cancel), gate, usage, KEEP_LISTENING_MS, config.pauseMs,
             panel.picks, { panel.shown }, onState = { _state.value = it }, describe = ::describe, speaker = config.speaker, language = Locale.getDefault().toLanguageTag(), chime = chime,
+            writeDown = WakeWord.readyModel(context)?.let { model -> { chunks, onWords -> WakeWord.write(model, chunks, onWords) } },
         )
     }
 
-    /** It ended without a word from the model: the driver hears why, as far as it can be told. [asked]: the request, when it was not spoken into the session. */
+    /** It ended unheard, or without a word from the model: the driver hears why, as far as it can be told. [asked]: the request, when it was not spoken into the session. */
     private suspend fun tellIfUnheard(session: LiveSession, asked: String?) {
+        if (session.deaf) return say(context.getString(R.string.agent_error_mic))
         if (session.answered || asked != null) return
-        when {
-            session.micPeak < MIC_SILENT -> say(context.getString(R.string.agent_error_mic))
-            !session.heardWords -> say(context.getString(R.string.agent_heard_nothing))
-            else -> Unit // words it left unanswered, as told to when they are not for it
-        }
+        // Words it left unanswered, as told to when they are not for it, are nothing to tell.
+        if (!session.heardWords) say(context.getString(R.string.agent_heard_nothing))
     }
 
     /** Conversations go over WebRTC now: switched on, and it did not fail a moment ago. */
@@ -492,7 +523,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             // The model that answers is kept for the whole conversation: a busy one is passed over once, not on every step.
             val now = System.currentTimeMillis()
             val models = modelsToTry(config).let { all -> all.filter { (busyUntil[it] ?: 0) < now }.ifEmpty { all } }.toMutableList()
-            var query = first ?: hear() ?: return
+            var query = first ?: twice { hear() } ?: return
             var askedAgain = false
             val stop = cancelPhrases()
             repeat(MAX_TURNS) {
@@ -524,7 +555,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     /** The driver's answer to a question: spoken, or touched on the choices panel while it is up. */
     private suspend fun answer(): JSONObject? = coroutineScope {
         val touched = async { panel.picks.receive() }
-        val heard = async { hear() }
+        val heard = async { twice { hear() } }
         fun picked(choice: String) = Gemini.userText("The driver touched this choice on the panel: $choice")
         try {
             select<JSONObject?> {
@@ -587,7 +618,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val focus = lowerOthers()
         music.lower()
         return try {
-            WakeWord.hear(context, WakeWord.readyModel(context), null, store.config.value.pauseMs) { if (chime) Chime.play(voiceUsage()) }
+            WakeWord.hear(context, WakeWord.readyModel(context), null, store.config.value.pauseMs, onWords = ::showHeard) { if (chime) Chime.play(voiceUsage()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -595,9 +626,13 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             null
         } finally {
             audio.abandonAudioFocusRequest(focus)
-            music.restore()
+            // On the music's own channel the voice would go down with it.
+            if (voiceUsage() == AudioAttributes.USAGE_MEDIA) music.restore()
         }
     }
+
+    /** The words being heard, on the bar as they are spoken. */
+    private fun showHeard(words: String) { _state.value = AgentState(AgentPhase.LISTENING, words.ifEmpty { null }) }
 
     /**
      * A spoken request as the model gets it: the words the car wrote down when it was sure of every one (a text
@@ -617,10 +652,25 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
      */
     private fun lowerOthers() = takeFocus(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
 
-    /** Not when the voice itself is set to the music's channel: it would go down with it. */
-    private fun lowerMusic(usage: Int) {
-        if (usage != AudioAttributes.USAGE_MEDIA) music.lower()
+    /**
+     * The media volume down for as long as the assistant speaks or listens, from the first word to the last ([musicBack]).
+     * Not when the voice itself is set to the music's channel: it would go down with it.
+     */
+    private fun lowerMusic() {
+        raising?.cancel()
+        if (voiceUsage() != AudioAttributes.USAGE_MEDIA) music.lower()
     }
+
+    /** In a moment, unless the assistant goes on: between a question and what follows it the music stays down. */
+    private fun musicBack() {
+        raising?.cancel()
+        raising = scope.launch {
+            delay(MUSIC_BACK_MS)
+            music.restore()
+        }
+    }
+
+    @Volatile private var raising: Job? = null
 
     private fun takeFocus(usage: Int, gain: Int): AudioFocusRequest =
         AudioFocusRequest.Builder(gain).setAudioAttributes(attributes(usage)).setOnAudioFocusChangeListener { }.build().also { audio.requestAudioFocus(it) }
@@ -836,10 +886,9 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val usage = voiceUsage()
         val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         try {
-            return models.any { LiveVoice.say(scope, key, it, text, store.config.value.speaker, Locale.getDefault(), usage) { lowerMusic(usage); onSound() } }
+            return models.any { LiveVoice.say(scope, key, it, text, store.config.value.speaker, Locale.getDefault(), usage, onSound) }
         } finally {
             audio.abandonAudioFocusRequest(focus)
-            music.restore()
         }
     }
 
@@ -894,8 +943,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         private const val READ_MS_PER_CHAR = 60L
         private const val MIN_READ_MS = 2_500L
         private const val PANEL_WAIT_MS = 30_000L
-        /** An unclear answer to a yes-or-no question within this time is listened for once more. */
-        private const val ANSWER_MS = 6_000L
+        private const val MUSIC_BACK_MS = 700L
         /** The words of a text read aloud wait this long for its sound. */
         private const val CAPTION_MS = 4_000L
         private const val SAMPLES_PER_MS = 16
@@ -929,8 +977,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         /** Why the last request failed, for the settings panel. */
         @Volatile var lastError: String? = null
             private set
-        /** A microphone whose loudest sample stayed under this gave no sound: the system is withholding it. */
-        private const val MIC_SILENT = 100
 
         /** The running assistant, for the debug build's typed requests. */
         var instance: Assistant? = null
@@ -940,9 +986,8 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         /** What the assistant is doing now; idle also while it only waits for the wake phrase. */
         val state: StateFlow<AgentState> = _state.asStateFlow()
 
-        private val _notReady = MutableStateFlow<NotReady?>(null)
-        /** Why the wake phrase would not be heard or answered now; null when it would be, or when it is switched off. */
-        val notReady: StateFlow<NotReady?> = _notReady.asStateFlow()
+        private val _mark = MutableStateFlow<BarMark?>(null)
+        val mark: StateFlow<BarMark?> = _mark.asStateFlow()
     }
 }
 

@@ -377,6 +377,52 @@ class AgentTest {
     }
 
     @Test
+    fun `a microphone that gives nothing is noticed and opened anew`() {
+        var now = 0L
+        val watch = MicWatch { now }
+        fun feed(peak: Int, silenced: Boolean, chunks: Int) = (1..chunks).count { now += 100; watch.feed(peak, silenced) }
+
+        // The system feeds this app silence: opened anew at once, and again every other second while that lasts.
+        assertThat(feed(40, silenced = false, chunks = 10)).isEqualTo(0)
+        assertThat(feed(0, silenced = true, chunks = 2)).isEqualTo(0)
+        assertThat(watch.dead).isFalse()
+        assertThat(feed(0, silenced = true, chunks = 31)).isEqualTo(2)
+        assertThat(watch.dead).isTrue()
+        assertThat(watch.lostMs).isEqualTo(3_300)
+        assertThat(feed(40, silenced = false, chunks = 1)).isEqualTo(0)
+        assertThat(watch.dead).isFalse()
+
+        // Lost while the car was talking: nobody was meant to speak.
+        watch.forgive()
+        assertThat(watch.lostMs).isEqualTo(0)
+
+        // Zeros nobody accounts for take longer, and are tried less often.
+        assertThat(feed(0, silenced = false, chunks = 19)).isEqualTo(0)
+        assertThat(watch.dead).isFalse()
+        assertThat(feed(0, silenced = false, chunks = 60)).isEqualTo(2)
+        assertThat(watch.dead).isTrue()
+    }
+
+    @Test
+    fun `a long sentence is not taken for silence before Google writes it down`() {
+        // The car fell quiet at 1 s; the driver has been speaking since and it is 15 s now.
+        val spoken = LiveSession.spokenAt(since = 1_000, loudAt = 14_900, wordsAt = 0)
+        assertThat(LiveSession.over(ending = false, modelBusy = false, playing = false, idleMs = 15_000 - spoken, unansweredMs = 15_000 - spoken, limitMs = 6_000)).isFalse()
+        // Loud sound alone may be music and stops counting; words made out on the car go on for longer, not for ever.
+        assertThat(LiveSession.spokenAt(1_000, loudAt = 60_000, wordsAt = 0)).isEqualTo(21_000)
+        assertThat(LiveSession.spokenAt(1_000, loudAt = 60_000, wordsAt = 60_000)).isEqualTo(60_000)
+        assertThat(LiveSession.spokenAt(1_000, loudAt = 0, wordsAt = 500_000)).isEqualTo(91_000)
+    }
+
+    @Test
+    fun `the microphone's level goes from a quiet cabin to full scale`() {
+        assertThat(Microphone.level(0)).isEqualTo(0f)
+        assertThat(Microphone.level(Microphone.SILENT)).isEqualTo(0f)
+        assertThat(Microphone.level(3_000)).isWithin(0.05f).of(0.6f)
+        assertThat(Microphone.level(32_768)).isEqualTo(1f)
+    }
+
+    @Test
     fun `the wake listener hands the microphone to whoever else records`() {
         var clients = emptyList<MicManners.Client>()
         var mode = android.media.AudioManager.MODE_NORMAL

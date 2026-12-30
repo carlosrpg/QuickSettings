@@ -412,6 +412,7 @@
     <string name="agent_cancel_words" translatable="false">cancel|stop</string>
     <string name="agent_not_ready_offline">Assistant offline: no internet</string>
     <string name="agent_not_ready_mic">Assistant not listening: no microphone yet</string>
+    <string name="agent_mic_ours">The assistant hears the microphone</string>
     <string name="agent_listening">Listening…</string>
     <string name="agent_thinking">Thinking…</string>
     <string name="agent_speaking">Answer</string>
@@ -445,6 +446,8 @@
     <string name="agent_error_unexpected">Something unexpected went wrong (%1$s). Try again.</string>
     <string name="agent_error_mic">The microphone gave no sound, so I could not hear you. Another app may be using it.</string>
     <string name="agent_heard_nothing">I didn\'t hear a request.</string>
+    <string name="agent_say_again">I didn\'t catch that, please say it again.</string>
+    <string name="agent_mic_dead">No sound from the microphone</string>
     <string name="agent_done">Done.</string>
     <string name="agent_too_long">That took too many steps, so I stopped.</string>
 

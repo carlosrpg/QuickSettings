@@ -400,6 +400,7 @@
     <string name="agent_cancel_words" translatable="false">cancelar|cancela|para</string>
     <string name="agent_not_ready_offline">Assistente sem internet</string>
     <string name="agent_not_ready_mic">Assistente sem microfone ainda</string>
+    <string name="agent_mic_ours">O assistente está com o microfone</string>
     <string name="agent_listening">Ouvindo…</string>
     <string name="agent_thinking">Pensando…</string>
     <string name="agent_speaking">Resposta</string>
@@ -432,6 +433,8 @@
     <string name="agent_error_unexpected">Aconteceu um erro inesperado (%1$s). Tente de novo.</string>
     <string name="agent_error_mic">O microfone não entregou som, então não consegui ouvir você. Outro aplicativo pode estar usando.</string>
     <string name="agent_heard_nothing">Não ouvi nenhum pedido.</string>
+    <string name="agent_say_again">Não ouvi bem, pode dizer de novo?</string>
+    <string name="agent_mic_dead">Microfone sem som</string>
     <string name="agent_done">Pronto.</string>
     <string name="agent_too_long">Isso levou passos demais, então parei.</string>
 

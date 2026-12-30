@@ -410,6 +410,7 @@
     <string name="agent_cancel_words" translatable="false">annuler|annule|stop</string>
     <string name="agent_not_ready_offline">Assistant hors ligne : pas d’internet</string>
     <string name="agent_not_ready_mic">Assistant sans micro pour l’instant</string>
+    <string name="agent_mic_ours">L’assistant a le micro</string>
     <string name="agent_listening">Écoute…</string>
     <string name="agent_thinking">Réflexion…</string>
     <string name="agent_speaking">Réponse</string>
@@ -442,6 +443,8 @@
     <string name="agent_error_unexpected">Une erreur inattendue s’est produite (%1$s). Réessayez.</string>
     <string name="agent_error_mic">Le microphone n’a donné aucun son, je n’ai donc pas pu vous entendre. Une autre application l’utilise peut-être.</string>
     <string name="agent_heard_nothing">Je n’ai entendu aucune demande.</string>
+    <string name="agent_say_again">Je n’ai pas bien entendu, pouvez-vous répéter ?</string>
+    <string name="agent_mic_dead">Aucun son du microphone</string>
     <string name="agent_done">C’est fait.</string>
     <string name="agent_too_long">Cela demandait trop d’étapes, j’ai donc arrêté.</string>
 

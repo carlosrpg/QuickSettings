@@ -55,8 +55,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlosrpg.cherry.quicksettings.R
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import com.carlosrpg.cherry.quicksettings.agent.Assistant
+import com.carlosrpg.cherry.quicksettings.agent.MicState
+import com.carlosrpg.cherry.quicksettings.agent.Microphone
 import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
-import com.carlosrpg.cherry.quicksettings.agent.NotReady
+import com.carlosrpg.cherry.quicksettings.agent.BarMark
 import com.carlosrpg.cherry.quicksettings.agent.AgentState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -81,7 +87,7 @@ import com.carlosrpg.cherry.quicksettings.settings.DEFAULT_TOP_BAR_TEXT_SCALE
  * and the icons beside it.
  */
 @Composable
-fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState(), textScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE, notReady: NotReady? = null) {
+fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, endInset: Dp, glass: Boolean = false, update: Boolean = false, agent: AgentState = AgentState(), textScale: Float = DEFAULT_TOP_BAR_TEXT_SCALE, mark: BarMark? = null) {
     // On glass the car's icons are hidden with its bar, so the strip keeps its width but is centred on the screen.
     val frame = Modifier.fillMaxSize().run { if (glass) padding(horizontal = (startInset + endInset) / 2) else padding(start = startInset, end = endInset) }
     val density = LocalDensity.current
@@ -91,10 +97,11 @@ fun TopBar(car: CarState, media: MediaState, nav: NavState?, startInset: Dp, end
             // While the assistant listens, thinks or answers, it has the song's place.
             val playing: @Composable (Modifier) -> Unit = { m -> if (agent.phase == AgentPhase.IDLE) NowPlaying(media, m, fill) else AgentStatus(agent, m, fill) }
             when {
-                nav != null -> NavBar(car, playing, nav, maxWidth, fill, update, notReady)
-                agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update, fill, notReady)
+                nav != null -> NavBar(car, playing, nav, maxWidth, fill, update, mark)
+                agent.phase == AgentPhase.IDLE -> FullBar(car, playing, update, fill, mark)
                 else -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (update) UpdateMark()
+                    mark?.let { AssistantMark(it) }
                     playing(Modifier.weight(1f))
                     SmallStats(car, fill)
                 }
@@ -123,12 +130,12 @@ private fun BarBatteryMode(car: CarState, size: Dp) = Box(Modifier.width(size * 
 private fun besideText(size: Int): Dp = with(LocalDensity.current) { size.sp.toDp() }
 
 @Composable
-private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: NavState, width: Dp, height: Dp, update: Boolean, notReady: NotReady?) {
+private fun NavBar(car: CarState, playing: @Composable (Modifier) -> Unit, nav: NavState, width: Dp, height: Dp, update: Boolean, mark: BarMark?) {
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // The next turn takes only the room its fields need (up to half), media gets the rest. With lanes it may take
         // all but the stats on the right (about 190 dp; Row measures it before them), so media shrinks first.
         if (update) UpdateMark()
-        notReady?.let { NotReadyMark(it) }
+        mark?.let { AssistantMark(it) }
         playing(Modifier.weight(1f))
         NextTurn(nav, Modifier.widthIn(max = if (nav.lanes != null) width - 190.dp else width / 2), height)
         SmallStats(car, height)
@@ -248,7 +255,7 @@ private data class LaneFit(val arrow: Boolean, val street: Boolean, val eta: Boo
 private val LaneTile = Color(0xE01A2230)
 
 @Composable
-private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean, height: Dp, notReady: NotReady?) {
+private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, update: Boolean, height: Dp, mark: BarMark?) {
     // The strip is narrow (about 550 dp). The stats are kept tight (small icons, 8 dp gaps) so the
     // song keeps some text beside them; looser spacing left it none.
     Row(
@@ -257,7 +264,7 @@ private fun FullBar(car: CarState, playing: @Composable (Modifier) -> Unit, upda
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (update) UpdateMark()
-        notReady?.let { NotReadyMark(it) }
+        mark?.let { AssistantMark(it) }
         playing(Modifier.weight(1f))
         Stat(Icons.BatteryBolt, Qs.Energy, car.batterySoc?.let { "$it%" }, car.electricRangeKm?.let { "$it km" })
         Stat(Icons.Fuel, Qs.Fuel, car.fuelPercent?.let { "$it%" }, car.fuelRangeKm?.let { "$it km" })
@@ -289,14 +296,20 @@ private fun Climate(car: CarState) {
 }
 
 /**
- * A small crossed-out mark left of the song while the wake phrase is on but would go unanswered: no internet, or its
- * listener has no microphone (starting up, or waiting for another app's recording). Nothing shows while all is well.
+ * A small mark left of the song that tells who has the microphone: blue while the assistant hears it, crossed out while
+ * it wants it and does not get it (another app records, or it is starting up). With the wake phrase on, no internet shows
+ * here too. Nothing while the assistant does not use the microphone.
  */
 @Composable
-private fun NotReadyMark(why: NotReady) {
-    val description = stringResource(if (why == NotReady.OFFLINE) R.string.agent_not_ready_offline else R.string.agent_not_ready_mic)
+private fun AssistantMark(mark: BarMark) {
+    val (icon, color, name) = when (mark) {
+        BarMark.MIC_OURS -> Triple(Icons.Mic, Qs.Route, R.string.agent_mic_ours)
+        BarMark.MIC_TAKEN -> Triple(Icons.MicOff, Qs.EnergyLow, R.string.agent_not_ready_mic)
+        BarMark.OFFLINE -> Triple(Icons.WifiOff, Qs.EnergyLow, R.string.agent_not_ready_offline)
+    }
+    val description = stringResource(name)
     Box(Modifier.size(22.dp).semantics { contentDescription = description }, Alignment.Center) {
-        QsIcon(if (why == NotReady.OFFLINE) Icons.WifiOff else Icons.MicOff, Qs.EnergyLow, 20.dp, strokeWidth = 2.4f)
+        QsIcon(icon, color, 20.dp, strokeWidth = 2.4f)
     }
 }
 
@@ -339,11 +352,15 @@ internal val CloseRed = Color(0xFFE5484D)
 
 /**
  * The conversation panel ([com.carlosrpg.cherry.quicksettings.agent.AgentConfig.overlay]): a square button that ends
- * the conversation, with the assistant's microphone as a badge on its corner. The top bar, always up meanwhile, says the rest.
+ * the conversation, with the assistant's microphone as a badge on its corner, which shows what it really hears
+ * ([micLevel]). The top bar, always up meanwhile, says the rest.
  */
 @Composable
 fun AgentPanel(onClose: () -> Unit) {
     val close = stringResource(R.string.agent_overlay_close)
+    val mic by Microphone.state.collectAsState()
+    val agent by Assistant.state.collectAsState()
+    val dead = mic?.dead == true
     Box {
         Box(
             Modifier.padding(end = 8.dp, bottom = 8.dp).size(84.dp).clip(RoundedCornerShape(18.dp)).background(CloseRed)
@@ -352,21 +369,30 @@ fun AgentPanel(onClose: () -> Unit) {
         ) {
             QsIcon(Icons.Close, Color.White, 45.dp, strokeWidth = 2.6f)
         }
-        Box(Modifier.align(Alignment.BottomEnd).size(36.dp).clip(CircleShape).background(Color.Black).padding(3.dp).clip(CircleShape).background(Qs.Route), Alignment.Center) {
-            QsIcon(Icons.Mic, Color.White, 19.dp, strokeWidth = 2.4f)
+        Box(Modifier.align(Alignment.BottomEnd).size(36.dp).clip(CircleShape).background(Color.Black).padding(3.dp).clip(CircleShape).background(if (dead) CloseRed else Qs.Route).micLevel(mic.takeIf { agent.phase == AgentPhase.LISTENING }), Alignment.Center) {
+            QsIcon(if (dead) Icons.MicOff else Icons.Mic, Color.White, 19.dp, strokeWidth = 2.4f)
         }
     }
+}
+
+/** Fills from the bottom with the sound the microphone hears, so a glance tells that it does. Nothing while it gives none. */
+private fun Modifier.micLevel(mic: MicState?): Modifier = drawBehind {
+    val height = size.height * (mic?.takeIf { !it.dead }?.level ?: return@drawBehind)
+    drawRect(Qs.Energy, Offset(0f, size.height - height), Size(size.width, height))
 }
 
 /**
  * The assistant in the song's place. Each phase has its own colour and icon, so a glance tells them apart: blue
  * and breathing with a microphone while it hears the driver, amber and breathing while it waits for the model,
- * violet and steady with a play mark while it carries out an action (named beside it), green while it answers.
+ * violet and steady with a play mark while it carries out an action (named beside it), green while it answers. While it
+ * listens the tile fills with what the microphone hears, and is red with the microphone struck out when that is nothing.
  * The phase is a small coloured caption; the action or the answer under it gets two lines.
  */
 @Composable
 private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp) {
-    val (color, icon, name) = when (agent.phase) {
+    val mic by Microphone.state.collectAsState()
+    val dead = agent.phase == AgentPhase.LISTENING && mic?.dead == true
+    val (color, icon, name) = if (dead) Triple(CloseRed, Icons.MicOff, R.string.agent_mic_dead) else when (agent.phase) {
         AgentPhase.LISTENING -> Triple(Qs.Route, Icons.Mic, R.string.agent_listening)
         AgentPhase.THINKING -> Triple(Qs.Warm, Icons.Voice, R.string.agent_thinking)
         AgentPhase.ACTING -> Triple(Qs.Mid, Icons.Play, R.string.agent_acting)
@@ -375,9 +401,9 @@ private fun AgentStatus(agent: AgentState, modifier: Modifier, tile: Dp) {
     val pulse by rememberInfiniteTransition(label = "agent").animateFloat(
         0.45f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "agent",
     )
-    val breathing = agent.phase == AgentPhase.LISTENING || agent.phase == AgentPhase.THINKING
+    val breathing = !dead && (agent.phase == AgentPhase.LISTENING || agent.phase == AgentPhase.THINKING)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (breathing) pulse else 1f)), Alignment.Center) {
+        Box(Modifier.size(tile).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (breathing) pulse else 1f)).micLevel(mic.takeIf { agent.phase == AgentPhase.LISTENING }), Alignment.Center) {
             QsIcon(icon, Color.White, tile * (28f / 48f), strokeWidth = 2.4f, filled = agent.phase == AgentPhase.ACTING)
         }
         Spacer(Modifier.width(10.dp))

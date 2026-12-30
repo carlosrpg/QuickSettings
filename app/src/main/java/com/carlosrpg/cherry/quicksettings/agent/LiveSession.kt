@@ -1,11 +1,8 @@
 package com.carlosrpg.cherry.quicksettings.agent
 
-import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioRecord
 import android.media.AudioTrack
-import android.media.MediaRecorder
 import android.os.SystemClock
 import android.util.Log
 import java.io.IOException
@@ -44,6 +41,7 @@ class LiveException(message: String, val setup: Boolean) : IOException(message)
  * has played. Over WebRTC ([runDuplex]), which cancels the echo itself, it stays open and the driver can speak over the
  * answer. Either way the conversation ends when the model says it is over ([END]), after [keepListeningMs] of the driver
  * saying nothing, or once the model has left what it hears unanswered for a while (the cabin talking, not the driver).
+ * Before it ends for want of an answer, the model is told why none came and asks once more.
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LiveSession(
@@ -62,6 +60,8 @@ class LiveSession(
     private val speaker: String,
     private val language: String,
     private val chime: Boolean = true,
+    /** Writes down on the car itself what the microphone hears, telling the words so far ([WakeWord.write]); null when it cannot. */
+    private val writeDown: (suspend (ReceiveChannel<ShortArray>, (String) -> Unit) -> Unit)? = null,
 ) {
     /** After [run]: words were heard, the model said or did something, and the loudest sample the microphone gave (0 to 32767). */
     var heardWords = false
@@ -70,6 +70,23 @@ class LiveSession(
         private set
     @Volatile var micPeak = 0
         private set
+    /** A function of the car's was called: held again from the start, the conversation could do it twice. */
+    var acted = false
+        private set
+    /** Turns of the model's that ended. */
+    var turns = 0
+        private set
+    /** It ended waiting for the driver with a microphone that gave no sound. */
+    var deaf = false
+        private set
+    /** Since the car last fell quiet: for how long the microphone gave nothing. */
+    @Volatile private var lostMs = 0L
+    /** What the car's own recognizer made of the driver's words since the car last spoke: shown at once, and never carried out. */
+    @Volatile private var localWords = ""
+    /** When (elapsed realtime) something as loud as speech was last heard. */
+    @Volatile private var loudAt = 0L
+    /** When [localWords] last grew: somebody is speaking for certain. */
+    @Volatile private var wordsAt = 0L
 
     /** What the conversation is held over: a WebSocket, or WebRTC ([Duplex]). */
     internal interface Line {
@@ -108,7 +125,22 @@ class LiveSession(
         // The microphone opens at once and what it hears waits in [heard] while the session connects: the driver can
         // go on speaking straight after the wake phrase, with nothing lost.
         val heard = Channel<ShortArray>(Channel.UNLIMITED)
-        val mic = launch(Dispatchers.IO) { record(speaker, heard) }
+        val written = Channel<ShortArray>(Channel.UNLIMITED)
+        val mic = launch(Dispatchers.IO) { record(speaker, heard, written) }
+        writeDown?.let { write ->
+            firstAudio?.let(written::trySend)
+            launch(Dispatchers.IO) {
+                try {
+                    write(written) { localWords = it; if (it.isNotEmpty()) wordsAt = SystemClock.elapsedRealtime() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "not written down on the car", e)
+                } catch (e: LinkageError) {
+                    Log.w(TAG, "not written down on the car: $e")
+                }
+            }
+        }
         var socket: WebSocket? = null
         try {
             socket = withContext(Dispatchers.IO) { Gemini.withLanguage(model, language, ::open) }
@@ -130,7 +162,14 @@ class LiveSession(
     suspend fun runDuplex(context: android.content.Context, firstText: String?) = coroutineScope {
         val started = SystemClock.elapsedRealtime()
         val events = Channel<Event>(Channel.UNLIMITED)
-        val duplex = Duplex(context, usage, { events.trySend(it) }, { if (it > micPeak) micPeak = it })
+        val watch = MicWatch()
+        // WebRTC opens the microphone itself, so it can only be watched here.
+        val duplex = Duplex(context, usage, { events.trySend(it) }) {
+            if (it > micPeak) micPeak = it
+            watch.feed(it, silenced = false)
+            lostMs = watch.lostMs
+            Microphone.show(it, watch.dead)
+        }
         try {
             onState(AgentState(AgentPhase.THINKING))
             duplex.connect(key, Interactions.body(system, speaker, language, pauseMs, declarations()))
@@ -143,6 +182,7 @@ class LiveSession(
         } finally {
             coroutineContext.cancelChildren()
             duplex.close()
+            Microphone.show(null)
         }
     }
 
@@ -184,21 +224,56 @@ class LiveSession(
         // The model owes an answer for certain (a typed request, a touched choice, a function's result), not only because something was heard.
         var owed = waitingForModel
         var ending = false
+        var hearing = false // the driver is being heard: words came, and nothing of the model's since
+        /** The driver's words as far as they are known: Google's are better, the car's own are there sooner. */
+        fun driverWords() = words.toString().trim().let { if (it.length >= localWords.length) it else localWords }.takeLast(MAX_SHOWN)
         var overAnswer = false // what the driver said last was begun while the car was speaking
         var lastActivity = SystemClock.elapsedRealtime()
         var lastModel = lastActivity
+        // One more try for each time the driver is waited for, and a few in all: the cabin talking must not keep it asking.
+        var askedAgain = false
+        var triesLeft = MAX_ASKED_AGAIN
+        /** Has the model ask again, knowing [why] there was no answer. False when it did already. */
+        suspend fun askAgain(why: String): Boolean {
+            if (askedAgain || triesLeft == 0) return false
+            askedAgain = true
+            triesLeft--
+            Log.i(TAG, "no answer, asking again: $why")
+            said = StringBuilder()
+            shown = StringBuilder()
+            captions.clear()
+            words = StringBuilder()
+            hearing = false
+            onState(AgentState(AgentPhase.THINKING))
+            // Not an utterance of the driver's for the confirm gate: it is no yes.
+            line.send("$NOTE $why $ASK_AGAIN")
+            modelBusy = true
+            owed = true
+            lastModel = SystemClock.elapsedRealtime()
+            lastActivity = lastModel
+            return true
+        }
         while (true) {
             // Quiet: the answer has played and the driver says nothing. With choices on screen, a while longer to touch one.
             val playing = line.busy()
             caption()
             val limit = if (panelShown()) PANEL_WAIT_MS else keepListeningMs
             val now = SystemClock.elapsedRealtime()
-            val idleFor = now - lastActivity
-            if (over(ending, modelBusy, playing, idleFor, now - lastModel, limit)) {
+            // Google writes a sentence down only once it is over: a long one must not count as silence meanwhile.
+            val spokenAt = if (modelBusy) 0 else spokenAt(lastActivity, loudAt, wordsAt)
+            val idleFor = now - maxOf(lastActivity, spokenAt)
+            if (over(ending, modelBusy, playing, idleFor, now - maxOf(lastModel, spokenAt), limit)) {
+                val lost = lostMs >= MicWatch.LOST_MS || micPeak < Microphone.SILENT
+                // An answer that asked nothing needs no reply: the model only forgot to end the conversation.
+                val waiting = !answered || '?' in said || lost || localWords.isNotBlank()
+                if (!ending && !modelBusy && waiting && askAgain(if (localWords.isNotBlank()) "$ONLY_HERE \"$localWords\"." else if (lost) NO_SOUND else NO_WORDS)) continue
+                deaf = !ending && lost
                 Log.i(TAG, if (ending) "the model ended the conversation" else "nothing more said: conversation over")
                 return
             }
-            if (modelBusy && idleFor >= MODEL_SILENT_MS) {
+            // It asked, words came, and it does nothing with them.
+            if (modelBusy && !owed && turns > 0 && now - lastActivity >= UNANSWERED_MS && askAgain(NOT_TAKEN)) continue
+            if (modelBusy && now - lastActivity >= MODEL_SILENT_MS) {
                 // Only sounds it did not answer (as told to, when they are not for it): no failure to tell the driver of.
                 if (!owed) return
                 throw LiveException("the model stopped answering", setup = false)
@@ -219,9 +294,12 @@ class LiveSession(
             if (playing) lastActivity = SystemClock.elapsedRealtime()
             if (playing || event is Event.Said || event is Event.Calls) lastModel = SystemClock.elapsedRealtime()
             when (event) {
-                null -> if (!modelBusy && !playing && !line.busy()) onState(AgentState(AgentPhase.LISTENING, said.toString().ifBlank { null }))
+                null -> if ((!modelBusy || hearing) && !playing && !line.busy()) onState(AgentState(AgentPhase.LISTENING, driverWords().ifEmpty { said.toString().ifBlank { null } }))
                 is Event.Heard -> {
-                    if (event.text.isNotBlank()) heardWords = true
+                    if (event.text.isNotBlank()) {
+                        heardWords = true
+                        askedAgain = false
+                    }
                     // Over WebRTC a sentence begins with no words yet: after an answer, even one cut off, it is a new turn. One turn is one yes.
                     if (userTurn || (event.text.isEmpty() && said.isNotEmpty())) {
                         overAnswer = event.overAnswer
@@ -236,16 +314,19 @@ class LiveSession(
                     modelBusy = true
                     words.append(event.text)
                     // The driver's own words on the bar, as they are heard.
-                    onState(AgentState(AgentPhase.LISTENING, words.toString().trim().takeLast(MAX_SHOWN).ifEmpty { null }))
+                    hearing = true
+                    onState(AgentState(AgentPhase.LISTENING, driverWords().ifEmpty { null }))
                 }
                 is Event.Said -> {
                     answered = true
+                    hearing = false
                     modelBusy = true
                     said.append(event.text)
                     captions += line.playedAt() to event.text
                 }
                 is Event.Calls -> {
                     answered = true
+                    hearing = false
                     modelBusy = true
                     owed = true
                     val results = mutableListOf<Pair<ToolCall, JSONObject>>()
@@ -257,6 +338,7 @@ class LiveSession(
                             continue
                         }
                         onState(AgentState(AgentPhase.ACTING, describe(call)))
+                        acted = true
                         val result = tools.run(call)
                         if (overAnswer && result.optString("blocked") == "NEEDS_CONFIRM") result.put("note", "The driver spoke while you were still asking, which does not count as a yes. Ask the whole question once more, then wait for the answer.")
                         Log.i(TAG, "${call.name} ${call.args} -> ${result.toString().take(LOG_RESULT_CHARS)}")
@@ -279,6 +361,10 @@ class LiveSession(
                     modelBusy = false
                     owed = false
                     userTurn = true
+                    hearing = false
+                    // Said and done: what is shown next is the next thing the driver says.
+                    words = StringBuilder()
+                    turns++
                     if (ending) {
                         hearOut()
                         Log.i(TAG, "the model ended the conversation")
@@ -287,8 +373,8 @@ class LiveSession(
                 }
                 is Event.Closed -> {
                     if (modelBusy || event.why != null) Log.w(TAG, "session closed: ${event.why}")
-                    // A session the server ends after answering (a time limit) is no failure for the driver.
-                    if (modelBusy) throw LiveException("session closed: ${event.why ?: "no reason given"}", setup = false)
+                    // Closed while the driver was still waited for: they would be talking to nobody.
+                    if (modelBusy || !ending) throw LiveException("session closed: ${event.why ?: "no reason given"}", setup = false)
                     hearOut()
                     return
                 }
@@ -382,47 +468,49 @@ class LiveSession(
     }
 
     /**
-     * The microphone, 100 ms at a time, into [heard]. What it hears while the car speaks (the chime, an answer) is
-     * left out, so the model never hears itself. The plain microphone source, as the car's other assistants open
-     * it: the speech recognition source gave this head unit's apps no sound.
+     * The microphone, 100 ms at a time, into [heard] and, to be written down here, [written]. What it hears while the car speaks (the chime, an answer) is
+     * left out, so the model never hears itself.
      */
-    @SuppressLint("MissingPermission") // the caller checks the microphone grant
-    private suspend fun record(speaker: Speaker, heard: Channel<ShortArray>) {
-        val minimum = AudioRecord.getMinBufferSize(RATE_IN, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val record = AudioRecord(MediaRecorder.AudioSource.MIC, RATE_IN, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
+    private suspend fun record(speaker: Speaker, heard: Channel<ShortArray>, written: Channel<ShortArray>) {
         try {
-            if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
-            record.startRecording()
-            Log.i(TAG, "microphone open")
-            val buffer = ShortArray(CHUNK)
-            var peak = 0
-            var chunks = 0
-            var muted = false
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val n = record.read(buffer, 0, buffer.size)
-                if (n < 0) throw IOException("the microphone stopped (error $n)")
-                if (n == 0) continue
-                for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
-                if (peak > micPeak) micPeak = peak
-                if (++chunks % LEVEL_EVERY == 0) {
-                    // Silence here (a few dozen at most) means the system is withholding the microphone from this app.
-                    Log.d(TAG, "microphone, loudest sample $peak of 32767")
-                    peak = 0
+            Microphone().use { mic ->
+                val buffer = ShortArray(CHUNK)
+                val loudness = WakeWord.Loudness()
+                var peak = 0
+                var chunks = 0
+                var muted = false
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val quiet = speaker.busy() || tools.playing
+                    // Nothing the driver says is missed while the car talks.
+                    if (quiet) mic.forgive()
+                    val n = mic.read(buffer)
+                    lostMs = mic.lostMs
+                    if (n == 0) continue
+                    peak = maxOf(peak, mic.peak)
+                    if (peak > micPeak) micPeak = peak
+                    if (++chunks % LEVEL_EVERY == 0) {
+                        Log.d(TAG, "microphone, loudest sample $peak of 32767")
+                        peak = 0
+                    }
+                    val chunk = buffer.copyOf(n)
+                    if (loudness.isSpeech(chunk) && !quiet) loudAt = SystemClock.elapsedRealtime()
+                    // An empty chunk marks the pause, so the model's end of speech detection does not wait for more.
+                    val out = if (!quiet) chunk else if (!muted) ShortArray(0) else null
+                    muted = quiet
+                    if (out == null) continue
+                    heard.send(out)
+                    if (writeDown != null) written.send(out)
                 }
-                val quiet = speaker.busy() || tools.playing
-                // An empty chunk marks the pause, so the model's end of speech detection does not wait for more.
-                if (quiet && !muted) heard.send(ShortArray(0))
-                muted = quiet
-                if (!quiet) heard.send(buffer.copyOf(n))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            lostMs = Long.MAX_VALUE
             if (currentCoroutineContext().isActive) Log.w(TAG, "microphone ended", e)
         } finally {
-            record.release()
             heard.close()
+            written.close()
         }
     }
 
@@ -510,6 +598,13 @@ class LiveSession(
         private const val MAX_UNANSWERED_MS = 30_000L
 
         /**
+         * When the driver was last speaking, with nothing from Google [since]: sound as loud as speech ([loudAt]) counts
+         * for a while, as it may be music, and words made out on the car ([wordsAt]) for longer.
+         */
+        internal fun spokenAt(since: Long, loudAt: Long, wordsAt: Long): Long =
+            maxOf(minOf(loudAt, since + LOUD_MS), minOf(wordsAt, since + LONG_SENTENCE_MS))
+
+        /**
          * Whether the conversation is over, the answer having played: the model ended it, the driver has said nothing
          * for [limitMs], or the model has left everything heard for [unansweredMs] unanswered (people talking to each
          * other keep the microphone hearing things, which must not keep it open for ever).
@@ -547,6 +642,17 @@ class LiveSession(
         private const val PANEL_WAIT_MS = 30_000L
         /** A model that has said and done nothing for this long while it owes an answer has hung. */
         private const val MODEL_SILENT_MS = 20_000L
+        private const val LOUD_MS = 20_000L
+        private const val LONG_SENTENCE_MS = 90_000L
+        /** Words were heard and the model has said and done nothing about them for this long: it is asked what became of them. */
+        private const val UNANSWERED_MS = 8_000L
+        private const val MAX_ASKED_AGAIN = 3
+        private const val NOTE = "(A note from the car, not the driver speaking.)"
+        private const val NO_SOUND = "The microphone gave no sound since you last spoke, so whatever the driver said was lost; it has been opened again."
+        private const val NO_WORDS = "The microphone works, but nothing was understood since you last spoke."
+        private const val ONLY_HERE = "You were given no words since you last spoke, but the car's own small recognizer, which is often wrong, made this of what it heard: act on it only when it is clearly the driver's answer, and never take it as a yes:"
+        private const val NOT_TAKEN = "You did nothing about what you heard last. If it was the driver's answer, act on it now."
+        private const val ASK_AGAIN = "If you are still waiting for the driver (an answer, a message, a confirmation, or their first request), say in a few words that you did not hear them and ask the same thing again, then wait. This note is never an answer, a yes or a no. If you were waiting for nothing, call $END without a word."
         /** The text kept for the bar: far more than its two lines, which roll to the end of it. */
         private const val MAX_SHOWN = 1_200
         private const val LOG_RESULT_CHARS = 400

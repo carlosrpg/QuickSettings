@@ -652,9 +652,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val nav by NavStore.state.collectAsState()
                         val pending by AppUpdater.pending.collectAsState()
                         val agent by Assistant.state.collectAsState()
-                        val notReady by Assistant.notReady.collectAsState()
+                        val mark by Assistant.mark.collectAsState()
                         // Over a full-screen app only for the assistant, on glass so it reads over the video.
-                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent, config.topBarTextScale, notReady)
+                        if (!topBarHidden) TopBar(car, media, nav, config.topBarStartDp.dp, config.topBarEndDp.dp, glassBar || fullScreenApp, pending.any, agent, config.topBarTextScale, mark)
                         SideEffect {
                             drawnCar = car
                             drawnMedia = media
@@ -881,7 +881,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 return@card
             }
             val message = readAll(asked)
-            if (message.chat == null || !assistant.confirm(getString(R.string.announce_reply), yes, no)) {
+            if (message.chat == null || !assistant.confirm(getString(R.string.announce_reply), yes, no, insist = true)) {
                 cardStep = CardStep.Shown
                 return@card
             }
@@ -895,7 +895,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             val words = assistant.dictate() ?: return@card run { cardStep = CardStep.Shown }
             // Read back and sent only on a yes; otherwise it waits on the card for a tap on Send.
             cardStep = CardStep.Draft(words)
-            if (!assistant.confirm(getString(R.string.announce_send, words), yes, no)) return@card
+            if (!assistant.confirm(getString(R.string.announce_send, words), yes, no, insist = true)) return@card
             cardStep = CardStep.Sending
             cardStep = if (sendWhatsApp(message.chat, words)) CardStep.Sent else CardStep.Failed
         }
