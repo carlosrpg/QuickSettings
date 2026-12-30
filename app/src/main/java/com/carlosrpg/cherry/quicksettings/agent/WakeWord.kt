@@ -1,10 +1,6 @@
 package com.carlosrpg.cherry.quicksettings.agent
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.util.Log
 import com.carlosrpg.cherry.quicksettings.R
 import java.io.File
@@ -14,6 +10,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -161,7 +158,7 @@ object WakeWord {
         }
     }
 
-    private fun model(modelDir: File): Model = loaded?.takeIf { it.first == modelDir.path }?.second ?: run {
+    @Synchronized private fun model(modelDir: File): Model = loaded?.takeIf { it.first == modelDir.path }?.second ?: run {
         LibVosk.setLogLevel(LogLevel.WARNINGS)
         loaded?.second?.close()
         Model(modelDir.path).also { loaded = modelDir.path to it }
@@ -174,14 +171,14 @@ object WakeWord {
      * the whole sentence is over, so what is returned reaches back to where that sentence began, phrase included. The request ends at a pause of [pauseMs]. Holds the microphone
      * until then; cancel to let go of it. Without [wake], [onWake] is called once the microphone is open. Throws when the microphone or the recognizer cannot be used.
      *
+     * [onWords] is told the request's words so far, as the car's own recognizer makes them out.
+     *
      * The sound comes from the car's own recorder where it gives any ([CarMic]), so the microphone is not opened at
      * all. Otherwise the microphone is opened here. A single request just takes it, for its few seconds. Waiting for
      * the wake phrase takes it with [MicManners]: it is handed over whenever another app records or a call starts,
      * and the wait starts over (car recorder first) once they are done.
      */
-    @SuppressLint("MissingPermission") // the caller checks the microphone grant
-    suspend fun hear(context: Context, modelDir: File?, phrases: List<String>?, pauseMs: Int, atWake: Boolean = false, onWake: () -> Unit = {}): Heard? = withContext(Dispatchers.IO) {
-        val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    suspend fun hear(context: Context, modelDir: File?, phrases: List<String>?, pauseMs: Int, atWake: Boolean = false, onWords: (String) -> Unit = {}, onWake: () -> Unit = {}): Heard? = withContext(Dispatchers.IO) {
         val model = modelDir?.let(::model)
         val manners = if (phrases == null) null else manners ?: MicManners(context.getSystemService(android.media.AudioManager::class.java)).also { manners = it }
         fun using(mic: MicUse) {
@@ -213,22 +210,22 @@ object WakeWord {
                 }
             }
             val detector = phrases?.let { Detector(model!!, it) }
-            // The plain microphone source, as the car's other assistants open it: speech recognition gave no sound here.
-            val record = if (car != null) null else AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, CHUNK * 2) * 2)
+            var record: Microphone? = null
             var woke = false
             try {
-                if (record != null) {
-                    if (record.state != AudioRecord.STATE_INITIALIZED) throw IOException("the microphone could not be opened")
-                    record.startRecording()
-                }
+                if (car == null) record = Microphone(guest = phrases != null)
                 using(if (car != null) MicUse.CAR else MicUse.OWN)
                 var peak = 0
                 var chunks = 0
-                return@withContext listen(model, detector, pauseMs, atWake, { woke = true; onWake() }) { buffer ->
+                return@withContext listen(model, detector, pauseMs, atWake, onWords, { woke = true; record?.claim(); onWake() }) { buffer ->
                     ensureActive()
                     // Until the phrase is heard the microphone is only borrowed; the request itself, a few seconds, is finished.
-                    if (!woke && record != null && manners != null && chunks % MANNERS_EVERY == 0) manners.whyYield(record.audioSessionId)?.let { throw HandOver(it) }
-                    val n = car?.read(buffer) ?: record!!.read(buffer, 0, buffer.size)
+                    if (!woke && record != null && manners != null && chunks % MANNERS_EVERY == 0) {
+                        manners.whyYield(record.session)?.let { throw HandOver(it) }
+                        // Open, but the system gives the sound to another app: the bar must not say the phrase is listened for.
+                        using(if (record.silenced) MicUse.HANDED_OVER else MicUse.OWN)
+                    }
+                    val n = car?.read(buffer) ?: record!!.read(buffer)
                     if (n < 0) throw IOException("the microphone stopped (error $n)")
                     // Every few seconds, how loud the microphone was: silence here means the system is withholding it.
                     for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
@@ -247,7 +244,7 @@ object WakeWord {
                 Log.i(TAG, "${e.message}: the wait goes on")
             } finally {
                 car?.close()
-                record?.release()
+                record?.close()
                 detector?.close()
                 // Not listening for the phrase any more (heard, handed over, stopped): the top bar's ready mark goes.
                 if (manners != null) _status.value = _status.value.copy(mic = null)
@@ -268,7 +265,7 @@ object WakeWord {
         val model = model(modelDir)
         val detector = phrases?.let { Detector(model, it) }
         try {
-            listen(model, detector, pauseMs, false, {}) { buffer ->
+            listen(model, detector, pauseMs, false, {}, {}) { buffer ->
                 // Past the file's end: a minute of quiet, then nothing more to wait for.
                 if (at > samples.size + RATE * 60) throw IOException("the phrase is not in the recording")
                 for (i in buffer.indices) buffer[i] = samples.getOrElse(at + i) { 0 }
@@ -284,7 +281,7 @@ object WakeWord {
      * The loop behind [hear]: [read] fills a chunk and says how many samples it gave. From the moment the request
      * starts, [model] (when there is one) writes it down as it is spoken, so its words are ready when the pause ends.
      */
-    private fun listen(model: Model?, detector: Detector?, pauseMs: Int, atWake: Boolean, onWake: () -> Unit, read: (ShortArray) -> Int): Heard? {
+    private fun listen(model: Model?, detector: Detector?, pauseMs: Int, atWake: Boolean, onWords: (String) -> Unit, onWake: () -> Unit, read: (ShortArray) -> Int): Heard? {
         val ear = Ear(pauseMs / CHUNK_MS)
         var writer: Transcriber? = null
         try {
@@ -318,7 +315,7 @@ object WakeWord {
                     }
                     continue
                 }
-                writer?.feed(chunk)
+                writer?.run { feed(chunk); soFar()?.let(onWords) }
                 if (done == null) continue
                 val words = writer?.words()
                 // The chime, a bump in the road: no request yet, so the pause behind it does not end the listening.
@@ -340,6 +337,13 @@ object WakeWord {
         private val recognizer = Recognizer(model, RATE.toFloat()).apply { setWords(true) }
         private val gain = Gain()
         private val heard = mutableListOf<Pair<String, Double>>()
+        private var told = ""
+
+        /** The words so far, the sentence being spoken included; null when there is nothing new. */
+        fun soFar(): String? {
+            val now = (heard.map { it.first } + JSONObject(recognizer.partialResult).optString("partial")).joinToString(" ").trim()
+            return now.takeIf { it != told }?.also { told = it }
+        }
 
         fun feed(samples: ShortArray) {
             if (samples.isEmpty()) return
@@ -359,6 +363,25 @@ object WakeWord {
         }
 
         override fun close() = recognizer.close()
+    }
+
+    /**
+     * Writes [chunks] down as they come, to show the driver that they are heard: [onWords] is told the words so far. An
+     * empty chunk (the car speaks now) starts over. Ends with [chunks]. Blocks its thread for as long as it writes.
+     */
+    suspend fun write(modelDir: File, chunks: ReceiveChannel<ShortArray>, onWords: (String) -> Unit) {
+        var writer: Transcriber? = null
+        try {
+            for (chunk in chunks) {
+                if (chunk.isEmpty()) {
+                    writer?.close()
+                    writer = null
+                    onWords("")
+                } else (writer ?: Transcriber(model(modelDir)).also { writer = it }).run { feed(chunk); soFar()?.let(onWords) }
+            }
+        } finally {
+            writer?.close()
+        }
     }
 
     /** Turns quiet sound up: the loudest recent sample, fading over about a second, is brought to [TARGET_LEVEL], by at most [MAX_GAIN]. */
@@ -395,7 +418,7 @@ object WakeWord {
         private val recent = ArrayDeque<ShortArray>()
         private val taken = ArrayList<ShortArray>()
         private var capturing = false
-        private var floor = -1f
+        private val loudness = Loudness()
         private var spoken = false
         private var quiet = 0
         private var fresh = 0
@@ -427,10 +450,7 @@ object WakeWord {
         }
 
         fun feed(chunk: ShortArray): Boolean? {
-            var sum = 0.0
-            for (v in chunk) sum += v.toDouble() * v
-            val rms = kotlin.math.sqrt(sum / chunk.size).toFloat()
-            floor = if (floor < 0 || rms < floor) rms else floor * FLOOR_RISE
+            val speech = loudness.isSpeech(chunk)
             if (!capturing) {
                 recent.addLast(chunk)
                 if (recent.size > PRE_ROLL) recent.removeFirst()
@@ -438,7 +458,6 @@ object WakeWord {
             }
             taken += chunk
             fresh++
-            val speech = rms > maxOf(floor * SPEECH_RATIO, MIN_SPEECH)
             if (speech) loud = true
             if (speech && fresh > grace) {
                 spoken = true
@@ -465,6 +484,22 @@ object WakeWord {
             const val GRACE_CHUNKS = 4
             const val MAX_CHUNKS = 150
             const val NO_SPEECH_CHUNKS = 60
+        }
+    }
+
+    /** Tells speech from the cabin's own noise by how loud each 100 ms chunk is: the noise is the quietest recent one, creeping up slowly. */
+    internal class Loudness {
+        private var floor = -1f
+
+        fun isSpeech(chunk: ShortArray): Boolean {
+            var sum = 0.0
+            for (v in chunk) sum += v.toDouble() * v
+            val rms = kotlin.math.sqrt(sum / chunk.size).toFloat()
+            floor = if (floor < 0 || rms < floor) rms else floor * FLOOR_RISE
+            return rms > maxOf(floor * SPEECH_RATIO, MIN_SPEECH)
+        }
+
+        private companion object {
             /** Speech stands at least this far above the cabin's own noise, and above near-silence. */
             const val SPEECH_RATIO = 2.5f
             const val MIN_SPEECH = 60f

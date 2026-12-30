@@ -19,7 +19,9 @@ import app.jconfig.carbus.wheel.WheelButtons
 import app.jconfig.carbus.wheel.WheelKey
 import app.jconfig.carbus.wheel.WheelKeyAction
 import app.jconfig.carbus.wheel.WheelKeyEvent
+import com.carlosrpg.cherry.quicksettings.agent.AgentPhase
 import com.carlosrpg.cherry.quicksettings.agent.Assistant
+import com.carlosrpg.cherry.quicksettings.agent.Microphone
 import com.carlosrpg.cherry.quicksettings.agent.WakeWord
 import com.carlosrpg.cherry.quicksettings.car.CarRepository
 import com.carlosrpg.cherry.quicksettings.cluster.ClusterProjection
@@ -95,7 +97,10 @@ class WheelButtonsController(
         (buttons?.setAssistantActive(on) == true).also { log("voice button held: Android Auto's assistant ${if (on) "blocked" else "free again"}, sent=$it") }
     }
     /** The car opens its own assistant 300 ms after a short release. Suspended from the press, because the release may be too late. */
-    private val carAssistantPause = AssistantHold(scope + Dispatchers.IO, armMs = 0, lingerMs = 1_000, setActive = ::suspendCarAssistant)
+    private val carAssistantPause = AssistantHold(scope + Dispatchers.IO, armMs = 0, lingerMs = 1_000) { on ->
+        // Resumed, the car's assistant opens its recorder, which silences this app's: not while the driver talks to ours.
+        if (!on && conversing()) true.also { log("car's assistant stays suspended until the conversation ends") } else suspendCarAssistant(on)
+    }
     /** The car was asked for the CarInfo item and did not answer: asking again only writes to the car for nothing. */
     @Volatile private var carInfoRefused = false
 
@@ -167,6 +172,21 @@ class WheelButtonsController(
                 }
         }
         scope.launch {
+            Assistant.state.map { it.phase != AgentPhase.IDLE }.distinctUntilChanged().collectLatest { talking ->
+                if (talking) return@collectLatest
+                delay(RESUME_AFTER_MS)
+                if (!settings.config.value.carAssistantOff && appliedPrefs.getBoolean(KEY_ASSISTANT_SUSPENDED, false)) withContext(Dispatchers.IO) { suspendCarAssistant(false) }
+            }
+        }
+        scope.launch {
+            // The last resort: opened anew the microphone still gives nothing, so the car's assistant lets go of it for this conversation.
+            Microphone.state.map { it?.dead == true }.distinctUntilChanged().collectLatest { dead ->
+                if (!dead) return@collectLatest
+                delay(STILL_DEAD_MS)
+                withContext(Dispatchers.IO) { suspendCarAssistant(true) }
+            }
+        }
+        scope.launch {
             settings.config
                 .map { Triple(it.wheelMode, it.wheelStarShort != WheelAction.DEFAULT, it.wheelStarLong != WheelAction.DEFAULT) }
                 .distinctUntilChanged()
@@ -196,6 +216,8 @@ class WheelButtonsController(
         keysSubscribed = ok
         log(if (ok) "subscribed SMS key types ${types.joinToString()}" else "SMS key subscribe failed")
     }
+
+    private fun conversing() = Assistant.state.value.phase != AgentPhase.IDLE
 
     /** Kept in the settings while it lasts: the car does not end it when this app dies. */
     private fun suspendCarAssistant(on: Boolean): Boolean {
@@ -741,6 +763,9 @@ class WheelButtonsController(
         private const val KEY_LAST_STAR_TYPE = "last_star_type"
         private const val KEY_ASSISTANT_SUSPENDED = "assistant_suspended"
         private const val SUSPEND_AGAIN_MS = 60_000L
+        /** A conversation has pauses with nothing on the bar, as between a question and a message read out. */
+        private const val RESUME_AFTER_MS = 3_000L
+        private const val STILL_DEAD_MS = 700L
         /** The stored action the car has no branch for on its custom key, and that key's code. */
         private const val SILENT_ACTION = 13
         private const val CUSTOM_SPI_KEY = 32
