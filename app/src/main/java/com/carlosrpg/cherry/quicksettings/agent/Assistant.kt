@@ -9,9 +9,11 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.provider.Settings
 import android.util.Log
 import com.carlosrpg.cherry.quicksettings.R
 import com.carlosrpg.cherry.quicksettings.app
+import com.carlosrpg.cherry.quicksettings.nav.DebugLog
 import com.carlosrpg.cherry.quicksettings.overlay.OverlayService
 import com.carlosrpg.cherry.quicksettings.phone.PhoneBackend
 import java.text.DateFormat
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -49,8 +52,8 @@ import org.json.JSONObject
 enum class AgentPhase { IDLE, LISTENING, THINKING, ACTING, SPEAKING }
 
 /**
- * The mark in the top bar: the assistant hears the microphone now (in a conversation, or waiting for the wake phrase),
- * wants it and does not get it, or would hear the wake phrase with no internet to answer it. None while it does not use it.
+ * The mark in the top bar: the assistant listens to the driver now, wants the microphone and does not get it, or would
+ * hear the wake phrase with no internet to answer it. None otherwise, also while all is well and it waits for the wake phrase.
  */
 enum class BarMark { MIC_OURS, MIC_TAKEN, OFFLINE }
 
@@ -84,18 +87,27 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             combine(WakeWord.status, store.config, context.app.online, _state, request) { wake, config, net, now, dead ->
                 when {
                     // A request's own recording tells for itself.
-                    dead != null -> if (dead) BarMark.MIC_TAKEN else BarMark.MIC_OURS
+                    dead != null -> if (dead) BarMark.MIC_TAKEN else BarMark.MIC_OURS.takeIf { now.phase == AgentPhase.LISTENING }
                     // Otherwise only with the wake phrase switched on: then it must be listened for on a microphone this
                     // app really hears, and a request must be able to go out.
                     !config.enabled || !config.wake || now.phase != AgentPhase.IDLE -> null
                     !net -> BarMark.OFFLINE
                     wake.error != null || (wake.mic != MicUse.CAR && wake.mic != MicUse.OWN) -> BarMark.MIC_TAKEN
-                    else -> BarMark.MIC_OURS
+                    else -> null
                 } to (dead == null)
             }.distinctUntilChanged().collectLatest { (mark, waiting) ->
                 // A problem of the wait shows only once it has lasted a moment: the listener lets go of the microphone briefly after each conversation.
-                if (waiting && mark != null && mark != BarMark.MIC_OURS) delay(NOT_READY_GRACE_MS)
+                if (waiting && mark != null) delay(NOT_READY_GRACE_MS)
                 _mark.value = mark
+            }
+        }
+        scope.launch {
+            _state.map { it.phase }.distinctUntilChanged().collect { phase ->
+                val listening = phase == AgentPhase.LISTENING
+                // On the music's own channel the voice would go down with it: there the volume is down only while the driver speaks.
+                if (voiceUsage() == AudioAttributes.USAGE_MEDIA) if (listening) music.lower() else music.restore()
+                if (listening) DebugLog.add("sound", "listening: media volume ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}, focus ${if (held != null) "held" else "not held"}, " +
+                    "the car's \"lower the media volume\" ${if (Settings.Global.getInt(context.contentResolver, "navi_duck_media_enabled", 1) == 1) "on" else "off"}")
             }
         }
         // The live models are looked up ahead of the first request, so it starts at once (and the wake phrase hands over at once).
@@ -201,22 +213,20 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private suspend fun playNow(file: java.io.File, gain: Int = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) {
         run {
             val usage = voiceUsage()
-            val focus = takeFocus(usage, gain)
             val player = MediaPlayer()
             try {
-                suspendCancellableCoroutine<Unit> { cont ->
+                withFocus(usage, gain) { suspendCancellableCoroutine<Unit> { cont ->
                     player.setAudioAttributes(attributes(usage))
                     player.setOnCompletionListener { if (cont.isActive) cont.resume(Unit) }
                     player.setOnErrorListener { _, what, _ -> Log.w(TAG, "recording not played: $what"); if (cont.isActive) cont.resume(Unit); true }
                     player.setDataSource(file.path)
                     player.prepare()
                     player.start()
-                }
+                } }
             } catch (e: java.io.IOException) {
                 Log.w(TAG, "recording not played", e)
             } finally {
                 player.release()
-                audio.abandonAudioFocusRequest(focus)
             }
         }
     }
@@ -278,7 +288,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
 
     fun destroy() {
         scope.cancel()
-        music.restore()
+        letGo()
         _mark.value = null
         panel.hide()
         _state.value = AgentState()
@@ -321,7 +331,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         // Android 11 gives a service the microphone only if it was (re)started with a window of the app showing.
         OverlayService.start(context)
         while (true) {
-            var focus: AudioFocusRequest? = null
             var requested = false
             wokeAt = 0L
             try {
@@ -335,7 +344,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                     wokeAt = android.os.SystemClock.elapsedRealtime()
                     Chime.play(voiceUsage())
                     // From here on the music is turned down and the bar shows it listening.
-                    focus = lowerOthers()
                     lowerMusic()
                     _state.value = AgentState(AgentPhase.LISTENING)
                     if (!live) scope.launch(Dispatchers.IO) { Gemini.warm() }
@@ -354,7 +362,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
             } catch (e: LinkageError) {
                 WakeWord.failed(e) // the recognizer's native library does not load on this device
             } finally {
-                focus?.let(audio::abandonAudioFocusRequest)
                 // Left as it is when a conversation follows, so the bar does not drop to idle in between.
                 if (!requested) {
                     _state.value = AgentState()
@@ -402,66 +409,61 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val text = request?.text ?: heard?.takeIf { !it.text.isNullOrBlank() && it.confidence >= MIN_TEXT_CONFIDENCE }?.let { "$TRANSCRIBED${it.text}" }
         val sound = heard?.audio?.takeIf { text == null }
         val usage = voiceUsage()
-        val focus = lowerOthers()
         val refused = mutableSetOf<String>()
         var again = false
-        try {
-            if (duplexOn()) {
-                val words = text ?: heard?.let { transcribe(it) }?.let { "$TRANSCRIBED$it" }
-                val session = liveSession(key, Interactions.MODEL, usage, chime = true)
-                try {
-                    session.runDuplex(context, words)
-                    tellIfUnheard(session, words)
+        if (duplexOn()) {
+            val words = text ?: heard?.let { transcribe(it) }?.let { "$TRANSCRIBED$it" }
+            val session = liveSession(key, Interactions.MODEL, usage, chime = true)
+            try {
+                session.runDuplex(context, words)
+                tellIfUnheard(session, words)
+                return true
+            } catch (e: LiveException) {
+                Log.w(TAG, "conversation over WebRTC failed: ${e.message}")
+                lastError = e.message
+                // Something was said or done already: starting over could do it twice.
+                if (session.answered) {
+                    say(problem(e))
                     return true
-                } catch (e: LiveException) {
-                    Log.w(TAG, "conversation over WebRTC failed: ${e.message}")
-                    lastError = e.message
-                    // Something was said or done already: starting over could do it twice.
-                    if (session.answered) {
-                        say(problem(e))
-                        return true
-                    }
-                    // Held the other way for a while, so that not every request waits for this to fail first.
-                    duplexAfter = System.currentTimeMillis() + BUSY_MEMORY_MS
                 }
+                // Held the other way for a while, so that not every request waits for this to fail first.
+                duplexAfter = System.currentTimeMillis() + BUSY_MEMORY_MS
             }
-            repeat(MAX_LIVE_MODELS) {
-                val model = liveModel(key, refused) ?: run {
-                    // The list could not even be asked for: the step-by-step way would only wait as long to fail the same way.
-                    val why = liveListError?.takeIf { it !is GeminiException } ?: return false
-                    liveListError = null
-                    say(problem(why))
-                    return true
-                }
-                // After the wake phrase the chime has already played.
-                val session = liveSession(key, model, usage, chime = heard == null && text == null)
-                if (wokeAt != 0L) Log.i(TAG, "wake to session: ${android.os.SystemClock.elapsedRealtime() - wokeAt} ms")
-                try {
-                    session.run(firstAudio = sound, firstText = text)
-                    tellIfUnheard(session, text)
-                    return true
-                } catch (e: LiveException) {
-                    Log.w(TAG, "live session with $model failed: ${e.message}")
-                    lastError = e.message
-                    if (!e.setup) {
-                        // Lost before it did anything or got past its first question: held once more from the start.
-                        if (!again && !session.acted && session.turns <= (if (request?.text != null) 1 else 0) && context.app.online.value) {
-                            again = true
-                            if (request == null) say(context.getString(R.string.agent_say_again))
-                            return@repeat
-                        }
-                        say(problem(e))
-                        return true
-                    }
-                    // The next one now, and this one again later: for good, a moment without net would leave the driver with another voice.
-                    refused += model
-                    if (e.message?.startsWith(Gemini.REFUSED) == true) busyUntil[model] = System.currentTimeMillis() + BUSY_MEMORY_MS
-                }
-            }
-            return false
-        } finally {
-            audio.abandonAudioFocusRequest(focus)
         }
+        repeat(MAX_LIVE_MODELS) {
+            val model = liveModel(key, refused) ?: run {
+                // The list could not even be asked for: the step-by-step way would only wait as long to fail the same way.
+                val why = liveListError?.takeIf { it !is GeminiException } ?: return false
+                liveListError = null
+                say(problem(why))
+                return true
+            }
+            // After the wake phrase the chime has already played.
+            val session = liveSession(key, model, usage, chime = heard == null && text == null)
+            if (wokeAt != 0L) Log.i(TAG, "wake to session: ${android.os.SystemClock.elapsedRealtime() - wokeAt} ms")
+            try {
+                session.run(firstAudio = sound, firstText = text)
+                tellIfUnheard(session, text)
+                return true
+            } catch (e: LiveException) {
+                Log.w(TAG, "live session with $model failed: ${e.message}")
+                lastError = e.message
+                if (!e.setup) {
+                    // Lost before it did anything or got past its first question: held once more from the start.
+                    if (!again && !session.acted && session.turns <= (if (request?.text != null) 1 else 0) && context.app.online.value) {
+                        again = true
+                        if (request == null) say(context.getString(R.string.agent_say_again))
+                        return@repeat
+                    }
+                    say(problem(e))
+                    return true
+                }
+                // The next one now, and this one again later: for good, a moment without net would leave the driver with another voice.
+                refused += model
+                if (e.message?.startsWith(Gemini.REFUSED) == true) busyUntil[model] = System.currentTimeMillis() + BUSY_MEMORY_MS
+            }
+        }
+        return false
     }
 
     private fun liveSession(key: String, model: String, usage: Int, chime: Boolean): LiveSession {
@@ -615,8 +617,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         if (!micGranted()) return null
         _state.value = AgentState(AgentPhase.LISTENING)
         scope.launch(Dispatchers.IO) { Gemini.warm() }
-        val focus = lowerOthers()
-        music.lower()
         return try {
             WakeWord.hear(context, WakeWord.readyModel(context), null, store.config.value.pauseMs, onWords = ::showHeard) { if (chime) Chime.play(voiceUsage()) }
         } catch (e: CancellationException) {
@@ -624,10 +624,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         } catch (e: Exception) {
             Log.w(TAG, "cannot listen", e)
             null
-        } finally {
-            audio.abandonAudioFocusRequest(focus)
-            // On the music's own channel the voice would go down with it.
-            if (voiceUsage() == AudioAttributes.USAGE_MEDIA) music.restore()
         }
     }
 
@@ -646,31 +642,56 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     }
 
     /**
-     * While the assistant listens or talks the other sources play on, turned down: the request a navigation app makes
-     * before an instruction. The car's focus table (/vendor/etc/sources_conf.xml) lowers music, radio and Bluetooth
-     * audio under it.
+     * The other sources down for as long as the assistant speaks or listens, from the first word to the last ([musicBack]).
+     * Two ways, as neither reaches everything:
+     * - the request a navigation app makes before an instruction. The car's focus table (/vendor/etc/sources_conf.xml)
+     *   lowers music, radio and Bluetooth audio under it, unless its "lower the media volume" is off;
+     * - the media volume, which Bluetooth audio does not follow. Not when the voice itself is set to the music's channel.
+     *
+     * One request is held throughout: the car drops an app's earlier one when it makes another like it, so requests made
+     * for each sentence brought the sound back up as soon as the sentence ended, while the driver spoke.
      */
-    private fun lowerOthers() = takeFocus(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-
-    /**
-     * The media volume down for as long as the assistant speaks or listens, from the first word to the last ([musicBack]).
-     * Not when the voice itself is set to the music's channel: it would go down with it.
-     */
+    @Synchronized
     private fun lowerMusic() {
         raising?.cancel()
+        if (held == null) held = takeFocus(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         if (voiceUsage() != AudioAttributes.USAGE_MEDIA) music.lower()
     }
 
     /** In a moment, unless the assistant goes on: between a question and what follows it the music stays down. */
+    @Synchronized
     private fun musicBack() {
         raising?.cancel()
         raising = scope.launch {
             delay(MUSIC_BACK_MS)
-            music.restore()
+            // The wake phrase's thread may have lowered it again this very moment.
+            synchronized(this@Assistant) { if (isActive) letGo() }
         }
     }
 
+    @Synchronized
+    private fun letGo() {
+        held?.let(audio::abandonAudioFocusRequest)
+        held = null
+        music.restore()
+    }
+
     @Volatile private var raising: Job? = null
+    /** The conversation's own focus request ([lowerMusic]). */
+    @Volatile private var held: AudioFocusRequest? = null
+
+    /** Runs [block], which plays on [usage], with the focus it needs: the conversation's own where that is the same one. */
+    private suspend fun <T> withFocus(usage: Int, gain: Int = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, block: suspend () -> T): T {
+        if (held != null && usage == AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE && gain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK) return block()
+        val focus = takeFocus(usage, gain)
+        try {
+            return block()
+        } finally {
+            // Asked for anew first, so nothing comes back up in between.
+            held?.let(audio::requestAudioFocus)
+            audio.abandonAudioFocusRequest(focus)
+        }
+    }
 
     private fun takeFocus(usage: Int, gain: Int): AudioFocusRequest =
         AudioFocusRequest.Builder(gain).setAudioAttributes(attributes(usage)).setOnAudioFocusChangeListener { }.build().also { audio.requestAudioFocus(it) }
@@ -859,8 +880,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
     private suspend fun speakWithTts(text: String, usage: Int) {
         val engine = voice(usage) ?: return delay((text.length * READ_MS_PER_CHAR).coerceAtLeast(MIN_READ_MS))
         // Asked for as a navigation app asks before a turn instruction: the car lowers the music and lets the voice's channel through.
-        val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        try {
+        withFocus(usage) {
             suspendCancellableCoroutine { cont ->
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
@@ -871,8 +891,6 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 cont.invokeOnCancellation { engine.stop() }
                 if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "qs") != TextToSpeech.SUCCESS && cont.isActive) cont.resume(Unit)
             }
-        } finally {
-            audio.abandonAudioFocusRequest(focus)
         }
     }
 
@@ -884,12 +902,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         // The model the conversations are held with, since it makes the voice: over WebRTC that is another one.
         val models = listOfNotNull(Interactions.MODEL.takeIf { duplexOn() }, liveModel(key)).distinct()
         val usage = voiceUsage()
-        val focus = takeFocus(usage, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        try {
-            return models.any { LiveVoice.say(scope, key, it, text, store.config.value.speaker, Locale.getDefault(), usage, onSound) }
-        } finally {
-            audio.abandonAudioFocusRequest(focus)
-        }
+        return withFocus(usage) { models.any { LiveVoice.say(scope, key, it, text, store.config.value.speaker, Locale.getDefault(), usage, onSound) } }
     }
 
     /** False, with nothing said, when there is no key or internet, or Gemini refuses (over ten a day with a free key) or takes too long. */

@@ -296,9 +296,9 @@ private fun Climate(car: CarState) {
 }
 
 /**
- * A small mark left of the song that tells who has the microphone: blue while the assistant hears it, crossed out while
+ * A small mark left of the song about the assistant's microphone: blue while it listens to the driver, crossed out while
  * it wants it and does not get it (another app records, or it is starting up). With the wake phrase on, no internet shows
- * here too. Nothing while the assistant does not use the microphone.
+ * here too. Nothing otherwise, also while it only waits for the wake phrase.
  */
 @Composable
 private fun AssistantMark(mark: BarMark) {
