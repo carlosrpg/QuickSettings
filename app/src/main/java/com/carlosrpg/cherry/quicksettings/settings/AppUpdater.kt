@@ -36,11 +36,13 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /** An app of the car installed and updated from here: the latest release of [repo], whose tags are [tagPrefix] and the APK's version name. */
-enum class CarApp(val packageName: String, val repo: String, val tagPrefix: String, @StringRes val title: Int) {
-    WAZE("com.carlosrpg.waze", "carlosrpg/waze-notify-patcher", "waze-", R.string.waze_title),
+enum class CarApp(val packageName: String, val repo: String, val tagPrefix: String, @StringRes val title: Int, val asksDpi: Boolean = false) {
+    WAZE("com.carlosrpg.waze", "carlosrpg/waze-notify-patcher", "waze-", R.string.waze_title, asksDpi = true),
     /** The patched build keeps Google Maps' own id: over an unpatched Maps (another signing key) the install is refused. */
-    MAPS("com.google.android.apps.maps", "carlosrpg/maps-cluster-patcher", "maps-", R.string.maps_title),
+    MAPS("com.google.android.apps.maps", "carlosrpg/maps-cluster-patcher", "maps-", R.string.maps_title, asksDpi = true),
     WHATSAPP(WhatsApp.PACKAGE, "carlosrpg/WhatsApp-Automotive", "v", R.string.whatsapp_title),
+    /** The car's own Android Auto, made to draw on the cluster too. Its first install needs its repository's page, which grants its permissions. */
+    ANDROID_AUTO("com.carlosrpg.autosink", "carlosrpg/android-auto-cluster-patcher", "v", R.string.android_auto_title),
 }
 
 /**
@@ -78,12 +80,19 @@ object AppUpdater {
     val progress: StateFlow<Float?> = _progress.asStateFlow()
 
     /**
-     * [before] brought up to date with one round of lookups. A car app counts only when installed, and then at any
-     * other version than the latest release. What could not be looked up (a null version) keeps what was known.
+     * Whether [app], installed at [version], is behind [release]: at any other version. Android Auto only at a lower
+     * one: its builds made at home run ahead of its releases.
+     */
+    fun outdated(app: CarApp, version: String, release: Release) =
+        if (app == CarApp.ANDROID_AUTO) isNewer(release.version, version) else release.version != version
+
+    /**
+     * [before] brought up to date with one round of lookups. A car app counts only when installed and
+     * [outdated], and when its release has an APK to install. What could not be looked up (a null version) keeps what was known.
      */
     fun pendingOf(before: Pending, appLatest: String?, appCurrent: String, installed: Map<CarApp, String>, latest: Map<CarApp, Release>) = Pending(
         app = if (appLatest == null) before.app else appLatest.takeIf { isNewer(it, appCurrent) },
-        others = installed.mapNotNull { (app, version) -> (latest[app] ?: before.others[app])?.takeIf { it.version != version }?.let { app to it } }.toMap(),
+        others = installed.mapNotNull { (app, version) -> (latest[app] ?: before.others[app])?.takeIf { it.apkUrl != null && outdated(app, version, it) }?.let { app to it } }.toMap(),
     )
 
     /**
@@ -161,11 +170,16 @@ object AppUpdater {
     // The address is new each time: the site's cache would give a ten minutes old answer.
     fun latestVersion(): String = JSONObject(read(BASE + "version.json?t=" + System.currentTimeMillis())).getString("version")
 
-    /** A car app's release: its version (the APK's versionName) and the APK's address. */
-    data class Release(val version: String, val apkUrl: String)
+    /** A car app's release: its version (the APK's versionName) and the APK's address; null when it was published without one. */
+    data class Release(val version: String, val apkUrl: String?)
 
-    /** The last release seen of each app, by its tag. */
-    private val known = ConcurrentHashMap<CarApp, Pair<String, Release>>()
+    /** A [release] seen under [tag], [at] a time of [System.nanoTime]. */
+    private class Known(val tag: String, val release: Release, val at: Long = System.nanoTime())
+
+    /** The last release seen of each app. */
+    private val known = ConcurrentHashMap<CarApp, Known>()
+    /** A release seen without an APK is asked about again after this long: the APK may be added to it later. */
+    private const val NO_APK_AGAIN_NS = 15 * 60_000_000_000L
 
     /**
      * The latest release of [app]. Blocking: call off the main thread. The release page's address names the tag, and
@@ -175,19 +189,19 @@ object AppUpdater {
     fun latest(app: CarApp): Release {
         val page = connect("https://github.com/${app.repo}/releases/latest").apply { instanceFollowRedirects = false; requestMethod = "HEAD" }
         val tag = tagOf(page.getHeaderField("Location")) ?: throw IOException("no release (HTTP ${page.responseCode})")
-        known[app]?.takeIf { it.first == tag }?.let { return it.second }
-        return parseRelease(app, read("https://api.github.com/repos/${app.repo}/releases/tags/$tag")).also { known[app] = tag to it }
+        known[app]?.takeIf { it.tag == tag && (it.release.apkUrl != null || System.nanoTime() - it.at < NO_APK_AGAIN_NS) }?.let { return it.release }
+        return parseRelease(app, read("https://api.github.com/repos/${app.repo}/releases/tags/$tag")).also { known[app] = Known(tag, it) }
     }
 
     /** The tag a "latest release" address leads to, ".../releases/tag/<tag>"; null for any other address. */
     fun tagOf(location: String?): String? = location?.substringAfter("/releases/tag/", "")?.ifEmpty { null }
 
-    /** A GitHub release response: the tag is the app's prefix and the version, the APK its one `.apk` asset. */
+    /** A GitHub release response: the tag is the app's prefix and the version, the APK its one `.apk` asset, if any. */
     fun parseRelease(app: CarApp, json: String): Release {
         val release = JSONObject(json)
         val assets = release.getJSONArray("assets")
-        val apk = (0 until assets.length()).map(assets::getJSONObject).first { it.getString("name").endsWith(".apk") }
-        return Release(release.getString("tag_name").removePrefix(app.tagPrefix), apk.getString("browser_download_url"))
+        val apk = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name").endsWith(".apk") }
+        return Release(release.getString("tag_name").removePrefix(app.tagPrefix), apk?.getString("browser_download_url"))
     }
 
     /** The installed version name of [packageName]; null when it is not installed. */
@@ -212,7 +226,7 @@ object AppUpdater {
 
     /** Downloads the APK of [app]'s [release] to the cache; [onProgress] gets 0 to 1. Blocking. */
     fun download(context: Context, app: CarApp, release: Release, onProgress: (Float) -> Unit = {}): File =
-        download(context, release.apkUrl, "${app.name.lowercase()}-${release.version}.apk", onProgress)
+        download(context, release.apkUrl ?: throw IOException("the release has no APK"), "${app.name.lowercase()}-${release.version}.apk", onProgress)
 
     private fun download(context: Context, url: String, name: String, onProgress: (Float) -> Unit): File {
         // The ones before are done with: over a hundred megabytes each.

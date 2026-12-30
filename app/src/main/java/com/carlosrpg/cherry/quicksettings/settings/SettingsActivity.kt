@@ -407,18 +407,23 @@ class SettingsActivity : ComponentActivity() {
             val release = latest.others[app]
             QsText(stringResource(app.title), 16.sp, weight = FontWeight.SemiBold)
             QsText(version?.let { stringResource(R.string.car_app_installed, it) } ?: stringResource(R.string.car_app_not_installed), 14.sp, Qs.TextSoft)
-            if (version != null && app != CarApp.WHATSAPP) ValueSlider(R.string.app_dpi, R.string.app_dpi_hint, config.dpiOf(app).toFloat(), 160f..480f, 20f, { "${it.roundToInt()} dpi" }) { v ->
+            if (version != null && app.asksDpi) ValueSlider(R.string.app_dpi, R.string.app_dpi_hint, config.dpiOf(app).toFloat(), 160f..480f, 20f, { "${it.roundToInt()} dpi" }) { v ->
                 val dpi = v.roundToInt()
                 store.update { if (app == CarApp.WAZE) it.copy(wazeDpi = dpi) else it.copy(mapsDpi = dpi) }
                 // Open, it redraws at once; closed, it asks as it starts.
                 sendBroadcast(Intent("com.carlosrpg.UI_DPI").setPackage(app.packageName).putExtra("dpi", dpi))
             }
             if (release == null) return@forEach // not looked up yet: there is nothing to offer
-            // Any other version than the latest release counts as out of date.
+            // Its first install is its own page's: without the permissions given there it does not work.
+            if (version == null && app == CarApp.ANDROID_AUTO) return@forEach
+            if (release.apkUrl == null && (version == null || AppUpdater.outdated(app, version, release))) {
+                QsText(stringResource(R.string.car_app_no_apk, release.version), 14.sp, Qs.TextSoft)
+                return@forEach
+            }
             val action = when {
                 busyFor == app.packageName -> stringResource(R.string.update_downloading)
                 version == null -> stringResource(R.string.car_app_install, release.version)
-                version != release.version -> stringResource(R.string.update_install, release.version)
+                AppUpdater.outdated(app, version, release) -> stringResource(R.string.update_install, release.version)
                 else -> null
             }
             if (action == null) QsText(stringResource(R.string.update_current), 14.sp, Qs.TextSoft)
