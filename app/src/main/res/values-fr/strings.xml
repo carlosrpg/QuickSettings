@@ -547,6 +547,7 @@
     <string name="wheel_status">État : %1$s</string>
     <string name="car_assistant_off">Désactiver l\'assistant vocal de la voiture</string>
     <string name="car_assistant_off_hint">Il ne s\'ouvre plus avec le bouton vocal ni son mot d\'activation, et libère le micro. Désactivez cette option pour le retrouver.</string>
+    <string name="car_voice_switch_off_hint">La voiture affiche un avis à chaque appui sur le bouton vocal tant que son propre réglage Paramètres &gt; Voix est désactivé. Activez-le dans la voiture pour ne plus voir cet avis : son assistant reste désactivé par l\'option ci-dessus.</string>
     <string name="wheel_reset">Rétablir le défaut du système</string>
     <string name="wheel_hint">Les actions personnalisées remplacent le comportement d\'origine tant qu\'elles sont actives. Sur le bouton étoile, laisser un geste sur Défaut du système alors que l\'autre est personnalisé le prive de son action d\'origine tant que le remappage est actif. Un appui court sur l\'étoile peut afficher un instant les réglages de la voiture avant l\'action. Avec une action sur l\'appui court du bouton vocal, l\'assistant de la voiture ne s\'ouvre plus qu\'avec son mot d\'activation.</string>
 </resources>

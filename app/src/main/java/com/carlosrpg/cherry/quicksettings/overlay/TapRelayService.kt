@@ -71,10 +71,13 @@ class TapRelayService : AccessibilityService() {
     /** Whether [packageName] has a window on display [displayId]; null when the window list cannot be read. */
     fun hasWindowOf(packageName: String, displayId: Int): Boolean? {
         val all = runCatching { windowsOnAllDisplays }.getOrNull() ?: return null
-        return all.get(displayId).orEmpty().any { window ->
-            val root = window.root ?: return@any false
+        var unread = false
+        val found = all.get(displayId).orEmpty().any { window ->
+            // A window that does not answer now (its app is busy) may be the one: not the same as no window.
+            val root = window.root ?: return@any false.also { unread = true }
             (root.packageName?.toString() == packageName).also { root.recycle() }
         }
+        return if (!found && unread) null else found
     }
 
     /** The display showing window [windowId], or null when it is not listed (the event's own display id is API 33). */

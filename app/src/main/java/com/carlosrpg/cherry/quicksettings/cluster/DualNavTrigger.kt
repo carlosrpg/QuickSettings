@@ -7,8 +7,7 @@ package com.carlosrpg.cherry.quicksettings.cluster
  * - when it has no window on the cluster (it was closed and restarted, possibly without any other
  *   screen showing up in between), unless it was brought back from the drawer since it came to the front.
  * After a send it stays quiet for [quietMs]: the screens that come and go while the windows settle
- * must not count, or it is sent again and again. Sending while its cluster window is there only
- * switches the cluster's view.
+ * must not count, or it is sent again and again. It takes the place of another app on the cluster.
  *
  * @param mainActivities package -> class of the activity that shows its map.
  * @param startActivities package -> class of the activity it starts with (a splash screen).
@@ -29,7 +28,7 @@ class DualNavTrigger(
      * sent to the cluster.
      */
     fun onFront(
-        front: String?, enabled: Boolean, onCluster: String?, clusterWindow: Boolean?, lastBringBack: Long, now: Long,
+        front: String?, enabled: Boolean, clusterWindow: Boolean?, lastBringBack: Long, now: Long,
     ): Boolean {
         if (front == null || now < quietUntil) return false // unknown, or settling after a send
         val pkg = front.substringBefore('/')
@@ -43,7 +42,7 @@ class DualNavTrigger(
         val missing = clusterWindow == false && lastBringBack < frontSince
         if (!armed && !missing) return false
         armed = false
-        if (!enabled || (onCluster != null && onCluster != pkg)) return false
+        if (!enabled) return false
         quietUntil = now + quietMs
         return true
     }

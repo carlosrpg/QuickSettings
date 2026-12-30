@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings.wheel
 
 import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.RegenLevel
+import com.carlosrpg.cherry.quicksettings.settings.WheelAction
 import com.carlosrpg.cherry.quicksettings.settings.WheelMode
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
@@ -107,5 +108,13 @@ class WheelLogicTest {
         assertThat(counted(0 to 6_000L, 1 to 6_700L, 4 to 7_000L)).contains(1 to 6_700L)
         assertThat(counted(0 to 7_500L, 1 to 8_200L, 4 to 8_400L)).doesNotContain(1 to 8_200L)
         assertThat(counted(0 to 9_000L, 1 to 9_700L, 4 to 9_900L)).contains(1 to 9_700L)
+    }
+
+    @Test
+    fun `the car's assistant is given back only when something can open it`() {
+        assertThat(keepCarAssistantSuspended(switchedOff = true, shortPress = WheelAction.DEFAULT, carWakeWord = true)).isTrue()
+        assertThat(keepCarAssistantSuspended(switchedOff = false, shortPress = WheelAction.ASSISTANT, carWakeWord = false)).isTrue()
+        assertThat(keepCarAssistantSuspended(switchedOff = false, shortPress = WheelAction.ASSISTANT, carWakeWord = true)).isFalse()
+        assertThat(keepCarAssistantSuspended(switchedOff = false, shortPress = WheelAction.DEFAULT, carWakeWord = false)).isFalse()
     }
 }

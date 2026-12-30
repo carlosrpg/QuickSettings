@@ -4,6 +4,7 @@ import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.RegenLevel
 import app.jconfig.carbus.wheel.WheelKey
 import app.jconfig.carbus.wheel.WheelKeyAction
+import com.carlosrpg.cherry.quicksettings.settings.WheelAction
 import com.carlosrpg.cherry.quicksettings.settings.WheelMode
 
 /** The gestures this app can customize on the steering wheel. */
@@ -98,6 +99,14 @@ internal class LongPressOnce(private val guardMs: Long = 3_000L) {
         else -> !held
     }
 }
+
+/**
+ * Whether the car's own assistant is to stay suspended all along, not only around a press. With the short press taken
+ * by an action of this app and the car's wake word off, nothing can open it: given back, it would only take the
+ * microphone from this app's assistant, a second after each press.
+ */
+internal fun keepCarAssistantSuspended(switchedOff: Boolean, shortPress: WheelAction, carWakeWord: Boolean): Boolean =
+    switchedOff || (shortPress != WheelAction.DEFAULT && !carWakeWord)
 
 /**
  * Whether the hardware mapping already fits the settings: with no custom star gesture the stock

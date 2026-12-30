@@ -309,7 +309,6 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 val shown = app.cluster.onCluster.value
                 val front = foregroundPackage()
                 val result = when {
-                    shown != null && shown != pkg -> "$shown is on the cluster: stays"
                     front != null && front != pkg && shown != pkg -> "$front is in front: stays"
                     app.cluster.sendToCluster(pkg) -> "sent to the cluster"
                     else -> "sending to the cluster failed"
@@ -365,7 +364,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 if (!isActivity) return@collect
                 val clusterWindow = app.cluster.clusterDisplayId()?.let { TapRelayService.instance?.hasWindowOf(screen.substringBefore('/'), it) }
                 val send = dual.onFront(
-                    screen, true, app.cluster.onCluster.value, clusterWindow, app.cluster.lastBringBack, SystemClock.elapsedRealtime(),
+                    screen, true, clusterWindow, app.cluster.lastBringBack, SystemClock.elapsedRealtime(),
                 )
                 Log.d(TAG_CLUSTER, "centre screen $screen${if (send) ": send" else ""}")
                 if (!send) return@collect
