@@ -26,7 +26,7 @@ class VoiceProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         if (method == "ui_dpi") return Bundle().apply {
-            CarApp.entries.firstOrNull { it.packageName == callingPackage }?.let { putInt("dpi", context!!.app.settings.config.value.dpiOf(it)) }
+            CarApp.entries.firstOrNull { it.asksDpi && it.packageName == callingPackage }?.let { putInt("dpi", context!!.app.settings.config.value.dpiOf(it)) }
         }
         if (context!!.packageManager.checkSignatures(Binder.getCallingUid(), Process.myUid()) != PackageManager.SIGNATURE_MATCH) {
             throw SecurityException("only for apps signed with the same key")

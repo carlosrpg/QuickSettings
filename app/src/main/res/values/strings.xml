@@ -307,6 +307,8 @@
     <string name="waze_title">Waze for the car</string>
     <string name="maps_title">Google Maps for the car</string>
     <string name="whatsapp_title">WhatsApp for the car</string>
+    <string name="android_auto_title">Android Auto for the car</string>
+    <string name="car_app_no_apk">Version %1$s is out, but its release has no APK to install.</string>
     <string name="car_app_not_installed">Not installed</string>
     <string name="car_app_installed">Installed: %1$s</string>
     <string name="car_app_install">Install %1$s</string>

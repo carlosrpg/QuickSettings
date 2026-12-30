@@ -79,4 +79,21 @@ class AppUpdaterTest {
             {"name":"waze-5.28.5.0-carlosrpg.apk","browser_download_url":"https://x/waze.apk"}]}"""
         assertThat(AppUpdater.parseRelease(CarApp.WAZE, json)).isEqualTo(AppUpdater.Release("5.28.5.0-build14", "https://x/waze.apk"))
     }
+
+    @Test
+    fun `Android Auto is behind only at a lower version, and pending only with an apk to install`() {
+        val auto = CarApp.ANDROID_AUTO
+        fun pending(installed: String, url: String?) =
+            AppUpdater.pendingOf(none, null, "0.1.9", mapOf(auto to installed), mapOf(auto to AppUpdater.Release("0.3.1", url))).others.keys
+        assertThat(pending("0.3.0", "https://x/aa.apk")).containsExactly(auto)
+        assertThat(pending("0.3.1", "https://x/aa.apk")).isEmpty()
+        assertThat(pending("0.3.2", "https://x/aa.apk")).isEmpty()
+        assertThat(pending("0.3.0", null)).isEmpty()
+    }
+
+    @Test
+    fun `a release without an apk still gives its version`() {
+        val json = """{"tag_name":"v0.3.0","assets":[{"name":"patcher.zip","browser_download_url":"https://x/patcher.zip"}]}"""
+        assertThat(AppUpdater.parseRelease(CarApp.ANDROID_AUTO, json)).isEqualTo(AppUpdater.Release("0.3.0", null))
+    }
 }
