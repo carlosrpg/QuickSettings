@@ -191,7 +191,7 @@ version" notice; the cost is that the overlay is no longer granted at install.
 **Foreground app** (optional, for "Info bar at the top of the screen"; one of the signals that
 tells the bar a full-screen app such as Android Auto is up, so it steps aside. Also how the
 drawer's cluster button and "Navigation on the cluster" know the app in front, and how the
-steering-wheel buttons switch between media and navigation and list the recent apps):
+steering-wheel buttons switch between media and navigation):
 
 ```
 adb shell appops set com.carlosrpg.cherry.quicksettings GET_USAGE_STATS allow
@@ -199,7 +199,9 @@ adb shell appops set com.carlosrpg.cherry.quicksettings GET_USAGE_STATS allow
 
 **Tap pass-through** (optional; needed with "Touch the edge handle to open" turned off, and for
 the info bar, whose pull-down zone replays taps and whose full-screen check reads the window
-list). The first command appends to the existing list, so the car's own accessibility services
+list. Also for the steering-wheel "recent apps" action to open the car's own screen: after the car's
+interface restarts that screen stays empty until its button on the bottom bar is pressed, so the app
+presses it, once you have tapped it yourself one time to show where it is). The first command appends to the existing list, so the car's own accessibility services
 stay on:
 
 ```

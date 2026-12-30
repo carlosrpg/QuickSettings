@@ -3,7 +3,7 @@
     <string name="overlay_channel">Volet</string>
     <string name="overlay_running">Le volet rapide est prêt</string>
     <string name="tap_relay_label">Relais des appuis QuickSettings</string>
-    <string name="tap_relay_description">Renvoie à l’application située derrière les appuis qui tombent dans la zone de balayage du bord du volet. Pendant que l’assistant vocal exécute une demande, il lit aussi l’écran et appuie, saisit et fait défiler ce qui s’y trouve.</string>
+    <string name="tap_relay_description">Renvoie à l’application située derrière les appuis qui tombent dans la zone de balayage du bord du volet. Il appuie aussi sur le bouton des apps récentes de la voiture pour l’action du volant. Pendant que l’assistant vocal exécute une demande, il lit aussi l’écran et appuie, saisit et fait défiler ce qui s’y trouve.</string>
 
     <!-- Volet -->
     <string name="quick_panel">Volet rapide</string>
@@ -546,6 +546,7 @@
     <string name="wheel_no_apps">Aucune app lançable trouvée</string>
     <string name="recent_apps_title">Apps récentes</string>
     <string name="recent_apps_none">Aucune app récente. Pour les afficher, QuickSettings a besoin de l\'accès à l\'utilisation, accordé par adb (voir la page de configuration).</string>
+    <string name="recent_apps_car_hint">Pour ouvrir ici l\'écran de la voiture, appuyez une fois sur le bouton des apps récentes de la barre du bas. QuickSettings retient son emplacement. Le renvoi des appuis doit être activé (voir la page de configuration).</string>
     <string name="wheel_status">État : %1$s</string>
     <string name="car_assistant_off">Désactiver l\'assistant vocal de la voiture</string>
     <string name="car_assistant_off_hint">Il ne s\'ouvre plus avec le bouton vocal ni son mot d\'activation, et libère le micro. Désactivez cette option pour le retrouver.</string>

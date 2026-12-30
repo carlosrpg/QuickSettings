@@ -41,8 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The apps used last, to switch between them. The car has a screen for this, but it only fills in when the car's own
- * bar opens it: started by an app it can stay empty and see-through.
+ * The apps used last, to switch between them: shown when the car's own screen for this could not be opened, with how
+ * to make it work.
  * Starting this one again closes it.
  */
 class RecentAppsActivity : ComponentActivity() {
@@ -74,6 +74,7 @@ class RecentAppsActivity : ComponentActivity() {
             ) {
                 QsText(stringResource(R.string.recent_apps_title), 24.sp, weight = FontWeight.SemiBold)
                 if (shown.isEmpty()) Text(stringResource(R.string.recent_apps_none), Modifier.width(480.dp), color = Qs.TextSoft, fontSize = 18.sp)
+                Text(stringResource(R.string.recent_apps_car_hint), Modifier.width(600.dp), color = Qs.TextSoft, fontSize = 18.sp)
                 shown.chunked(COLUMNS).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { AppTile(it) } }
                 }

@@ -104,6 +104,19 @@ class WheelLogicTest {
     }
 
     @Test
+    fun `the recents icon is the one pressed right before the screen came up`() {
+        val button = RecentsButton()
+        assertThat(button.recentsShown(at = 100)).isNull() // opened by this app, nothing pressed
+        button.clicked(icon = 3, at = 1_000)
+        assertThat(button.recentsShown(at = 1_400)).isEqualTo(3)
+        assertThat(button.recentsShown(at = 1_500)).isNull() // one press explains one screen
+        button.clicked(icon = 1, at = 2_000)
+        assertThat(button.recentsShown(at = 9_000)).isNull()
+        button.clicked(icon = -1, at = 10_000) // a press elsewhere on the bar
+        assertThat(button.recentsShown(at = 10_100)).isNull()
+    }
+
+    @Test
     fun `a key delivered twice counts once, two quick presses count twice`() {
         val keys = RepeatedKeys()
         val seen = listOf(0 to 0L, 0 to 2L, 3 to 80L, 3 to 83L, 0 to 200L, 3 to 280L, 3 to 900L)

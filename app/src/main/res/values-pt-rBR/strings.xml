@@ -3,7 +3,7 @@
     <string name="overlay_channel">Gaveta</string>
     <string name="overlay_running">Gaveta rápida pronta</string>
     <string name="tap_relay_label">Repasse de toques do QuickSettings</string>
-    <string name="tap_relay_description">Repete no app de trás os toques que caem na zona de deslize da borda da gaveta. Enquanto o assistente de voz atende um pedido, também lê a tela e toca, preenche e rola o que está nela.</string>
+    <string name="tap_relay_description">Repete no app de trás os toques que caem na zona de deslize da borda da gaveta. Também aciona o botão de apps recentes do carro para a ação do volante. Enquanto o assistente de voz atende um pedido, também lê a tela e toca, preenche e rola o que está nela.</string>
 
     <string name="quick_panel">Painel rápido</string>
     <string name="grants_missing">Faltam permissões, por isso partes do QuickSettings ainda não funcionam</string>
@@ -536,6 +536,7 @@
     <string name="wheel_no_apps">Nenhum app abrível encontrado</string>
     <string name="recent_apps_title">Apps recentes</string>
     <string name="recent_apps_none">Nenhum app recente. Para listar, o QuickSettings precisa do acesso de uso, liberado por adb (veja a página de configuração).</string>
+    <string name="recent_apps_car_hint">Para abrir aqui a tela do próprio carro, toque uma vez no botão de apps recentes da barra inferior. O QuickSettings aprende onde ele fica. É preciso ter o repasse de toques ligado (veja a página de configuração).</string>
     <string name="wheel_status">Status: %1$s</string>
     <string name="car_assistant_off">Desativar o assistente de voz do carro</string>
     <string name="car_assistant_off_hint">Ele não abre mais pelo botão de voz nem pela palavra de ativação, e libera o microfone. Desligue esta opção para tê-lo de volta.</string>
