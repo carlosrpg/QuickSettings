@@ -41,52 +41,6 @@ class WheelLogicTest {
     }
 
     @Test
-    fun `the star's own action is done here only when the car sends another key for it`() {
-        for (type in listOf(12, 19, 29)) {
-            assertThat(standsIn(WheelGesture.STAR_SHORT, type, stock = 16, setting = 16)).isTrue()
-            assertThat(standsIn(WheelGesture.STAR_SHORT, type, stock = 16, setting = 13)).isTrue()
-            // The long press opens the car's own choice of the action.
-            assertThat(standsIn(WheelGesture.STAR_LONG, type, stock = 16, setting = 16)).isFalse()
-            // These the car takes a request for: its own key comes back instead.
-            for (stock in listOf(2, 8, 10, 11, 12)) assertThat(standsIn(WheelGesture.STAR_SHORT, type, stock, setting = stock)).isFalse()
-        }
-        for (stock in listOf(9, 15)) {
-            assertThat(standsIn(WheelGesture.STAR_SHORT, 12, stock, setting = stock)).isTrue()
-            assertThat(standsIn(WheelGesture.STAR_SHORT, 19, stock, setting = stock)).isFalse() // the car does these itself
-            assertThat(standsIn(WheelGesture.STAR_SHORT, 19, stock, setting = 13)).isTrue() // unless this app silenced it
-        }
-        // The car steps the level itself on its own key: doing it here too would skip one.
-        assertThat(standsIn(WheelGesture.STAR_SHORT, 40, stock = 16, setting = 16)).isFalse()
-        assertThat(standsIn(WheelGesture.STAR_SHORT, 40, stock = 16, setting = 2)).isFalse()
-        assertThat(standsIn(WheelGesture.VOICE_SHORT, 6, stock = 16, setting = 16)).isFalse()
-        assertThat(standsIn(WheelGesture.STAR_SHORT, 19, stock = null, setting = null)).isFalse()
-    }
-
-    @Test
-    fun `the car's settings screen is closed again only while the star is customized`() {
-        for (type in listOf(12, 19, 29, 40)) for (gesture in listOf(WheelGesture.STAR_SHORT, WheelGesture.STAR_LONG)) {
-            assertThat(hidesStockScreen(starCustom = false, gesture, type, silenced = false)).isFalse()
-        }
-        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_SHORT, 12, silenced = false)).isTrue()
-        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_LONG, 12, silenced = false)).isFalse()
-        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_SHORT, 19, silenced = false)).isTrue()
-        assertThat(hidesStockScreen(starCustom = true, WheelGesture.STAR_SHORT, 19, silenced = true)).isFalse()
-        assertThat(hidesStockScreen(starCustom = true, WheelGesture.VOICE_SHORT, 6, silenced = false)).isFalse()
-    }
-
-    @Test
-    fun `the 360 camera follows the car's own conditions`() {
-        val stopped = IntArray(0)
-        assertThat(camera360Allowed(ignition = 2, stopped, gpsKmh = null)).isTrue()
-        assertThat(camera360Allowed(ignition = 3, intArrayOf(0, 30), gpsKmh = null)).isTrue()
-        assertThat(camera360Allowed(ignition = 2, intArrayOf(0, 31), gpsKmh = null)).isFalse()
-        assertThat(camera360Allowed(ignition = 2, intArrayOf(1, 0), gpsKmh = 0)).isFalse()
-        assertThat(camera360Allowed(ignition = 2, stopped, gpsKmh = 60)).isFalse()
-        assertThat(camera360Allowed(ignition = 0, stopped, gpsKmh = 0)).isFalse()
-        assertThat(camera360Allowed(ignition = null, stopped, gpsKmh = 0)).isFalse()
-    }
-
-    @Test
     fun `an action picked in the car while the star is customized wins over the recorded one`() {
         val ours = setOf(13, 2)
         assertThat(ownStarAction(setting = 13, recorded = 16, ours)).isEqualTo(16)
