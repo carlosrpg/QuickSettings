@@ -140,6 +140,16 @@ class WheelLogicTest {
     }
 
     @Test
+    fun `the car's settings are asked to leave until they were seen and are gone`() {
+        assertThat(hideStep(seen = false, up = false, sinceAskMs = 0)).isEqualTo(HideStep.WAIT) // asked before it came up
+        assertThat(hideStep(seen = false, up = false, sinceAskMs = 1_000)).isEqualTo(HideStep.WAIT) // asking would open it
+        assertThat(hideStep(seen = true, up = true, sinceAskMs = 100)).isEqualTo(HideStep.WAIT)
+        assertThat(hideStep(seen = true, up = true, sinceAskMs = SETTINGS_REASK_MS)).isEqualTo(HideStep.ASK)
+        assertThat(hideStep(seen = true, up = true, sinceAskMs = null)).isEqualTo(HideStep.ASK)
+        assertThat(hideStep(seen = true, up = false, sinceAskMs = 100)).isEqualTo(HideStep.DONE)
+    }
+
+    @Test
     fun `the car's assistant is given back only when something can open it`() {
         assertThat(keepCarAssistantSuspended(switchedOff = true, shortPress = WheelAction.DEFAULT, carWakeWord = true)).isTrue()
         assertThat(keepCarAssistantSuspended(switchedOff = false, shortPress = WheelAction.ASSISTANT, carWakeWord = false)).isTrue()
