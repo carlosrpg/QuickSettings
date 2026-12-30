@@ -48,6 +48,16 @@ internal fun standsIn(gesture: WheelGesture, type: Int, stock: Int?, setting: In
     !(carServes(type, stock) && (type == ENERGY_RECOVERY_TYPE || setting == stock))
 
 /**
+ * Whether the settings screen the car opens for this press is to be closed again: only while the star is customized
+ * ([starCustom]). On system default the screen is the car's own answer and stays.
+ */
+internal fun hidesStockScreen(starCustom: Boolean, gesture: WheelGesture, type: Int, silenced: Boolean): Boolean = starCustom && when (type) {
+    WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
+    WheelKey.CUSTOM.smsType -> !silenced // the silencing was refused
+    else -> false
+}
+
+/**
  * The car's own conditions for its 360 camera on the star: ignition on and up to 30 km/h. [displaySpeed] is the item's
  * two bytes; the car has none at a standstill and takes that for 0. A fresh GPS speed ([gpsKmh]) can only refuse.
  */

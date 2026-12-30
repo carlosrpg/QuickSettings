@@ -328,16 +328,11 @@ class WheelButtonsController(
         if (chosen == WheelAction.DEFAULT && standIn == null) return
         if (standIn != null) log("star is set to action $standIn but came as key ${event.type}: doing it here")
         val before = beforePress.takeIf { event.type in STAR_TYPES }
-        // Whether the car opens a screen of its settings for this press.
-        val stockOpens = when (event.type) {
-            WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
-            WheelKey.CUSTOM.smsType -> globalAction() != SILENT_ACTION // the silencing was refused
-            else -> false
-        }
+        val hide = hidesStockScreen(starCustom(cfg), gesture, event.type, silenced = globalAction() == SILENT_ACTION)
         scope.launch {
             try {
                 val front = before?.await() ?: foregroundActivity()
-                if (stockOpens) hideStockSettings(front)
+                if (hide) hideStockSettings(front)
                 when (standIn) {
                     CAMERA_360_ACTION -> toggleCamera360()
                     WHEEL_HEAT_ACTION -> log("steering-wheel heating asked for, sent=" + car.writeRaw(VDEventCarInfo.MODULE_CAR_SETTING, ITEM_WHEEL_HEAT, 1))
