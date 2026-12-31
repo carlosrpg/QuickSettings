@@ -250,7 +250,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
      * One sentence of the driver's as text, for a message; null when nothing was said, also when asked again. Not a request: nothing acts on
      * it. Works with the assistant switched off, as well as the car's own recognizer can.
      */
-    suspend fun dictate(): String? = alone {
+    suspend fun dictate(): String? = alone(dictation = true) {
         try {
             // Android 11 gives a service the microphone only if it was (re)started with a window of the app showing.
             OverlayService.start(context)
@@ -260,8 +260,19 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         }
     }
 
+    /** What the latest [restart] was for, when that was a [dictate]: active until its words, or none, are known. */
+    private var dictating: Job? = null
+
+    /** Ends a [dictate], begun or still waiting its turn, which then gives null; nothing else is touched. True when there was one. */
+    fun stopDictating(): Boolean {
+        if (dictating?.isActive != true) return false
+        // Not its job alone: the wait for the wake phrase that follows runs in the same one.
+        cancel()
+        return true
+    }
+
     /** Runs [block] with the microphone and the voice to itself; null when something else took them over first. */
-    private suspend fun <T> alone(block: suspend () -> T): T? {
+    private suspend fun <T> alone(dictation: Boolean = false, block: suspend () -> T): T? {
         val result = CompletableDeferred<T?>()
         val mine = restart {
             try {
@@ -270,6 +281,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
                 result.complete(null)
             }
         }
+        if (dictation) dictating = result
         // Replaced before its turn came: the block above never ran.
         mine.invokeOnCompletion { result.complete(null) }
         return result.await()
@@ -317,6 +329,7 @@ class Assistant(private val context: Context, private val backend: PhoneBackend,
         val previous = job
         previous?.cancel()
         opening = false
+        dictating = null
         _state.value = AgentState()
         return scope.launch {
             // The one before lets go of the microphone and clears the bar first: overlapping, it took the

@@ -28,7 +28,11 @@ message. **Settings › Messages** turns the cards, or the text on them, off. Th
 
 The assistant has `whatsapp_chats`, `whatsapp_messages` and `whatsapp_send`; sending passes the same confirm gate as
 switching off a safety function. `messages/VoiceProvider` gives WhatsApp Automotive one sentence of dictation, since the
-assistant holds the microphone on this car.
+assistant holds the microphone on this car. An app signed with the same key asks for it with `call("dictate")`, and can
+end it early with `call("stop")`, also while it waits its turn, asks to say it again or is being written down: the
+microphone closes, the music comes back and the waiting call returns with no text. `stop` answers `ok` false when nothing
+was being dictated, and never ends a conversation or a question to be answered with yes or no. It ends whichever dictation
+is under way, whoever asked for it. A recording already on its way to Gemini cannot be called back; its answer is dropped.
 
 `place_call` calls someone in the app the driver named, else in the remembered `call_app` (with none, the assistant asks
 and remembers). On WhatsApp the call goes out with nothing opened: the contact's name as WhatsApp has it is asked back by
