@@ -15,9 +15,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /**
- * Speech to text for WhatsApp Automotive: `call("dictate")` listens for one sentence and returns {ok, text}. The
- * assistant holds the microphone on this car, so another app that opened it would hear nothing. Only for apps signed
- * with this app's key.
+ * Speech to text for WhatsApp Automotive and CarDeck: `call("dictate")` listens for one sentence and returns {ok, text}. The
+ * assistant holds the microphone on this car, so another app that opened it would hear nothing. `call("stop")` ends that
+ * listening, and the waiting call returns with no text; {ok} says whether there was one. Only for apps signed with this
+ * app's key.
  *
  * Also the size the patched Waze and Maps draw themselves at: `call("ui_dpi")` returns {dpi}, the calling app's.
  */
@@ -30,6 +31,9 @@ class VoiceProvider : ContentProvider() {
         }
         if (context!!.packageManager.checkSignatures(Binder.getCallingUid(), Process.myUid()) != PackageManager.SIGNATURE_MATCH) {
             throw SecurityException("only for apps signed with the same key")
+        }
+        if (method == "stop") return Bundle().apply {
+            putBoolean("ok", runBlocking { withContext(Dispatchers.Main) { Assistant.instance?.stopDictating() == true } })
         }
         val assistant = Assistant.instance?.takeIf { method == "dictate" && it.canListen() } ?: return Bundle().apply { putBoolean("ok", false) }
         // A binder thread: the assistant lives on the main one.
