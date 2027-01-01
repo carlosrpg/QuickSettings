@@ -14,7 +14,6 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.view.Display
 import app.jconfig.carbus.carinfo.NewEnergyIds
 import app.jconfig.carbus.carinfo.VDEventCarInfo
 import app.jconfig.carbus.vdbus.ConnectionState
@@ -98,10 +97,6 @@ class WheelButtonsController(
     @Volatile private var applied: Applied? = null
     /** What was in front when the star went down: the car opens its own settings as the key comes up. */
     @Volatile private var beforePress: Deferred<String?>? = null
-    /** When the star last went down, wall clock. */
-    @Volatile private var starPressedAt = 0L
-    /** Until when (elapsed) the settings screen in front may be the one of the last star press, still being hidden. */
-    @Volatile private var hidingUntil = 0L
     private val repeatedKeys = RepeatedKeys()
     private val starLongOnce = LongPressOnce()
     private val voiceLongOnce = LongPressOnce()
@@ -300,7 +295,6 @@ class WheelButtonsController(
             return
         }
         if (event.type in STAR_TYPES && event.action == WheelKeyAction.PRESS) {
-            starPressedAt = System.currentTimeMillis()
             beforePress = scope.async { foregroundActivity() }
             if (starCustom(cfg)) onStarDown(event.type)
         }
@@ -324,19 +318,11 @@ class WheelButtonsController(
             WheelKey.CUSTOM.smsType -> globalAction() != SILENT_ACTION // the silencing was refused
             else -> false
         }
-        val since = starPressedAt.coerceAtLeast(System.currentTimeMillis() - LONGEST_SHORT_PRESS_MS)
-        val released = SystemClock.elapsedRealtime()
         scope.launch {
             try {
                 val front = before?.await() ?: foregroundActivity()
-                // Left alone when the driver already had it open, but not when it is the last press that is still being hidden.
-                val hide = stockOpens && (!isStockSettings(front) || released < hidingUntil)
-                if (hide) {
-                    hidingUntil = released + SETTINGS_WATCH_MS
-                    hideStockSettings(certain = event.type == WheelKey.CAR_SETTING.smsType, since)
-                }
+                if (stockOpens) hideStockSettings(front)
                 execute(action, app, gesture, front)
-                if (hide && app != STOCK_SETTINGS) keepStockSettingsHidden(since, released + SETTINGS_WATCH_MS)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -368,67 +354,30 @@ class WheelButtonsController(
 
     /**
      * Closes the settings screen the car opens for a star press: it goes to the back when asked with its own
-     * "isSettingShow" extra. Returns once it is gone, so that the action does not open another screen under it.
-     *
-     * With [certain] the car has already asked for its screen when the key event arrives, so it is asked to leave at once,
-     * before it is drawn. Otherwise only once it is up, because asking would open it. Either way it is asked again for as
-     * long as it is in front.
+     * "isSettingShow" extra. Asked only once it is up, because asking would otherwise open it. Left alone when it was
+     * already in front before the press.
      */
-    private suspend fun hideStockSettings(certain: Boolean, since: Long) {
-        var askedAt: Long? = null
-        // Without usage access a screen that comes and goes quickly is not seen, and there would be nothing to check by.
-        if (certain && hasUsageAccess()) { askSettingsToHide(); askedAt = SystemClock.elapsedRealtime() }
-        var asks = if (askedAt == null) 0 else 1
-        var seen = false
-        val gone = withTimeoutOrNull(SETTINGS_UP_MS) {
-            while (true) {
-                val screens = screensSince(since)
-                seen = seen || screens.any(::isStockSettings)
-                when (hideStep(seen, isStockSettings(screens.lastOrNull()), askedAt?.let { SystemClock.elapsedRealtime() - it })) {
-                    HideStep.DONE -> break
-                    HideStep.ASK -> { askSettingsToHide(); askedAt = SystemClock.elapsedRealtime(); asks++ }
-                    HideStep.WAIT -> {}
-                }
-                delay(SETTINGS_POLL_MS)
-            }
+    private suspend fun hideStockSettings(front: String?) {
+        if (front?.startsWith("$STOCK_SETTINGS/") == true) return
+        val up = withTimeoutOrNull(SETTINGS_UP_MS) {
+            while (foregroundActivity()?.startsWith("$STOCK_SETTINGS/") != true) delay(SETTINGS_POLL_MS)
         } != null
-        log("stock settings: " + if (gone) "sent to the back (asked $asks times)" else if (seen) "still in front after asking $asks times" else "did not come up")
-    }
-
-    /** Asks the car's settings to leave again if they come back in front shortly after a star press. */
-    private suspend fun keepStockSettingsHidden(since: Long, until: Long) {
-        var askedAt: Long? = null
-        while (SystemClock.elapsedRealtime() < until) {
-            delay(SETTINGS_POLL_MS)
-            val up = isStockSettings(screensSince(since).lastOrNull())
-            if (hideStep(seen = true, up, askedAt?.let { SystemClock.elapsedRealtime() - it }) != HideStep.ASK) continue
-            log("stock settings came back in front: asked to leave again")
-            askSettingsToHide()
-            askedAt = SystemClock.elapsedRealtime()
+        if (!up) {
+            log("stock settings did not come up: nothing to close")
+            return
         }
-    }
-
-    private fun askSettingsToHide() {
         try {
             context.startActivity(
                 Intent().setClassName(STOCK_SETTINGS, STOCK_SETTINGS_ACTIVITY)
                     .putExtra("isSettingShow", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+            // Its closing has to be over before the action opens another screen.
+            delay(SETTINGS_HIDE_MS)
+            log("stock settings sent to the back")
         } catch (e: RuntimeException) {
             log("stock settings not hidden: ${e.message ?: e.javaClass.simpleName}")
         }
     }
-
-    private fun isStockSettings(screen: String?) = screen?.startsWith("$STOCK_SETTINGS/") == true
-
-    /** The screens that came to the front since [since] (wall clock), the one in front now last. */
-    private suspend fun screensSince(since: Long): List<String> =
-        if (hasUsageAccess()) resumedSince(since)
-        else when (TapRelayService.instance?.hasWindowOf(STOCK_SETTINGS, Display.DEFAULT_DISPLAY)) {
-            true -> listOf("$STOCK_SETTINGS/")
-            false -> emptyList()
-            null -> listOfNotNull(TapRelayService.lastCentreScreen)
-        }
 
     private fun scheduleApply(reason: String) {
         if (buttons == null) return
@@ -799,18 +748,16 @@ class WheelButtonsController(
         }
     }
 
-    private suspend fun foregroundActivity(): String? =
-        if (!hasUsageAccess()) TapRelayService.lastCentreScreen
-        else resumedSince(System.currentTimeMillis() - LOOKBACK_MS).lastOrNull()
-
-    private suspend fun resumedSince(since: Long): List<String> = withContext(worker) {
-        val events = usage.queryEvents(since, System.currentTimeMillis()) ?: return@withContext emptyList()
+    private suspend fun foregroundActivity(): String? = withContext(worker) {
+        if (!hasUsageAccess()) return@withContext TapRelayService.lastCentreScreen
+        val now = System.currentTimeMillis()
+        val events = usage.queryEvents(now - LOOKBACK_MS, now) ?: return@withContext null
         val event = UsageEvents.Event()
-        buildList {
-            while (events.getNextEvent(event)) {
-                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) add("${event.packageName}/${event.className}")
-            }
+        var latest: String? = null
+        while (events.getNextEvent(event)) {
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) latest = "${event.packageName}/${event.className}"
         }
+        latest
     }
 
     private fun navOpenInBackground(navApps: List<String>, foreground: String?): String? {
@@ -858,9 +805,7 @@ class WheelButtonsController(
         private const val STOCK_SETTINGS_ACTIVITY = "com.desaysv.setting.ui.activity.SettingActivity"
         private const val SETTINGS_UP_MS = 1_500L
         private const val SETTINGS_POLL_MS = 60L
-        /** How long after a star press the car's settings are kept from coming back in front. */
-        private const val SETTINGS_WATCH_MS = 2_000L
-        private const val LONGEST_SHORT_PRESS_MS = 1_000L
+        private const val SETTINGS_HIDE_MS = 300L
         /** The car's recent-apps screen goes to the back on this broadcast. */
         private const val CLOSE_CAR_RECENTS = "close_recent"
         private const val RECENTS_FILL_MS = 1_500L
