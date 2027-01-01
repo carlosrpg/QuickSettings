@@ -69,6 +69,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * wheel key event; the app listens for the chosen key and runs the user's action while the stock
  * action is silenced or harmless. Every result and failure goes to [DebugLog].
  *
+ * Only an action on the star's short press takes the star from the car. With one on the long press alone the key and
+ * its stock action stay as they are, and this app just listens: on nearly all of its keys the car does nothing on a
+ * long press. On the custom key it opens a settings screen, which is closed again, and the source key may switch the
+ * source as it goes down. Held for long, the press can end as a short one, whose stock action then runs as well.
+ *
  * A gesture on system default is the car's alone: this app runs, hides and asks for nothing at its press. The car can
  * send another key than the one its setting asks for ([carServes]); the settings screen then says so ([pickStarAgain]).
  */
@@ -139,7 +144,10 @@ class WheelButtonsController(
         cr.registerContentObserver(Settings.Global.getUriFor(KEY_CUSTOM_BUTTON_KEYCODE), false, object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 // Picked in the car, as asked: most of its keys never reach this app, so no press would clear the notice.
-                if (SystemClock.elapsedRealtime() - starWrittenAt > OWN_WRITE_MS) _pickStarAgain.value = false
+                if (SystemClock.elapsedRealtime() - starWrittenAt > OWN_WRITE_MS) {
+                    _pickStarAgain.value = false
+                    appliedPrefs.edit().remove(KEY_LAST_STAR_TYPE).apply() // it was of the key before this one
+                }
             }
         })
         val smsState = b.smsState
@@ -218,14 +226,17 @@ class WheelButtonsController(
         }
         scope.launch {
             settings.config
-                .map { Triple(it.wheelMode, it.wheelStarShort != WheelAction.DEFAULT, it.wheelStarLong != WheelAction.DEFAULT) }
+                .map { Triple(it.wheelMode, starTaken(it), it.wheelStarLong != WheelAction.DEFAULT) }
                 .distinctUntilChanged()
                 .collect { scheduleApply("settings") }
         }
         scope.launch {
             while (isActive) {
                 delay(RETRY_MS)
-                if (smsState.value == ConnectionState.CONNECTED && !keysSubscribed) subscribeKeys()
+                if (smsState.value == ConnectionState.CONNECTED && !keysSubscribed) {
+                    subscribeKeys()
+                    if (keysSubscribed) scheduleApply("sms subscribed")
+                }
                 val cfg = settings.config.value
                 if (!isSettled(cfg)) scheduleApply("retry")
             }
@@ -233,7 +244,7 @@ class WheelButtonsController(
     }
 
     private fun isSettled(cfg: QsConfig): Boolean =
-        mappingSatisfied(starCustom(cfg), cfg.wheelMode, applied?.mode) && (starCustom(cfg) || !leftSilenced())
+        mappingSatisfied(starTaken(cfg), cfg.wheelMode, applied?.mode) && (starTaken(cfg) || !leftSilenced())
 
     /** The star was silenced but never became [applied], as when the car did not confirm: its own action is still to go back. */
     private fun leftSilenced(): Boolean =
@@ -243,13 +254,12 @@ class WheelButtonsController(
     private fun ourActions(): Set<Int> =
         if (applied.let { it != null && it.starType == null }) setOf(SILENT_ACTION) else setOf(SILENT_ACTION, StarKeyType.VEHICLE.actionCode)
 
-    private fun starCustom(cfg: QsConfig): Boolean =
-        cfg.wheelStarShort != WheelAction.DEFAULT || cfg.wheelStarLong != WheelAction.DEFAULT
+    private fun starTaken(cfg: QsConfig): Boolean = starTaken(cfg.wheelStarShort, cfg.wheelStarLong)
 
     private fun subscribeKeys() {
         val b = buttons ?: return
         if (keysSubscribed) return
-        val types = STAR_TYPES + WheelKey.VR.smsType
+        val types = ALL_STAR_TYPES + WheelKey.VR.smsType
         val ok = b.subscribeKeys(types) { event -> onSmsKey(event) }
         keysSubscribed = ok
         log(if (ok) "subscribed SMS key types ${types.joinToString()}" else "SMS key subscribe failed")
@@ -270,12 +280,14 @@ class WheelButtonsController(
     }
 
     private fun onSmsKey(event: WheelKeyEvent) {
+        val cfg = settings.config.value
+        val star = event.type != WheelKey.VR.smsType
+        if (star && !isStarKey(event.type, starTaken(cfg), globalAction())) return // another button
         if (repeatedKeys.isRepeat(event.type, event.action, SystemClock.elapsedRealtime())) {
             log("key ${event.type} action=${event.action} delivered again: ignored")
             return
         }
         log("key ${event.key?.name ?: "unknown"}(${event.type}) action=${event.action}")
-        val cfg = settings.config.value
         // The release always counts, also when the action was changed during the press.
         if (event.type == WheelKey.VR.smsType && (event.action != WheelKeyAction.PRESS || cfg.wheelVoiceLong != WheelAction.DEFAULT)) {
             assistantHold.onKey(event.action)
@@ -294,14 +306,14 @@ class WheelButtonsController(
             log("key ${event.type} action=${event.action}: same long press, or too soon after the last one: ignored")
             return
         }
-        if (event.type in STAR_TYPES && event.action == WheelKeyAction.PRESS) {
+        if (star && event.action == WheelKeyAction.PRESS) {
             beforePress = scope.async { foregroundActivity() }
-            if (starCustom(cfg)) onStarDown(event.type)
+            if (starTaken(cfg)) onStarDown(event.type)
         }
         // Short presses only: a long one may come on the custom key whatever the star is set to.
-        if (event.type in STAR_TYPES && event.action == WheelKeyAction.RELEASE) {
+        if (star && event.action == WheelKeyAction.RELEASE) {
             appliedPrefs.edit().putInt(KEY_LAST_STAR_TYPE, event.type).putInt(KEY_LAST_STAR_ACTION, globalAction() ?: -1).apply()
-            if (!starCustom(cfg) && applied == null) globalAction()?.let { _pickStarAgain.value = !carServes(event.type, it) }
+            if (!starTaken(cfg) && applied == null) globalAction()?.let { _pickStarAgain.value = !carServes(event.type, it) }
         }
         val gesture = starGesture(event.type, event.action) ?: return
         val (action, app) = when (gesture) {
@@ -311,11 +323,12 @@ class WheelButtonsController(
             WheelGesture.VOICE_LONG -> cfg.wheelVoiceLong to cfg.wheelVoiceLongApp
         }
         if (action == WheelAction.DEFAULT) return // the car's own
-        val before = beforePress.takeIf { event.type in STAR_TYPES }
+        val before = beforePress.takeIf { star }
         // Whether the car opens a screen of its settings for this press.
         val stockOpens = when (event.type) {
             WheelKey.CAR_SETTING.smsType -> gesture == WheelGesture.STAR_SHORT
-            WheelKey.CUSTOM.smsType -> globalAction() != SILENT_ACTION // the silencing was refused
+            // The silencing was refused, or the star is the car's. With 0 stored a long press opens nothing.
+            WheelKey.CUSTOM.smsType -> globalAction().let { it != SILENT_ACTION && !(it == 0 && gesture == WheelGesture.STAR_LONG) }
             else -> false
         }
         scope.launch {
@@ -387,7 +400,7 @@ class WheelButtonsController(
 
     private suspend fun applyMapping(reason: String) {
         val cfg = settings.config.value
-        val custom = starCustom(cfg)
+        val custom = starTaken(cfg)
         val previous = applied ?: if (!custom && leftSilenced()) Applied(WheelMode.VR, WheelKey.CUSTOM.smsType, null) else null
         if (custom) _pickStarAgain.value = false
         if (mappingSatisfied(custom, cfg.wheelMode, previous?.mode)) {
@@ -437,7 +450,9 @@ class WheelButtonsController(
     }
 
     private fun statusForNoStar(cfg: QsConfig): String =
-        if (cfg.wheelVoiceShort != WheelAction.DEFAULT || cfg.wheelVoiceLong != WheelAction.DEFAULT) "Voice configured; star is system default"
+        if (cfg.wheelStarLong != WheelAction.DEFAULT && !keysSubscribed) "Waiting for SMS key listener"
+        else if (cfg.wheelStarLong != WheelAction.DEFAULT) "Star long press configured; its short press is system default"
+        else if (cfg.wheelVoiceShort != WheelAction.DEFAULT || cfg.wheelVoiceLong != WheelAction.DEFAULT) "Voice configured; star is system default"
         else "System default"
 
     private fun describe(a: Applied): String = when (a.mode) {

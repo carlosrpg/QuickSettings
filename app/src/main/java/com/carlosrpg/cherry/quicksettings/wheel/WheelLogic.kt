@@ -2,6 +2,7 @@ package com.carlosrpg.cherry.quicksettings.wheel
 
 import app.jconfig.carbus.carinfo.BatteryMode
 import app.jconfig.carbus.carinfo.RegenLevel
+import app.jconfig.carbus.wheel.StarKeyType
 import app.jconfig.carbus.wheel.WheelKey
 import app.jconfig.carbus.wheel.WheelKeyAction
 import com.carlosrpg.cherry.quicksettings.settings.WheelAction
@@ -20,6 +21,9 @@ internal fun nextRegen(current: RegenLevel?): RegenLevel =
 
 /** The key type of the star while it is set to the car's energy recovery action (stock action 16). */
 internal const val ENERGY_RECOVERY_TYPE = 40
+
+/** The same for the steering-wheel heating (stock action 15). */
+internal const val WHEEL_HEAT_TYPE = 37
 
 /** The car's settings for the star that an app cannot ask for: 360 camera, steering-wheel heating, energy recovery. */
 internal const val CAMERA_360_ACTION = 9
@@ -51,15 +55,32 @@ internal fun ownStarAction(setting: Int?, recorded: Int?, ours: Set<Int>): Int? 
  */
 internal val STAR_TYPES = intArrayOf(WheelKey.CUSTOM.smsType, WheelKey.CAR_SETTING.smsType, WheelKey.WECHAT.smsType, ENERGY_RECOVERY_TYPE)
 
+/** Every key type the star may arrive as, also while the car has it: each of the car's own actions has a key. */
+internal val ALL_STAR_TYPES = (STAR_TYPES.toList() + StarKeyType.entries.map { it.smsType } + WHEEL_HEAT_TYPE).distinct().toIntArray()
+
+/** Whether this app takes the star from the car. Not for an action on the [long] press alone: the [short] one would lose its stock action. */
+internal fun starTaken(short: WheelAction, long: WheelAction): Boolean = short != WheelAction.DEFAULT
+
 /**
- * Which custom gesture an SMS key event belongs to, or null when the event is another key
- * or the other action of a press (action 0/2/4).
+ * Whether key [type] is the star. While the car has it (not [taken] by this app) it also comes on the key of its stock
+ * [action]; only that one, because another button of the wheel may send one of the others. With none stored the car
+ * uses the mirrors or the source, by model.
+ */
+internal fun isStarKey(type: Int, taken: Boolean, action: Int?): Boolean = type in STAR_TYPES || !taken && when (action) {
+    null -> type == StarKeyType.REAR_MIRROR.smsType || type == StarKeyType.VOICE.smsType
+    WHEEL_HEAT_ACTION -> type == WHEEL_HEAT_TYPE
+    else -> type == StarKeyType.forAction(action)?.smsType
+}
+
+/**
+ * Which custom gesture an event of the voice button or the star ([isStarKey]) belongs to, or null when it is
+ * the other action of a press (action 0/2/4).
  */
 internal fun starGesture(type: Int, action: Int): WheelGesture? = when {
     type == WheelKey.VR.smsType && action == WheelKeyAction.RELEASE -> WheelGesture.VOICE_SHORT
     type == WheelKey.VR.smsType && action == WheelKeyAction.LONG_PRESS -> WheelGesture.VOICE_LONG
-    type in STAR_TYPES && action == WheelKeyAction.RELEASE -> WheelGesture.STAR_SHORT
-    type in STAR_TYPES && action == WheelKeyAction.LONG_PRESS -> WheelGesture.STAR_LONG
+    type != WheelKey.VR.smsType && action == WheelKeyAction.RELEASE -> WheelGesture.STAR_SHORT
+    type != WheelKey.VR.smsType && action == WheelKeyAction.LONG_PRESS -> WheelGesture.STAR_LONG
     else -> null
 }
 
@@ -146,10 +167,10 @@ internal fun keepCarAssistantSuspended(switchedOff: Boolean, shortPress: WheelAc
     switchedOff || (shortPress != WheelAction.DEFAULT && !carWakeWord)
 
 /**
- * Whether the hardware mapping already fits the settings: with no custom star gesture the stock
- * mapping must be in place, and with one the applied mapping must exist and match the requested
+ * Whether the hardware mapping already fits the settings: unless this app takes the star ([starTaken]) the stock
+ * mapping must be in place, and when it does the applied mapping must exist and match the requested
  * mode (AUTO accepts whichever implementation worked).
  */
-internal fun mappingSatisfied(starCustom: Boolean, requestedMode: WheelMode, appliedMode: WheelMode?): Boolean =
-    if (!starCustom) appliedMode == null
+internal fun mappingSatisfied(starTaken: Boolean, requestedMode: WheelMode, appliedMode: WheelMode?): Boolean =
+    if (!starTaken) appliedMode == null
     else appliedMode != null && (requestedMode == WheelMode.AUTO || appliedMode == requestedMode)
