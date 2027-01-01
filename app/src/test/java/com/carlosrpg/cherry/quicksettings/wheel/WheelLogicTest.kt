@@ -37,7 +37,29 @@ class WheelLogicTest {
             assertThat(starGesture(type, 3)).isEqualTo(WheelGesture.STAR_SHORT)
             assertThat(starGesture(type, 1)).isEqualTo(WheelGesture.STAR_LONG)
         }
-        assertThat(starGesture(4, 3)).isNull()
+    }
+
+    @Test
+    fun `the star stays with the car when only its long press has an action, so the short one keeps the stock action`() {
+        assertThat(starTaken(short = WheelAction.DEFAULT, long = WheelAction.OPEN_APP)).isFalse()
+        assertThat(starTaken(short = WheelAction.DEFAULT, long = WheelAction.DEFAULT)).isFalse()
+        assertThat(starTaken(short = WheelAction.OPEN_APP, long = WheelAction.DEFAULT)).isTrue()
+        assertThat(starTaken(short = WheelAction.OPEN_APP, long = WheelAction.OPEN_APP)).isTrue()
+    }
+
+    @Test
+    fun `the star is heard on the key of its stock action while the car has it, and on no other button's key`() {
+        // Vehicle settings, headrest speakers, camera photo, head-up display, mirrors, source, WeChat, wheel heating, energy recovery.
+        for ((action, type) in listOf(2 to 12, 7 to 28, 8 to 34, 10 to 27, 11 to 24, 12 to 4, 13 to 29, 15 to 37, 16 to 40)) {
+            assertThat(isStarKey(type, taken = false, action)).isTrue()
+            assertThat(ALL_STAR_TYPES.toList()).contains(type)
+        }
+        assertThat(isStarKey(4, taken = false, action = 11)).isFalse()
+        assertThat(isStarKey(24, taken = true, action = 11)).isFalse()
+        // Never picked: the mirrors or the source, by model.
+        assertThat(listOf(24, 4, 34).map { isStarKey(it, taken = false, action = null) }).containsExactly(true, true, false).inOrder()
+        // The custom key is the star whatever is set.
+        for (taken in listOf(true, false)) assertThat(isStarKey(19, taken, action = 9)).isTrue()
     }
 
     @Test
@@ -75,14 +97,14 @@ class WheelLogicTest {
 
     @Test
     fun `mapping satisfaction detects missing restore and mode switches`() {
-        assertThat(mappingSatisfied(starCustom = false, WheelMode.VR, appliedMode = null)).isTrue()
-        assertThat(mappingSatisfied(starCustom = false, WheelMode.VR, appliedMode = WheelMode.VR)).isFalse()
-        assertThat(mappingSatisfied(starCustom = true, WheelMode.VR, appliedMode = null)).isFalse()
-        assertThat(mappingSatisfied(starCustom = true, WheelMode.VR, appliedMode = WheelMode.VR)).isTrue()
-        assertThat(mappingSatisfied(starCustom = true, WheelMode.VR, appliedMode = WheelMode.CARINFO)).isFalse()
-        assertThat(mappingSatisfied(starCustom = true, WheelMode.CARINFO, appliedMode = WheelMode.VR)).isFalse()
-        assertThat(mappingSatisfied(starCustom = true, WheelMode.AUTO, appliedMode = WheelMode.VR)).isTrue()
-        assertThat(mappingSatisfied(starCustom = true, WheelMode.AUTO, appliedMode = WheelMode.CARINFO)).isTrue()
+        assertThat(mappingSatisfied(starTaken = false, WheelMode.VR, appliedMode = null)).isTrue()
+        assertThat(mappingSatisfied(starTaken = false, WheelMode.VR, appliedMode = WheelMode.VR)).isFalse()
+        assertThat(mappingSatisfied(starTaken = true, WheelMode.VR, appliedMode = null)).isFalse()
+        assertThat(mappingSatisfied(starTaken = true, WheelMode.VR, appliedMode = WheelMode.VR)).isTrue()
+        assertThat(mappingSatisfied(starTaken = true, WheelMode.VR, appliedMode = WheelMode.CARINFO)).isFalse()
+        assertThat(mappingSatisfied(starTaken = true, WheelMode.CARINFO, appliedMode = WheelMode.VR)).isFalse()
+        assertThat(mappingSatisfied(starTaken = true, WheelMode.AUTO, appliedMode = WheelMode.VR)).isTrue()
+        assertThat(mappingSatisfied(starTaken = true, WheelMode.AUTO, appliedMode = WheelMode.CARINFO)).isTrue()
     }
 
     @Test
